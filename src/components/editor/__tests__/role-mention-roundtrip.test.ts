@@ -220,6 +220,10 @@ test("普通用户链接在段尾仍可编辑，只标记同名同址的真正�
     const saved = serializeEditorMarkdown(ctx, view.state.doc, v6);
     expect(parseInlineMentionNodes(saved)).toEqual(parseInlineMentionNodes(canonical));
     expect(saved).toContain(ordinary);
+    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    view.dispatch(view.state.tr.insertText("续"));
+    expect(view.dom.querySelectorAll("a")[1]).toHaveTextContent(/^@同名$/u);
+    expect(view.state.doc.textContent.endsWith("同名续")).toBe(true);
   });
 });
 
