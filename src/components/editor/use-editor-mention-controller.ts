@@ -100,14 +100,14 @@ export function useEditorMentionController({
       isText: boolean;
       nodeSize: number;
       text: string;
-      marks: Array<{ type: { name: string }; attrs: { href?: string } }>;
+      marks: Array<{ type: { name: string }; attrs: { href?: string; sourceUserLink?: boolean } }>;
     } => {
       if (!node || typeof node !== "object") return false;
       const candidate = node as {
         isText?: boolean;
         nodeSize?: number;
         text?: string;
-        marks?: Array<{ type: { name: string }; attrs: { href?: string } }>;
+        marks?: Array<{ type: { name: string }; attrs: { href?: string; sourceUserLink?: boolean } }>;
       };
       return Boolean(
         candidate.isText &&
@@ -116,7 +116,7 @@ export function useEditorMentionController({
           candidate.marks?.some(
             (mark) =>
               mark.type.name === "link" &&
-              getMentionUserId(mark.attrs.href, candidate.text),
+              !mark.attrs.sourceUserLink && getMentionUserId(mark.attrs.href, candidate.text),
           ),
       );
     };

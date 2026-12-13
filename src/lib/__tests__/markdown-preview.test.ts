@@ -74,3 +74,11 @@ test.each(["*白鸦*", "反`号`", "&amp;"])("角色昵称%s在摘要中按字�
   expect(formatMarkdownPreview(source)).toBe("😀[@" + nickname + "]");
   expect(formatMarkdownPreview(source, { mentionIdentities: [{ userId: "u1", label: nickname, sourceHref: href, displayName: "账号", identityId: null }] })).toBe("😀[@账号]");
 });
+
+test.each(["/users/u1", "/users/u1?identityMode=ACCOUNT", "/users/u1?rpIdentityId=c00000000000000000000000a"])(
+  "摘要只投影规范提及，保留同址 %s 的普通链接文字", (sourceHref) => {
+    const source = "[**@旧名**](" + sourceHref + ") [\\@旧名](" + sourceHref + ") [@旧名](" + sourceHref + ")";
+    const mentionIdentities = [{ userId: "u1", label: "旧名", sourceHref, displayName: "新名", identityId: null }];
+    expect(formatMarkdownPreview(source, { mentionIdentities })).toBe("[@旧名] [@旧名] [@新名]");
+  },
+);

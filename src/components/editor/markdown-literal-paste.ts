@@ -121,7 +121,7 @@ function pasteStructuredSiteFragment(view: EditorView, html: string): boolean {
       image.replaceWith(document.createTextNode("[表情]"));
     });
   }
-  const parser = createEditorClipboardParser(view.state.schema);
+  const parser = createEditorClipboardParser(view);
   const hasTopLevelAlignment = Array.from(envelope.children).some((child) =>
     ["P", "H2", "H3"].includes(child.tagName)
       && child.hasAttribute(WENYOU_ALIGNMENT_ATTRIBUTE),
@@ -222,6 +222,31 @@ function handleExternalDrop(view: EditorView, event: DragEvent): boolean {
   return true;
 }
 
+function markClipboardMention(anchor: HTMLAnchorElement) {
+  const target = parseMentionTarget(anchor.getAttribute("href"), anchor.textContent);
+  if (!target) return;
+  anchor.setAttribute(MENTION_SOURCE_HREF_ATTRIBUTE, target.sourceHref);
+  anchor.setAttribute(MENTION_SOURCE_LABEL_ATTRIBUTE, anchor.textContent!);
+}
+
+/** HTML 与纯文本均从同一批真实提及投影，不能用另一个同址同名节点猜来源。 */
+function serializeClipboardContent(base: DOMSerializer, content: Fragment, document: Document) {
+  const sources: HTMLAnchorElement[] = [];
+  const serializer = new DOMSerializer(base.nodes, {
+    ...base.marks,
+    link(mark, inline) {
+      const spec = base.marks.link!(mark, inline);
+      if (mark.attrs.sourceUserLink || !parseMentionTarget(mark.attrs.href, "@_")) return spec;
+      const result = DOMSerializer.renderSpec(document, spec);
+      sources.push(result.dom as HTMLAnchorElement);
+      return result;
+    },
+  });
+  const fragment = serializer.serializeFragment(content, { document });
+  sources.forEach(markClipboardMention);
+  return fragment;
+}
+
 function createEditorClipboardSerializer(schema: Schema): DOMSerializer {
   const base = DOMSerializer.fromSchema(schema);
   return new class extends DOMSerializer {
@@ -236,7 +261,7 @@ function createEditorClipboardSerializer(schema: Schema): DOMSerializer {
     ) {
       const clipboardDocument = options.document ?? document.implementation.createHTMLDocument("");
       const content = withoutAutomaticTrailingContent(fragment);
-      const serialized = base.serializeFragment(content, { document: clipboardDocument });
+      const serialized = serializeClipboardContent(base, content, clipboardDocument);
       // 原独立链接包住 label 的 marks；不把一次链接复制成多个相邻链接。
       let index = 0;
       content.forEach((node) => {
@@ -253,6 +278,7 @@ function createEditorClipboardSerializer(schema: Schema): DOMSerializer {
         anchor.setAttribute("href", link.attrs.href);
         if (link.attrs.title != null) anchor.setAttribute("title", link.attrs.title);
         anchor.append(base.serializeFragment(Fragment.fromArray(children), { document: clipboardDocument }));
+        if (!link.attrs.sourceUserLink) markClipboardMention(anchor);
         target.replaceChildren(anchor);
       });
       const envelope = createSiteClipboardEnvelope(
@@ -267,7 +293,12 @@ function createEditorClipboardSerializer(schema: Schema): DOMSerializer {
   }();
 }
 
-function createEditorClipboardParser(schema: Schema): DOMParser {
+function createEditorClipboardParser(view: EditorView): DOMParser {
+  const { schema, selection } = view.state;
+  // 每个用户链接都是独立来源。避开选区两侧已占用的编号，连续粘贴也不能拼合两个同名提及。
+  const neighbors = [selection.$from.nodeBefore, selection.$to.nodeAfter];
+  let boundary = Math.min(0, ...neighbors.flatMap((node) =>
+    node?.marks.filter((mark) => mark.type.name === "link").map((mark) => mark.attrs.sourceLinkBoundary ?? 0) ?? []));
   const base = DOMParser.fromSchema(schema);
   const rules: ParseRule[] = [];
   const imageBlockType = schema.nodes["image-block"];
@@ -306,7 +337,15 @@ function createEditorClipboardParser(schema: Schema): DOMParser {
       const attrs = rule.getAttrs?.(element) ?? rule.attrs ?? {};
       if (attrs === false) return false;
       const parent = element.parentElement;
-      return { ...attrs, sourceLinkStandalone: parent?.tagName === "P" && parent.childNodes.length === 1 };
+      const target = parseMentionTarget(element.getAttribute("href"), "@_");
+      const source = parseMentionTarget(element.getAttribute(MENTION_SOURCE_HREF_ATTRIBUTE), element.getAttribute(MENTION_SOURCE_LABEL_ATTRIBUTE));
+      return {
+        ...attrs,
+        sourceLinkBoundary: target ? --boundary : null,
+        sourceLinkStandalone: parent?.tagName === "P" && parent.childNodes.length === 1,
+        // v6 仅接受成对保源属性。旧 bare 用户链接沿用原有识别规则。
+        sourceUserLink: Boolean(target && target.mode !== "LEGACY" && !source),
+      };
     } };
   });
   return new DOMParser(schema, [...rules, ...sourceRules]);
@@ -323,15 +362,13 @@ export function createEditorMarkdownPastePlugin({ allowTextFont = true } = {}) {
     clipboardTextSerializer: (slice, view) => {
       // 复制需要来源URL，但临时img不得在活动document发起原件请求。
       const clipboardDocument = document.implementation.createHTMLDocument("");
-      const serialized = baseSerializer.serializeFragment(withoutAutomaticTrailingContent(slice.content), { document: clipboardDocument });
+      const serialized = serializeClipboardContent(baseSerializer, withoutAutomaticTrailingContent(slice.content), clipboardDocument);
       for (const anchor of serialized.querySelectorAll("a")) {
-        const target = parseMentionTarget(anchor.getAttribute("href"), anchor.textContent);
+        const target = parseMentionTarget(anchor.getAttribute(MENTION_SOURCE_HREF_ATTRIBUTE), anchor.getAttribute(MENTION_SOURCE_LABEL_ATTRIBUTE));
         if (!target) continue;
         const source = Array.from(view.dom.querySelectorAll<HTMLAnchorElement>("a[data-mention-display]"))
           .find((item) => item.getAttribute("href") === target.sourceHref && item.textContent === anchor.textContent);
         if (source) {
-          anchor.setAttribute(MENTION_SOURCE_HREF_ATTRIBUTE, target.sourceHref);
-          anchor.setAttribute(MENTION_SOURCE_LABEL_ATTRIBUTE, anchor.textContent!);
           anchor.setAttribute("data-mention-display", source.dataset.mentionDisplay!);
         }
       }

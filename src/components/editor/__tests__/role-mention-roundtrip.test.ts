@@ -1,9 +1,10 @@
 import { CrepeBuilder } from "@milkdown/crepe/builder";
-import { editorViewCtx, editorViewOptionsCtx } from "@milkdown/core";
+import { editorViewCtx, editorViewOptionsCtx, parserCtx } from "@milkdown/core";
+import type { Ctx } from "@milkdown/kit/ctx";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { afterAll, expect, test } from "vitest";
 import { createEditorLinkMarkView } from "@/components/shared/internal-reference-editor-dom";
-import { markEditorMentionAnchors } from "@/lib/mention";
+import { markEditorMentionAnchors, parseInlineMentionNodes } from "@/lib/mention";
 import { createReaderClipboardPayload } from "@/lib/site-clipboard";
 import { editorMentionCaretPlugin } from "../editor-mention-caret";
 import { activeMentionQuery, userMentionTransaction } from "../editor-mention-transactions";
@@ -137,4 +138,181 @@ test("段尾原子提及的光标装饰不进入正文，输入与组合输入�
       expect(serializeEditorMarkdown(ctx, view.state.doc, { markdownContractVersion: 6 })).toBe(canonical + " 后续中文");
     });
   } finally { await crepe.destroy(); root.remove(); }
+});
+
+const account = "/users/u1?identityMode=ACCOUNT";
+const role = "/users/u1?rpIdentityId=c00000000000000000000000a";
+const legacy = "/users/u1";
+const v6 = { markdownContractVersion: 6 };
+
+async function withLinkEditor(source: string, exercise: (ctx: Ctx) => void) {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const crepe = new CrepeBuilder({ root, defaultValue: prepareEditorMarkdown(source, v6) });
+  crepe.editor.config(configureEditorMarkdownSerializer).config((ctx) => ctx.update(editorViewOptionsCtx, (options) => ({
+    ...options, markViews: { ...options.markViews, link: (mark) => createEditorLinkMarkView(mark) },
+  }))).use(editorMarkdownPastePlugin).use(editorMentionCaretPlugin);
+  try {
+    await crepe.create();
+    crepe.editor.action(exercise);
+  } finally {
+    await crepe.destroy();
+    root.remove();
+  }
+}
+
+for (const href of [role, account, legacy]) {
+  test.each(["**", "*", "~~", "`"])("链接 " + href + " 内 %s 包裹的显示文字保存重开时不产生提及", async (marker) => {
+    const source = "甲[" + marker + "@同名" + marker + "](" + href + ")乙";
+    await withLinkEditor(source, (ctx) => {
+      const view = ctx.get(editorViewCtx);
+      const check = () => {
+        const saved = serializeEditorMarkdown(ctx, view.state.doc, v6);
+        expect(parseInlineMentionNodes(saved), saved).toEqual([]);
+        expect(saved).toContain(source);
+        const reopened = ctx.get(parserCtx)(prepareEditorMarkdown(saved, v6));
+        expect(reopened.eq(view.state.doc), saved).toBe(true);
+      };
+      check();
+      view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)).insertText("续"));
+      check();
+    });
+  });
+
+  test.each(["**", "*", "~~"])("源提及 " + href + " 外层 %s 与标签内格式不能互换", async (marker) => {
+    const mention = "[@同名](" + href + ")";
+    const styled = marker + mention + marker;
+    const source = "&#x7532;" + styled + "&#x4E59;";
+    await withLinkEditor(source, (ctx) => {
+      const doc = ctx.get(editorViewCtx).state.doc;
+      const saved = serializeEditorMarkdown(ctx, doc, v6);
+      expect(parseInlineMentionNodes(saved)).toEqual(parseInlineMentionNodes(source));
+      expect(ctx.get(parserCtx)(prepareEditorMarkdown(saved, v6)).eq(doc), saved).toBe(true);
+    });
+  });
+}
+
+test("标签内格式取消后普通链接仍按字面 @ 保存，重做不变成提及", async () => {
+  const link = "[**@同名**](" + role + ")";
+  await withLinkEditor(link, (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const strong = view.state.schema.marks.strong!;
+    const end = view.state.doc.firstChild!.nodeSize - 1;
+    view.dispatch(view.state.tr.removeMark(1, end, strong));
+    const plain = serializeEditorMarkdown(ctx, view.state.doc, v6);
+    expect(plain).toBe("[\\@同名](" + role + ")");
+    expect(ctx.get(parserCtx)(prepareEditorMarkdown(plain, v6)).eq(view.state.doc)).toBe(true);
+    view.dispatch(view.state.tr.addMark(1, end, strong.create()));
+    expect(serializeEditorMarkdown(ctx, view.state.doc, v6)).toBe(link);
+  });
+});
+
+test("普通用户链接在段尾仍可编辑，只标记同名同址的真正提及", async () => {
+  const canonical = "[@同名](" + role + ")";
+  const ordinary = "[**@同名**](" + role + ")";
+  await withLinkEditor(canonical + ordinary, (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    expect(markEditorMentionAnchors(view.dom)).toBe(1);
+    const anchors = view.dom.querySelectorAll("a");
+    expect(anchors[0]).toHaveAttribute("contenteditable", "false");
+    expect(anchors[1]).not.toHaveAttribute("contenteditable");
+    expect(view.dom.querySelector("[data-editor-mention-caret]")).toBeNull();
+    const saved = serializeEditorMarkdown(ctx, view.state.doc, v6);
+    expect(parseInlineMentionNodes(saved)).toEqual(parseInlineMentionNodes(canonical));
+    expect(saved).toContain(ordinary);
+  });
+});
+
+test.each([role, account])("实际站内剪贴板中同址同名链接 %s 只有真正的提及携带成对源标记", async (href) => {
+  const canonical = "[@同名](" + href + ")";
+  const ordinary = "[**@同名**](" + href + ")";
+  const source = "甲" + ordinary + "与" + canonical + "乙";
+  await withLinkEditor(source, (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    markEditorMentionAnchors(view.dom, [{ userId: "u1", label: "同名", sourceHref: href, displayName: "当前名", identityId: null }]);
+    const slice = view.state.doc.slice(0, view.state.doc.content.size);
+    const html = view.someProp("clipboardSerializer")!.serializeFragment(slice.content);
+    const anchors = html.querySelectorAll("a");
+    expect(anchors[0]).not.toHaveAttribute("data-wenyou-mention-source-href");
+    expect(anchors[1]).toHaveAttribute("data-wenyou-mention-source-href", href);
+    expect(anchors[1]).toHaveAttribute("data-wenyou-mention-source-label", "@同名");
+    const payload = html.firstElementChild!.outerHTML;
+    expect(payload).not.toMatch(/sourceUserLink|wenyouUserLink/iu);
+    const plain = view.someProp("clipboardTextSerializer")!(slice, view);
+    expect(plain).toBe("甲@同名与@当前名乙");
+    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    const event = new Event("paste", { cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(event, "clipboardData", { value: { files: [], types: ["text/html", "text/plain"],
+      getData: (type: string) => type === "text/html" ? payload : plain } });
+    expect(view.someProp("handleDOMEvents", (events) => events.paste?.(view, event))).toBe(true);
+    const saved = serializeEditorMarkdown(ctx, view.state.doc, v6);
+    expect(parseInlineMentionNodes(saved)).toEqual(parseInlineMentionNodes(canonical + canonical));
+    expect(saved.split(ordinary)).toHaveLength(3);
+  });
+});
+
+test("相邻的同址提及和同址普通链接分别保存，原标签不能拼接", async () => {
+  const mention = "[@同名](" + role + ")";
+  const ordinary = "[*@同名*](" + role + ")";
+  const source = mention + mention + ordinary + ordinary;
+  await withLinkEditor(source, (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const saved = serializeEditorMarkdown(ctx, view.state.doc, v6);
+    expect(parseInlineMentionNodes(saved), saved).toEqual(parseInlineMentionNodes(source));
+    expect(saved).toBe(source);
+    expect(ctx.get(parserCtx)(prepareEditorMarkdown(saved, v6)).eq(view.state.doc), saved).toBe(true);
+  });
+});
+
+test("v5 仍可保存角色地址的普通链接", async () => {
+  const ordinary = "[**@同名**](" + role + ")";
+  await withLinkEditor(ordinary, (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    expect(serializeEditorMarkdown(ctx, view.state.doc, { markdownContractVersion: 5 })).toBe(ordinary);
+  });
+});
+
+test("剪贴板不能靠伪造编辑器内部标志升级或降级用户链接", async () => {
+  const canonical = "[@同名](" + role + ")";
+  const source = "甲" + canonical + canonical + "乙";
+  await withLinkEditor(source, (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const slice = view.state.doc.slice(0, view.state.doc.content.size);
+    const html = view.someProp("clipboardSerializer")!.serializeFragment(slice.content);
+    const envelope = html.firstElementChild!;
+    for (const anchor of envelope.querySelectorAll("a")) anchor.setAttribute("sourceUserLink", "true");
+    const ordinary = document.createElement("a");
+    ordinary.setAttribute("href", role);
+    ordinary.setAttribute("sourceUserLink", "false");
+    ordinary.textContent = "@同名";
+    envelope.querySelector("p")!.append(ordinary);
+    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    const event = new Event("paste", { cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(event, "clipboardData", { value: { files: [], types: ["text/html", "text/plain"],
+      getData: (type: string) => type === "text/html" ? envelope.outerHTML : envelope.textContent } });
+    expect(view.someProp("handleDOMEvents", (events) => events.paste?.(view, event))).toBe(true);
+    const saved = serializeEditorMarkdown(ctx, view.state.doc, v6);
+    expect(parseInlineMentionNodes(saved), saved).toEqual(parseInlineMentionNodes(source + source));
+    expect(saved).toContain("[\\@同名](" + role + ")");
+  });
+});
+
+test.each([role, legacy])("用户链接 %s 的局部排版合回一条原链接，不能吞并右侧同址链接", async (href) => {
+  const source = "甲[**@同名**补充](" + href + ")[*另一个*](" + href + ")乙";
+  await withLinkEditor(source, (ctx) => {
+    const doc = ctx.get(editorViewCtx).state.doc;
+    const saved = serializeEditorMarkdown(ctx, doc, v6);
+    expect(saved).toBe(source);
+    expect(ctx.get(parserCtx)(prepareEditorMarkdown(saved, v6)).eq(doc)).toBe(true);
+  });
+});
+
+test.each(["", "~~"])("bare 用户链接按原规则保留昵称里的字面星号和外层 %s", async (marker) => {
+  const source = "&#x7532;" + marker + "[@\\*旧名\\*](" + legacy + ")" + marker + "&#x4E59;";
+  await withLinkEditor(source, (ctx) => {
+    const doc = ctx.get(editorViewCtx).state.doc;
+    const saved = serializeEditorMarkdown(ctx, doc, v6);
+    expect(parseInlineMentionNodes(saved)).toEqual(parseInlineMentionNodes(source));
+    expect(ctx.get(parserCtx)(prepareEditorMarkdown(saved, v6)).eq(doc), saved).toBe(true);
+  });
 });

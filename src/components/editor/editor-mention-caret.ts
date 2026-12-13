@@ -11,7 +11,7 @@ export function mentionCaretDecorations(doc: Node) {
     if (!node.isTextblock) return true;
     const last = node.lastChild;
     const link = last?.marks.find((mark) => mark.type.name === "link");
-    if (last?.isText && link && getMentionUserId(link.attrs.href, last.text)) {
+    if (last?.isText && link && !link.attrs.sourceUserLink && getMentionUserId(link.attrs.href, last.text)) {
       const end = position + node.nodeSize - 1;
       decorations.push(Decoration.widget(end, () => {
         const element = document.createElement("span");
@@ -32,9 +32,9 @@ function isMentionBoundary(state: EditorState, from: number, to: number) {
   const before = position.nodeBefore, after = position.nodeAfter;
   const beforeLink = before?.marks.find((mark) => mark.type.name === "link");
   const afterLink = after?.marks.find((mark) => mark.type.name === "link");
-  const end = before?.isText && beforeLink && getMentionUserId(beforeLink.attrs.href, before.text)
+  const end = before?.isText && beforeLink && !beforeLink.attrs.sourceUserLink && getMentionUserId(beforeLink.attrs.href, before.text)
     && !afterLink?.eq(beforeLink);
-  const start = after?.isText && afterLink && getMentionUserId(afterLink.attrs.href, after.text)
+  const start = after?.isText && afterLink && !afterLink.attrs.sourceUserLink && getMentionUserId(afterLink.attrs.href, after.text)
     && !beforeLink?.eq(afterLink);
   return Boolean(end || start);
 }
