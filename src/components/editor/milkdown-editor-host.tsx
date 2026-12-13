@@ -50,12 +50,12 @@ import { Milkdown, useEditor, useInstance } from "@milkdown/react";
 import { CrepeBuilder } from "@milkdown/crepe/builder";
 import { cursor } from "@milkdown/crepe/feature/cursor";
 import { imageBlock } from "@milkdown/crepe/feature/image-block";
-import { linkTooltip } from "@milkdown/crepe/feature/link-tooltip";
+import { applyEditorLink, captureEditorLink, type EditorLinkTarget } from "./editor-link-command";
+import { EditorLinkDialog } from "./editor-link-dialog";
 import { listItem } from "@milkdown/crepe/feature/list-item";
 import { placeholder as placeholderFeature } from "@milkdown/crepe/feature/placeholder";
 import { topBar } from "@milkdown/crepe/feature/top-bar";
 import { commandsCtx, editorViewCtx } from "@milkdown/core";
-import { toggleLinkCommand } from "@milkdown/kit/component/link-tooltip";
 import {
   codeBlockKeymap,
   createCodeBlockInputRule,
@@ -549,13 +549,32 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     setMoreMenuAnchor(trigger);
   }, [disabled]);
 
+  const [linkTarget, setLinkTarget] = useState<EditorLinkTarget | null>(null);
+  const openLink = useCallback((view: EditorView) => {
+    if (!view.editable || view.composing || composingRef.current) return;
+    const target = captureEditorLink(view);
+    if (!target) {
+      toast.error("请选择整条链接或一段普通文字");
+      return;
+    }
+    if (target.label && !target.label.trim()) {
+      toast.error("请选择同一行的普通文字");
+      return;
+    }
+    setDicePopover(null);
+    setMentionMenu(null);
+    setMoreMenuAnchor(null);
+    setLinkTarget(target);
+  }, []);
+  const closeLink = () => {
+    setLinkTarget(null);
+    if (linkTarget && !linkTarget.view.isDestroyed) linkTarget.view.focus();
+  };
+
   const runMoreCommand = useCallback((capability: EditorCapabilityId) => {
     crepeRef.current?.editor.action((ctx) => {
       const commands = ctx.get(commandsCtx);
       switch (capability) {
-        case "link":
-          commands.call(toggleLinkCommand.key);
-          break;
         case "inline-code":
           {
             const view = ctx.get(editorViewCtx);
@@ -743,7 +762,6 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
         // 正文自身是滚动容器；Crepe 虚拟光标会把滚动偏移同时计入坐标和元素滚动，导致错位。
         .addFeature(cursor, { virtual: false })
         .addFeature(listItem)
-        .addFeature(linkTooltip, { inputPlaceholder: "粘贴链接…" })
         .addFeature(placeholderFeature, { text: placeholder ?? "开始输入…" });
 
       if (onUploadImage) {
@@ -771,6 +789,8 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
             if (markName) item.active = ctx => isInlineStyleActive(ctx.get(editorViewCtx).state, markName);
           }
           const insert = builder.getGroup("insert").group;
+          const linkItem = insert.items.find(item => item.key === "link");
+          if (linkItem) linkItem.onRun = ctx => openLink(ctx.get(editorViewCtx));
           const imageItem = insert.items.find((item) => item.key === "image");
           const block = builder.getGroup("block").group;
           block.items = [];
@@ -1014,10 +1034,11 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     let layoutFrame: number | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
-    const openHeadingMenu = (event: Event) => {
+    const openToolbarPopup = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null;
       const trigger = target?.closest<HTMLButtonElement>(".top-bar-heading-button");
-      if (!trigger || disabled) return;
+      const link = target?.closest('[data-editor-tool="link"]');
+      if ((!trigger && !link) || disabled) return;
       // 候选字尚未提交时不抢焦点，避免强制结束原生输入法组合。
       if (composingRef.current) { event.preventDefault(); event.stopPropagation(); return; }
       if (event instanceof PointerEvent && event.button !== 0) {
@@ -1027,12 +1048,26 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
       // Crepe 在 pointerdown 中展开 DOM 内菜单；统一交给现有锚点弹层，正文选区仍由编辑器保存。
       event.preventDefault();
       event.stopPropagation();
+      if (link) {
+        // 等指针完成点击再挂载弹层，否则同一次松手会被遮罩识别为外部点击。
+        if (event.type === "click") runMoreCommand("link");
+        return;
+      }
+      if (!trigger) return;
       captureColorSelection();
       if (event.type !== "pointerdown") setHeadingMenuAnchor((current) => current === trigger ? null : trigger);
     };
-    const onHeadingKeyDown = (event: KeyboardEvent) => {
+    const onToolbarKeyDown = (event: KeyboardEvent) => {
+      if (!disabled && !event.isComposing && (event.ctrlKey || event.metaKey) &&
+        !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k" &&
+        event.target instanceof Element && event.target.closest(".ProseMirror")) {
+        event.preventDefault();
+        event.stopPropagation();
+        crepeRef.current?.editor.action(ctx => openLink(ctx.get(editorViewCtx)));
+        return;
+      }
       if (!["Enter", " ", "ArrowDown"].includes(event.key)) return;
-      openHeadingMenu(event);
+      openToolbarPopup(event);
     };
     const scheduleToolbarLayout = () => {
       if (layoutFrame !== null) return;
@@ -1078,9 +1113,9 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
       if (!onlyContentChanged) syncTopBar();
     });
     observer.observe(host, { childList: true, subtree: true });
-    host.addEventListener("pointerdown", openHeadingMenu, true);
-    host.addEventListener("click", openHeadingMenu, true);
-    host.addEventListener("keydown", onHeadingKeyDown, true);
+    host.addEventListener("pointerdown", openToolbarPopup, true);
+    host.addEventListener("click", openToolbarPopup, true);
+    host.addEventListener("keydown", onToolbarKeyDown, true);
     host.addEventListener("keydown", handleCustomToolbarKeyDown);
     syncEditorSemantics();
     window.addEventListener("resize", scheduleToolbarLayout);
@@ -1116,15 +1151,15 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     return () => {
       clearInterval(interval);
       observer.disconnect();
-      host.removeEventListener("pointerdown", openHeadingMenu, true);
-      host.removeEventListener("click", openHeadingMenu, true);
-      host.removeEventListener("keydown", onHeadingKeyDown, true);
+      host.removeEventListener("pointerdown", openToolbarPopup, true);
+      host.removeEventListener("click", openToolbarPopup, true);
+      host.removeEventListener("keydown", onToolbarKeyDown, true);
       host.removeEventListener("keydown", handleCustomToolbarKeyDown);
       resizeObserver?.disconnect();
       window.removeEventListener("resize", scheduleToolbarLayout);
       if (layoutFrame !== null) window.cancelAnimationFrame(layoutFrame);
     };
-  }, [alignmentEnabled, ariaLabel, audioUpload.available, captureColorSelection, currentAlignment, disabled, onOpenDrafts, onUploadImage, toolbarPreference]);
+  }, [alignmentEnabled, ariaLabel, audioUpload.available, captureColorSelection, currentAlignment, disabled, openLink, onOpenDrafts, onUploadImage, runMoreCommand, toolbarPreference]);
 
   useEffect(() => {
     if (hostRef.current) {
@@ -1134,6 +1169,14 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
 
   return (
     <>
+      {linkTarget && (
+        <EditorLinkDialog target={linkTarget} onCancel={closeLink} onApply={value => {
+          if (disabled || !applyEditorLink(linkTarget, value)) {
+            toast.error("正文已变化，请重新选择");
+          }
+          closeLink();
+        }} />
+      )}
       <div ref={hostRef} className="milkdown-editor relative">
         <Milkdown />
         {audioUpload.placeholder}

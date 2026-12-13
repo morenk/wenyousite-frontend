@@ -1188,3 +1188,79 @@ test("逻辑行标题、混合粗体及分隔线在更多菜单保持一致", as
   await page.getByRole("link", { name: "继续编辑", exact: true }).click();
   await expect(editor.locator("hr + blockquote")).toHaveText("新正文末行");
 });
+
+test("链接面板在宽栏和更多菜单完成点击后打开，点外部或 Escape 取消", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mockAlignmentWorkspace(page, "前旧名后", 5);
+  await openFreshThreadDraft(page);
+  const host = page.locator(".milkdown-editor").first();
+  const editor = host.locator(".ProseMirror");
+  const paragraph = editor.locator(":scope > p").first();
+  const toolbar = page.getByRole("toolbar", { name: "正文格式工具栏" });
+  const dialog = page.getByRole("dialog", { name: "插入链接" });
+  for (const width of [880, 320]) {
+    await host.evaluate((element, px) => { element.style.width = px + "px"; }, width);
+    await expect(toolbar).toHaveAttribute("data-editor-density", width === 880 ? "expanded" : "compact");
+    await selectText(paragraph, "旧名");
+    if (width === 880) {
+      await toolbar.getByRole("button", { name: "链接", exact: true }).click();
+    } else {
+      await toolbar.getByRole("button", { name: "更多" }).click();
+      await page.getByRole("menuitem", { name: "链接", exact: true }).click();
+    }
+    await expect(dialog.getByLabel("链接地址")).toBeFocused();
+    await expect(dialog.getByLabel("显示文字")).toHaveValue("旧名");
+    await dialog.getByLabel("显示文字").fill("放弃修改");
+    await page.mouse.click(8, 8);
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toBeFocused();
+    await page.keyboard.press("Control+k");
+    await expect(dialog.getByLabel("显示文字")).toHaveValue("旧名");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(paragraph).toHaveText("前旧名后");
+    await expect(paragraph.locator("a")).toHaveCount(0);
+  }
+});
+
+test("自定义链接只替换选区，支持撤销重做、草稿重开和移除", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const harness = await mockAlignmentWorkspace(page, "前旧名后", 5);
+  await openFreshThreadDraft(page);
+  const editor = page.locator(".milkdown-editor .ProseMirror").first();
+  const paragraph = editor.locator(":scope > p").first();
+  const address = "https://example.com/a";
+
+  await selectText(paragraph, "旧名");
+  await page.keyboard.press("Control+k");
+  const insert = page.getByRole("dialog", { name: "插入链接" });
+  await expect(insert.getByLabel("链接地址")).toBeFocused();
+  await expect(insert.getByLabel("显示文字")).toHaveValue("旧名");
+  await insert.getByLabel("链接地址").fill(address);
+  await insert.getByLabel("显示文字").fill("新名字");
+  await insert.getByLabel("显示文字").press("Enter");
+  await expect(paragraph).toHaveText("前新名字后");
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("！");
+  await expect(paragraph).toHaveText("前新名字！后");
+  await expect(paragraph.locator("a")).toHaveText("新名字");
+  await page.keyboard.press("Control+z");
+  await expect(paragraph).toHaveText("前新名字后");
+  await page.keyboard.press("Control+z");
+  await expect(paragraph).toHaveText("前旧名后");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(paragraph.locator("a")).toHaveAttribute("href", address);
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe("前[新名字](https://example.com/a)后");
+  await page.reload();
+  await page.getByRole("link", { name: "继续编辑", exact: true }).click();
+  await expect(paragraph.locator("a")).toHaveText("新名字");
+  await selectText(paragraph, "新名字");
+  await page.keyboard.press("Control+k");
+  const edit = page.getByRole("dialog", { name: "编辑链接" });
+  await expect(edit.getByLabel("链接地址")).toHaveValue(address);
+  await expect(edit.getByLabel("显示文字")).toHaveValue("新名字");
+  await edit.getByRole("button", { name: "移除链接" }).click();
+  await expect(paragraph.locator("a")).toHaveCount(0);
+  await expect(paragraph).toHaveText("前新名字后");
+});

@@ -1064,3 +1064,211 @@ for (const entry of ["main", "more", "shortcut"] as const) {
     expect(window.getSelection()!.toString()).toBe("间文");
   });
 }
+
+async function selectEditorText(editor: HTMLElement, text: Node, start: number, end = start) {
+  editor.focus();
+  const range = document.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, end);
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+  await new Promise(resolve => setTimeout(resolve, 30));
+}
+
+function openLinkShortcut(editor: HTMLElement) {
+  fireEvent.keyDown(editor, { key: "k", code: "KeyK", ctrlKey: true });
+}
+
+describe("超链接", () => {
+  test.each(["main", "more", "shortcut"])("%s 入口预填选区，仅替换自定义显示文字，保存后可重开", async entry => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container, unmount } = renderEditor("前旧名后", undefined, onChange);
+    const editor = await getEditor(container);
+    const toolbar = container.querySelector<HTMLElement>(".milkdown-top-bar")!;
+    if (entry === "more") await makeToolbarCompact(toolbar);
+    await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 3);
+    if (entry === "shortcut") openLinkShortcut(editor);
+    else if (entry === "main") await user.click(within(toolbar).getByRole("button", { name: "链接" }));
+    else {
+      await user.click(within(toolbar).getByRole("button", { name: "更多" }));
+      await user.click(await screen.findByRole("menuitem", { name: "链接" }));
+    }
+    const dialog = within(await screen.findByRole("dialog", { name: "插入链接" }));
+    const address = dialog.getByLabelText("链接地址");
+    await waitFor(() => expect(address).toHaveFocus());
+    const label = dialog.getByLabelText("显示文字");
+    expect(label).toHaveValue("旧名");
+    fireEvent.change(address, { target: { value: " https://example.com/a " } });
+    fireEvent.change(label, { target: { value: " 新名字 " } });
+    await user.click(dialog.getByRole("button", { name: "插入" }));
+    const markdown = "前[新名字](https://example.com/a)后";
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(markdown));
+    expect(editor).toHaveTextContent("前新名字后");
+    expect(editor).toHaveFocus();
+    unmount();
+    const reopened = await getEditor(renderEditor(markdown).container);
+    expect(reopened.querySelector("a")).toHaveTextContent("新名字");
+    expect(reopened.querySelector("a")).toHaveAttribute("href", "https://example.com/a");
+  });
+
+  test("分享文本提取、错误恢复、光标插入中文和表情、编辑与移除", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const editor = await getEditor(renderEditor("前后", undefined, onChange).container);
+    await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1);
+    openLinkShortcut(editor);
+    const address = await screen.findByLabelText("链接地址");
+    const label = screen.getByLabelText("显示文字");
+    expect(label).toHaveAttribute("placeholder", "留空使用链接地址");
+    fireEvent.change(address, { target: { value: "https://a.com https://b.com" } });
+    await user.click(screen.getByRole("button", { name: "插入" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请只填写一个完整的链接地址");
+    expect(editor.querySelector("a")).toBeNull();
+    (address as HTMLInputElement).select();
+    fireEvent.paste(address, { clipboardData: clipboardData({ text: "分享\nhttps://example.com/a\n点击查看" }) });
+    expect(await screen.findByRole("status")).toHaveTextContent("将使用链接：https://example.com/a");
+    fireEvent.change(label, { target: { value: " 小岛 🧭 " } });
+    await user.click(screen.getByRole("button", { name: "插入" }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("前[小岛 🧭](https://example.com/a)后"));
+    await selectEditorText(editor, editor.querySelector("a")!.firstChild!, 1);
+    openLinkShortcut(editor);
+    const edit = within(await screen.findByRole("dialog", { name: "编辑链接" }));
+    expect(edit.getByLabelText("链接地址")).toHaveValue("https://example.com/a");
+    expect(edit.getByLabelText("显示文字")).toHaveValue("小岛 🧭");
+    fireEvent.change(edit.getByLabelText("链接地址"), { target: { value: "mailto:a@example.com" } });
+    await user.click(edit.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("前[小岛 🧭](mailto:a@example.com)后"));
+    await selectEditorText(editor, editor.querySelector("a")!.firstChild!, 0, "小岛 🧭".length);
+    openLinkShortcut(editor);
+    await user.click(await screen.findByRole("button", { name: "移除链接" }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("前小岛 🧭后"));
+    expect(editor.querySelector("a")).toBeNull();
+  });
+});
+
+test.each(["Escape", "取消"])("超链接 %s 恢复原选区，不写入或误提交中文候选", async cancel => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const editor = await getEditor(renderEditor("前旧名后", undefined, onChange).container);
+  await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 3);
+  openLinkShortcut(editor);
+  const address = await screen.findByLabelText("链接地址");
+  fireEvent.change(address, { target: { value: "https://example.com/a" } });
+  const label = screen.getByLabelText("显示文字");
+  expect(fireEvent.keyDown(label, { key: "Enter", keyCode: 229, isComposing: true })).toBe(false);
+  if (cancel === "取消") await user.click(screen.getByRole("button", { name: "取消" }));
+  else await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByLabelText("链接地址")).toBeNull());
+  expect(editor).toHaveFocus();
+  expect(editor).toHaveTextContent("前旧名后");
+  expect(editor.querySelector("a")).toBeNull();
+  openLinkShortcut(editor);
+  expect(await screen.findByLabelText("显示文字")).toHaveValue("旧名");
+});
+
+test.each([
+  ["https://example.com/a", "", "https://example.com/a", "https://example.com/a"],
+  ["https://wenyou.site/join/AbCdEfGh_123-XYZ", "", "/join/AbCdEfGh_123-XYZ", "传送门"],
+  ["https://wenyou.site/join/AbCdEfGh_123-XYZ", "小岛", "/join/AbCdEfGh_123-XYZ", "小岛"],
+])("超链接地址 %s 文字「%s」确认后重开", async (url, text, href, display) => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const { container, unmount } = renderEditor("前后", undefined, onChange);
+  const editor = await getEditor(container);
+  await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1);
+  fireEvent.keyDown(editor, { key: "k", code: "KeyK", metaKey: true });
+  const address = await screen.findByLabelText("链接地址");
+  fireEvent.change(address, { target: { value: url } });
+  const label = screen.getByLabelText("显示文字");
+  if (text) fireEvent.change(label, { target: { value: text } });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(editor.querySelector("a")).toHaveAttribute("href", href));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  const saved = onChange.mock.calls.at(-1)![0];
+  if (href.startsWith("/")) expect(saved).toBe("前[" + display + "](" + href + ")后");
+  unmount();
+  const reopened = await getEditor(renderEditor(saved).container);
+  const anchor = reopened.querySelector("a");
+  expect(anchor).toHaveAttribute("href", href);
+  expect(anchor).toHaveTextContent(display);
+  if (href.startsWith("/")) expect(anchor).toHaveAttribute("data-slot", "internal-reference-link");
+});
+
+describe("链接边界", () => {
+  const portal = "https://wenyou.site/join/AbCdEfGh_123-XYZ";
+  const address = "https://example.com/a";
+
+  test.each([
+    [address, address, false],
+    [address, address, true],
+    [portal, "/join/AbCdEfGh_123-XYZ", false],
+    [portal, "/join/AbCdEfGh_123-XYZ", true],
+  ] as const)("选区两侧空格保存重开后仍在链接外 %s → %s 清空=%s", async (url, href, clear) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container, unmount } = renderEditor("前 旧名 后", undefined, onChange);
+    const editor = await getEditor(container);
+    await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 5);
+    openLinkShortcut(editor);
+    fireEvent.change(await screen.findByLabelText("链接地址"), { target: { value: url } });
+    expect(screen.getByLabelText("显示文字")).toHaveValue(" 旧名 ");
+    if (clear) await user.clear(screen.getByLabelText("显示文字"));
+    await user.click(screen.getByRole("button", { name: "插入" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const saved = onChange.mock.calls.at(-1)![0];
+    expect(saved).toBe("前 [旧名](" + href + ") 后");
+    expect(editor.querySelector("p")!.firstChild?.textContent).toBe("前 ");
+    expect(editor.querySelector("p")!.lastChild?.textContent).toBe(" 后");
+    unmount();
+    const reopened = await getEditor(renderEditor(saved).container);
+    expect(reopened.querySelector("a")).toHaveAttribute("href", href);
+    expect(reopened.querySelector("p")!.firstChild?.textContent).toBe("前 ");
+    expect(reopened.querySelector("p")!.lastChild?.textContent).toBe(" 后");
+  });
+
+  test("纯空白选区不打开表单", async () => {
+    const editor = await getEditor(renderEditor("前 后").container);
+    await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 2);
+    openLinkShortcut(editor);
+    expect(toast.error).toHaveBeenCalledWith("请选择同一行的普通文字");
+    expect(screen.queryByLabelText("链接地址")).toBeNull();
+  });
+
+  test("传送门显示名含右方括号时保持弹层并允许修正", async () => {
+    const user = userEvent.setup();
+    const editor = await getEditor(renderEditor("前后").container);
+    await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1);
+    openLinkShortcut(editor);
+    fireEvent.change(await screen.findByLabelText("链接地址"), { target: { value: portal } });
+    const label = screen.getByLabelText("显示文字");
+    fireEvent.change(label, { target: { value: "岛]屿" } });
+    await user.click(screen.getByRole("button", { name: "插入" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("传送门名称不能包含 ]");
+    expect(editor.querySelector("a")).toBeNull();
+    fireEvent.change(label, { target: { value: "岛屿" } });
+    await user.click(screen.getByRole("button", { name: "插入" }));
+    await waitFor(() => expect(editor.querySelector("a")).toHaveTextContent("岛屿"));
+  });
+
+  test("相邻同址链接插入和重开后均可独立编辑", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container, unmount } = renderEditor("[甲乙](https://example.com/a)丙丁", undefined, onChange);
+    const editor = await getEditor(container);
+    await selectEditorText(editor, editor.querySelector("p")!.lastChild!, 0, 2);
+    openLinkShortcut(editor);
+    fireEvent.change(await screen.findByLabelText("链接地址"), { target: { value: address } });
+    await user.click(screen.getByRole("button", { name: "插入" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const saved = onChange.mock.calls.at(-1)![0];
+    expect(saved).toBe("[甲乙](https://example.com/a)[丙丁](https://example.com/a)");
+    expect(editor.querySelectorAll("a")).toHaveLength(2);
+    unmount();
+    const reopened = await getEditor(renderEditor(saved).container);
+    await selectEditorText(reopened, reopened.querySelectorAll("a")[1]!.firstChild!, 1);
+    openLinkShortcut(reopened);
+    expect(await screen.findByLabelText("显示文字")).toHaveValue("丙丁");
+  });
+});
