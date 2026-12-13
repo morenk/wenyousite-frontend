@@ -41,7 +41,6 @@ export function SearchResults({ keyword }: SearchResultsProps) {
     user?.id,
   );
   const momentsQuery = useSearchMoments(keyword, activeTab === "moments" && postKeywordValid, user?.id);
-  const posts = postsQuery.data?.pages.flatMap((page) => page.data) ?? [];
   const threads = threadsQuery.data?.pages.flatMap((page) => page.data) ?? [];
   const moments = momentsQuery.data?.pages.flatMap((page) => page.data) ?? [];
   const isRefreshing = activeTab === "moments"
@@ -134,19 +133,8 @@ export function SearchResults({ keyword }: SearchResultsProps) {
               title="楼层内容搜索至少需要 2 个字符"
               description="用户名和主题帖仍支持单字符搜索"
             />
-          ) : postsQuery.isLoading ? (
-            <LoadingState label="" className="min-h-0 py-16" />
-          ) : postsQuery.isError ? (
-            <LoadError title="搜索失败" onRetry={() => void postsQuery.refetch()} />
-          ) : posts.length === 0 ? (
-            <EmptyState title="没有匹配的楼层内容" />
           ) : (
-            <PostSearchResultList
-              posts={posts}
-              hasNextPage={!isRefreshing && !!postsQuery.hasNextPage}
-              isFetchingNextPage={!isRefreshing && postsQuery.isFetchingNextPage}
-              onLoadMore={() => void postsQuery.fetchNextPage()}
-            />
+            <PostSearchResultList query={postsQuery} />
           )}
       </TabsContent>
 

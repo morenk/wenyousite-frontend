@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { BROWSING_RETURN_GC_TIME } from "@/api/query-policy";
 import { queryKeys } from "@/api/query-keys";
+import { isListAccessError } from "@/lib/list-query-state";
 import type { components } from "@/api/types";
 
 export type SearchUser = components["schemas"]["SearchUserResponseDto"];
@@ -22,6 +23,7 @@ interface SearchThreadPage {
 }
 
 function usePostSearchPages(
+  scope: "global" | "thread",
   queryKey: readonly unknown[],
   enabled: boolean,
   fetchPage: (cursor?: string) => Promise<SearchPostPage>,
@@ -35,7 +37,11 @@ function usePostSearchPages(
       lastPage.meta.hasMore ? (lastPage.meta.cursor ?? undefined) : undefined,
     enabled,
     placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey.at(-1) === queryKey.at(-1) ? previousData : undefined,
+      scope === "global" &&
+      previousQuery?.queryKey.at(-1) === queryKey.at(-1) &&
+      !isListAccessError(previousQuery?.state.error)
+        ? previousData
+        : undefined,
     staleTime: 30 * 1000,
     gcTime: BROWSING_RETURN_GC_TIME,
   });
@@ -97,6 +103,7 @@ export function useSearchUsers(q: string, enabled: boolean, viewerId?: string) {
 export function useSearchPosts(q: string, enabled: boolean, viewerId?: string) {
   const keyword = q.trim();
   return usePostSearchPages(
+    "global",
     queryKeys.search.posts(keyword, viewerId),
     enabled && isPostSearchKeywordValid(keyword),
     async (pageParam) => {
@@ -157,6 +164,7 @@ export function useThreadSearchPosts(
 ) {
   const keyword = q.trim();
   return usePostSearchPages(
+    "thread",
     queryKeys.search.threadPosts(threadId, keyword, viewerId),
     enabled && !!threadId && isPostSearchKeywordValid(keyword),
     async (pageParam) => {

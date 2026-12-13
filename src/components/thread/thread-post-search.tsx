@@ -3,12 +3,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Loader2, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   isPostSearchKeywordValid,
   useThreadSearchPosts,
 } from "@/api/hooks/use-search";
-import { EmptyState } from "@/components/shared/empty-state";
 import { PostSearchResultList } from "@/components/search/post-search-result-list";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,7 +37,6 @@ export function ThreadPostSearch({
   const keywordValid = keyword !== undefined
     && isPostSearchKeywordValid(keyword);
   const postsQuery = useThreadSearchPosts(threadId, keyword ?? "", keywordValid, viewerId);
-  const posts = postsQuery.data?.pages.flatMap((page) => page.data) ?? [];
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -79,33 +77,8 @@ export function ThreadPostSearch({
           <p role="alert" className="py-2 text-center text-sm text-muted-foreground">
             请输入至少 2 个字符
           </p>
-        ) : postsQuery.isLoading ? (
-          <div className="flex items-center justify-center py-10">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-          </div>
-        ) : postsQuery.isError ? (
-          <div className="flex flex-col items-center gap-3 py-6">
-            <EmptyState title="搜索失败" />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void postsQuery.refetch()}
-            >
-              重试
-            </Button>
-          </div>
-        ) : posts.length === 0 ? (
-          <EmptyState title="本帖没有匹配的楼层" />
         ) : (
-          <PostSearchResultList
-            posts={posts}
-            context="thread"
-            hasNextPage={!!postsQuery.hasNextPage}
-            isFetchingNextPage={postsQuery.isFetchingNextPage}
-            onLoadMore={() => void postsQuery.fetchNextPage()}
-            onSelect={onSelect}
-          />
+          <PostSearchResultList query={postsQuery} context="thread" onSelect={onSelect} />
         )}
       </CardContent>
     </Card>
