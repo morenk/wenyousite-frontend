@@ -50,20 +50,19 @@ export function ThreadCard({ thread }: ThreadCardProps) {
       className={stackListRowVariants()}
     >
       <div className="flex gap-3.5">
-        <UserAvatar
-          name={thread.owner.username}
-          src={thread.owner.avatar} display={thread.owner.avatarDisplay}
-          className="mt-0.5 h-11 w-11"
-          textClassName="text-sm"
-        />
-
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-1.5 font-utility text-xs text-muted-foreground">
-              <span className="truncate font-semibold text-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex min-w-0 flex-1 basis-56 items-center gap-2 font-utility text-xs text-muted-foreground">
+              <UserAvatar
+                name={thread.owner.username}
+                src={thread.owner.avatar} display={thread.owner.avatarDisplay}
+                className="size-8 shrink-0"
+                textClassName="text-xs"
+              />
+              <span className="truncate font-medium text-foreground">
                 {thread.owner.username}
               </span>
-              <LevelBadge level={thread.owner.level} />
+              <LevelBadge level={thread.owner.level} className="shrink-0" />
               <span aria-hidden="true">·</span>
               <WenyouTime value={thread.updatedAt} className="shrink-0" />
             </div>
@@ -94,7 +93,7 @@ export function ThreadCard({ thread }: ThreadCardProps) {
             </div>
           </div>
 
-          <h3 className="mt-2 text-[1.0625rem] font-semibold leading-6 tracking-[0.01em] text-foreground line-clamp-2">
+          <h3 className="mt-3 break-words text-lg font-semibold leading-7 text-foreground line-clamp-2">
             <Link
               href={`/threads/${thread.id}`}
               aria-label={`查看主题帖：${thread.title}`}
@@ -123,7 +122,7 @@ export function ThreadCard({ thread }: ThreadCardProps) {
             </div>
           )}
 
-          <div className="mt-2 flex flex-wrap items-center gap-3 font-utility text-xs text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 font-utility text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
               <Users className="h-3.5 w-3.5" />
                 <WenyouCount value={thread._count.players} label="玩家" />

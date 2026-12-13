@@ -174,10 +174,10 @@ export function ThreadDetailHeader({
         <header data-slot="thread-detail-header">
           <div
             data-slot="thread-detail-identity"
-            className="px-4 py-4 sm:px-5 sm:py-5"
+            className="px-5 py-4 sm:px-6 sm:py-5"
           >
             <div className="relative">
-              <h1 className="px-10 text-center font-display text-[1.375rem] font-medium leading-8 tracking-[0.01em] text-foreground sm:text-2xl sm:leading-9">
+              <h1 className="break-words px-10 text-center text-balance font-display text-[1.375rem] font-medium leading-8 tracking-[0.01em] text-foreground sm:text-2xl sm:leading-9">
                 {thread.title}
               </h1>
 
@@ -220,7 +220,7 @@ export function ThreadDetailHeader({
           </div>
           <div
             data-slot="thread-detail-toolbar"
-            className="mx-3 rounded-[var(--radius-control)] bg-muted/40 px-2 py-1.5 sm:mx-5"
+            className="mx-5 py-1.5 sm:mx-6"
           >
             <div className="flex min-w-0 items-center gap-1.5">
               {onSubthreadChange ? (
