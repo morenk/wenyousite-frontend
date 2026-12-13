@@ -2,6 +2,54 @@
   container-type: inline-size;
 }
 
+.content {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 作者区没有交互入口；标题前置不改变标题链接和标签的键盘顺序。 */
+.content > h3 {
+  order: -1;
+  margin-top: 0;
+}
+
+.content > :first-child {
+  margin-top: 0.5rem;
+}
+
+.content [data-slot="topic-tag"] {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 479px) {
+  .container {
+    padding-inline: 0.75rem;
+  }
+}
+
+@container (max-width: 18rem) {
+  .content > :first-child > :first-child {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    column-gap: 0.5rem;
+    row-gap: 0.25rem;
+  }
+
+  .content > :first-child > :first-child > span[aria-hidden] {
+    display: none;
+  }
+
+  .content > :first-child time {
+    grid-column: 2 / -1;
+  }
+
+  .content > :first-child > :last-child {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+}
+
 /* 按实际内容宽度排版；rem 阈值随用户字号增大，窄栏保留原来的顺排。 */
 @container (min-width: 36rem) {
   .content:has(> [data-thread-cover]) {
@@ -14,6 +62,14 @@
   .content:has(> [data-thread-cover]) > :first-child,
   .content:has(> [data-thread-cover]) > h3 {
     grid-column: 1 / -1;
+  }
+
+  .content:has(> [data-thread-cover]) > :first-child {
+    grid-row: 2;
+  }
+
+  .content:has(> [data-thread-cover]) > h3 {
+    grid-row: 1;
   }
 
   .content > [data-thread-cover] {

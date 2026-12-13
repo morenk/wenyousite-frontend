@@ -1,0 +1,39 @@
+.surface {
+  container-type: inline-size;
+}
+
+/* 只约束主题阅读的窄内容列，不改变侧轨、字号或控件命中区。 */
+@container (max-width: 22rem) {
+  .surface [data-slot="thread-detail-identity"],
+  .surface [data-slot="thread-document-body"],
+  .surface [data-slot="discussion-row"] {
+    padding-inline: 0.75rem;
+  }
+
+  .surface [data-slot="thread-detail-identity"] h1 {
+    padding-inline: 0 2.25rem;
+    text-align: start;
+  }
+
+  .surface [data-slot="thread-detail-context"] {
+    justify-content: flex-start;
+  }
+
+  .surface [data-slot="thread-detail-toolbar"] {
+    margin-inline: 0.75rem;
+  }
+
+  .surface [data-slot="thread-detail-toolbar"] > div,
+  .surface [data-slot="thread-reading-bar"] {
+    flex-wrap: wrap;
+  }
+
+  .surface [data-slot="subthread-switcher"] {
+    flex-basis: 100%;
+  }
+
+  .surface [aria-label="楼层列表筛选与排序"] [data-slot="select-trigger"] {
+    width: 100%;
+    min-width: 0;
+  }
+}

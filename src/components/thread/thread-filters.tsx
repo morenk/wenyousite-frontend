@@ -43,7 +43,7 @@ export function ThreadFilters({
     <div
       role="group"
       aria-label="主题帖筛选"
-      className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center"
+      className="grid shrink-0 grid-cols-1 gap-2 min-[390px]:grid-cols-2 sm:flex sm:items-center"
     >
       <Select
         items={sortOptions}
