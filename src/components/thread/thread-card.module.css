@@ -1,0 +1,59 @@
+.container {
+  container-type: inline-size;
+}
+
+/* 按实际内容宽度排版；rem 阈值随用户字号增大，窄栏保留原来的顺排。 */
+@container (min-width: 36rem) {
+  .content:has(> [data-thread-cover]) {
+    display: grid;
+    grid-template-columns: 50% minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 1rem;
+  }
+
+  .content:has(> [data-thread-cover]) > :first-child,
+  .content:has(> [data-thread-cover]) > h3 {
+    grid-column: 1 / -1;
+  }
+
+  .content > [data-thread-cover] {
+    grid-column: 1;
+    grid-row: 3 / 6;
+    align-self: start;
+    /* 此列占完整内容区一半，封面自身的 16:9 比例与裁切保持不变。 */
+    width: 100%;
+  }
+
+  .content:has(> [data-thread-cover]) > p {
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 0.75rem;
+    -webkit-line-clamp: 4;
+    overflow-wrap: anywhere;
+  }
+
+  .content:has(> [data-thread-cover]) > [data-slot="thread-card-tags"] {
+    grid-column: 2;
+    grid-row: 4;
+  }
+
+  .content:has(> [data-thread-cover]) [data-slot="topic-tag"] {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .content:has(> [data-thread-cover]) > [data-slot="thread-card-metrics"] {
+    grid-column: 2;
+    grid-row: 5;
+    align-self: end;
+  }
+
+  /* 没有摘要时，标签与计数从封面顶部连续排布，不制造中间空行。 */
+  .content:has(> [data-thread-cover]):not(:has(> p)) > [data-slot="thread-card-tags"] {
+    margin-top: 0.75rem;
+  }
+
+  .content:has(> [data-thread-cover]):not(:has(> p)) > [data-slot="thread-card-metrics"] {
+    align-self: start;
+  }
+}

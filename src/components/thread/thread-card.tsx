@@ -19,6 +19,8 @@ import { Badge } from "@/components/ui/badge";
 import { stackListRowVariants } from "@/components/ui/stack-list";
 import { ThreadCategoryBadge } from "./thread-category";
 import { ThreadCover } from "./thread-cover";
+import { cn } from "@/lib/utils";
+import styles from "./thread-card.module.css";
 
 export type ThreadCardViewData = ThreadCardData;
 
@@ -47,10 +49,10 @@ export function ThreadCard({ thread }: ThreadCardProps) {
       data-category={thread.category}
       data-content-purpose={CONTENT_PRESENTATION.list.purpose}
       data-content-surface={CONTENT_PRESENTATION.list.surface}
-      className={stackListRowVariants()}
+      className={cn(stackListRowVariants(), styles.container)}
     >
       <div className="flex gap-3.5">
-        <div className="min-w-0 flex-1">
+        <div className={cn("min-w-0 flex-1", styles.content)}>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex min-w-0 flex-1 basis-56 items-center gap-2 font-utility text-xs text-muted-foreground">
               <UserAvatar
@@ -115,14 +117,14 @@ export function ThreadCard({ thread }: ThreadCardProps) {
           )}
 
           {topicTags.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-x-2 gap-y-0.5">
+            <div data-slot="thread-card-tags" className="mt-2 flex flex-wrap gap-x-2 gap-y-0.5">
               {topicTags.map(({ tag }) => (
                 <TopicTagLink key={tag.id} tag={tag} className="relative z-10" />
               ))}
             </div>
           )}
 
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 font-utility text-xs text-muted-foreground">
+          <div data-slot="thread-card-metrics" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 font-utility text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
               <Users className="h-3.5 w-3.5" />
                 <WenyouCount value={thread._count.players} label="玩家" />
