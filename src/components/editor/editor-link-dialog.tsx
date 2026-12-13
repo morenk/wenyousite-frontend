@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useId } from "react";
+import { useId, useState, type ClipboardEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,8 @@ export function EditorLinkDialog({ target, onApply, onCancel }: {
   onCancel: () => void;
 }) {
   const id = useId();
-  const { register, control, handleSubmit, setValue, formState: { errors } } = useForm<LinkFields>({
+  const [composing, setComposing] = useState(false);
+  const { register, control, handleSubmit, setValue, formState: { errors, isSubmitting } } = useForm<LinkFields>({
     resolver: zodResolver(schema.superRefine(({ address, label }, ctx) => {
       const { error, reference } = resolveEditorLinkInput(address);
       if (error) ctx.addIssue({ code: "custom", path: ["address"], message: error });
@@ -39,6 +40,19 @@ export function EditorLinkDialog({ target, onApply, onCancel }: {
   const { url, extracted, reference } = resolveEditorLinkInput(address);
   const placeholder = target.label ? "留空保留原文" : reference ? "留空使用传送门" : "留空使用链接地址";
 
+  const disabled = composing || isSubmitting;
+
+  function pasteSingleLine(field: keyof LinkFields, event: ClipboardEvent<HTMLInputElement>) {
+    // 单行框默认直接删除换行，会拼接相邻的词或网址。只处理本次粘贴的片段。
+    const pasted = event.clipboardData.getData("text/plain");
+    if (!/[\r\n]/u.test(pasted)) return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    input.setRangeText(pasted.replace(/[\r\n]+/gu, " "), input.selectionStart ?? 0,
+      input.selectionEnd ?? input.value.length, "end");
+    setValue(field, input.value, { shouldValidate: true, shouldDirty: true });
+  }
+
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
       <DialogPortal>
@@ -49,13 +63,19 @@ export function EditorLinkDialog({ target, onApply, onCancel }: {
             <form
               className="mt-4 grid gap-4"
               noValidate
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={() => setComposing(false)}
               onKeyDown={event => {
-                if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+                if (event.key === "Enter" && (composing || event.nativeEvent.isComposing || event.keyCode === 229)) {
                   event.preventDefault();
                 }
               }}
               onSubmit={event => {
                 event.stopPropagation();
+                if (disabled) {
+                  event.preventDefault();
+                  return;
+                }
                 void handleSubmit(onApply)(event);
               }}
             >
@@ -65,28 +85,26 @@ export function EditorLinkDialog({ target, onApply, onCancel }: {
                 {props => (
                   <Input {...props} {...register("address")} autoComplete="off" inputMode="url"
                     autoCapitalize="none" spellCheck={false} placeholder="粘贴链接…"
-                    onPaste={event => {
-                      // 单行输入框会直接删掉换行，让相邻口令变成 URL 的一部分。
-                      const pasted = event.clipboardData.getData("text/plain");
-                      if (!/[\r\n]/u.test(pasted)) return;
-                      event.preventDefault();
-                      const input = event.currentTarget;
-                      input.setRangeText(pasted.replace(/[\r\n]+/gu, " "), input.selectionStart ?? 0,
-                        input.selectionEnd ?? input.value.length, "end");
-                      setValue("address", input.value, { shouldValidate: true });
-                    }} />
+                    onPaste={event => pasteSingleLine("address", event)} />
                 )}
               </FormField>
               <FormField id={id + "-label"} label="显示文字" error={errors.label?.message} errorRole="alert">
-                {props => <Input {...props} {...register("label")} autoComplete="off" placeholder={placeholder} />}
+                {props => <Input {...props} {...register("label")} autoComplete="off" placeholder={placeholder}
+                  onPaste={event => pasteSingleLine("label", event)} />}
               </FormField>
-              <DialogFooter className="flex-wrap">
+              <DialogFooter
+                className="flex-wrap"
+                onPointerDown={event => {
+                  // 禁用的按钮不接收指针事件，点击其位置时保留输入焦点和当前候选词。
+                  if (composing && event.target === event.currentTarget) event.preventDefault();
+                }}
+              >
                 {target.link && (
-                  <Button type="button" variant="ghost" className="mr-auto px-2 text-destructive"
+                  <Button type="button" disabled={disabled} variant="ghost" className="mr-auto px-2 text-destructive"
                     onClick={() => onApply(null)}>移除链接</Button>
                 )}
                 <Button type="button" variant="outline" onClick={onCancel}>取消</Button>
-                <Button type="submit">{target.link ? "保存" : "插入"}</Button>
+                <Button type="submit" disabled={disabled}>{target.link ? "保存" : "插入"}</Button>
               </DialogFooter>
             </form>
           </DialogPopup>

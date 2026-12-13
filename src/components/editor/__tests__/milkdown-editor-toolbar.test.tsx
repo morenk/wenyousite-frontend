@@ -2,7 +2,7 @@ import { EDITOR_TOOLBAR_STORAGE_KEY, saveEditorToolbarPreference } from "@/lib/e
 import { createRef } from "react";
 import type { EditorSubmissionHandle } from "@/components/editor/use-editor-submission";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -1185,6 +1185,68 @@ describe("超链接", () => {
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("前小岛 🧭后"));
     expect(editor.querySelector("a")).toBeNull();
   });
+});
+
+test.each(["链接地址", "显示文字"])("%s组词时点插入或提交表单都不能写入拼音", async field => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const editor = await getEditor(renderEditor("前旧名后", undefined, onChange).container);
+  await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 3);
+  openLinkShortcut(editor);
+  const address = await screen.findByLabelText("链接地址");
+  const label = screen.getByLabelText("显示文字");
+  const input = field === "链接地址" ? address : label;
+  fireEvent.change(address, { target: { value: "https://example.com/a" } });
+  await user.click(input);
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: field === "链接地址" ? "https://example.com/xin" : "xinm" } });
+  const apply = screen.getByRole("button", { name: "插入" });
+  await act(async () => {
+    fireEvent.click(apply);
+    fireEvent.submit(input.closest("form")!);
+  });
+  expect(editor).toHaveTextContent("前旧名后");
+  expect(apply).toBeVisible();
+  expect(apply).toBeDisabled();
+  fireEvent.compositionEnd(input);
+  fireEvent.change(address, { target: { value: "https://example.com/a" } });
+  fireEvent.change(label, { target: { value: "新名" } });
+  expect(apply).toBeEnabled();
+  await user.click(apply);
+  await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("前[新名](https://example.com/a)后"));
+});
+
+test("编辑现有链接时组词不触发移除，取消仍然可用", async () => {
+  const user = userEvent.setup();
+  const editor = await getEditor(renderEditor("前[旧名](https://example.com/a)后").container);
+  const link = editor.querySelector("a")!;
+  await selectEditorText(editor, link.firstChild!, 0, 2);
+  openLinkShortcut(editor);
+  const label = await screen.findByLabelText("显示文字");
+  await user.click(label);
+  fireEvent.compositionStart(label);
+  expect(screen.getByRole("button", { name: "移除链接" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(screen.queryByLabelText("显示文字")).toBeNull());
+  expect(editor.querySelector("a")).toHaveTextContent("旧名");
+  expect(editor.querySelector("a")).toHaveAttribute("href", "https://example.com/a");
+});
+
+test("粘贴多行显示文字只替换选中部分，不把换行两侧的字拼在一起", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const editor = await getEditor(renderEditor("前旧名后", undefined, onChange).container);
+  await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 3);
+  openLinkShortcut(editor);
+  fireEvent.change(await screen.findByLabelText("链接地址"), { target: { value: "https://example.com/a" } });
+  const label = screen.getByLabelText<HTMLInputElement>("显示文字");
+  await user.click(label);
+  label.setSelectionRange(1, 2);
+  await user.paste("一\r\n二\n三");
+  expect(label).toHaveValue("旧一 二 三");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(onChange).toHaveBeenLastCalledWith("前[旧一 二 三](https://example.com/a)后"));
 });
 
 test.each(["Escape", "取消"])("超链接 %s 恢复原选区，不写入或误提交中文候选", async cancel => {
