@@ -6,6 +6,7 @@ import {
   fireEvent,
   render as testingLibraryRender,
   screen,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
@@ -182,7 +183,8 @@ describe("SearchResults", () => {
     const { container } = render(<SearchResults keyword="搜索" />);
     for (const name of ["主题帖", "楼层内容"]) {
       fireEvent.click(screen.getByRole("tab", { name }));
-      expect(screen.getByText("ABC 搜索")).toBeInTheDocument();
+      const panel = screen.getByRole("tabpanel", { name });
+      expect(within(panel).getByText("ABC 搜索")).toBeVisible();
       expect(container.querySelector("[data-wenyou-font-v1], [style*='font-family']")).toBeNull();
     }
     expect(source).toContain('data-wenyou-font-v1="great-vibes"');
