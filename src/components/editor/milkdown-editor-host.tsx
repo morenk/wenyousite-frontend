@@ -430,7 +430,7 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
   } = useMentionCandidates(
     threadId,
     debouncedMentionQuery,
-    Boolean(mentionMenu),
+    Boolean(mentionMenu && debouncedMentionQuery === mentionQuery),
   );
 
   const mentionItems = useMemo<MentionMenuItem[]>(() => {
@@ -457,9 +457,11 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     return items;
   }, [mentionQuery, mentionResponse]);
   const mentionQueryPending = debouncedMentionQuery !== mentionQuery;
+  // 与菜单可见状态一致。重查或失败时缓存候选不能接受键盘确认。
+  const canSelectMention = Boolean(mentionMenu && !mentionQueryPending && !isMentionFetching && !isMentionError);
   const visibleMentionItems = useMemo(
-    () => (mentionQueryPending ? [] : mentionItems),
-    [mentionItems, mentionQueryPending],
+    () => (canSelectMention ? mentionItems : []),
+    [canSelectMention, mentionItems],
   );
   const activeMentionIndex = Math.min(
     selectedMentionIndex,
@@ -474,6 +476,7 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     loading,
     threadId,
     items: visibleMentionItems,
+    activeIndex: activeMentionIndex,
     setMenu: setMentionMenu,
     setSelectedIndex: setSelectedMentionIndex,
   });
