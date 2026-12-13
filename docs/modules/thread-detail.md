@@ -39,7 +39,7 @@ Milkdown 通过客户端动态模块按需加载，编辑器样式不进入全�
 - 帖内订阅：THREAD 为楼主/协作者官方更新；USER 可同时订阅多名 `PARTICIPANT + playerMarked=true` 的普通玩家。楼主/协作者自动接收且不显示面板
 - 私密帖邀请：楼主复制当前邀请链接或主动重置，受邀用户在 `/join/[token]` 预览并加入；已加入用户再次打开同一邀请会直接进入主题帖
 - 公开帖发言即参与，不提供手动加入入口；已标记玩家可退出玩家身份
-- OWNER/COLLABORATOR 可从头部“更多帖子信息与操作”打开导出配置；首屏选择 TXT、Markdown 或两者及普通图片，作者、北京时间、主楼层号、回复目标和来源链接收在“更多导出选项”中；ZIP 及正文文件按帖子标题命名，分类使用展示名称，楼中楼标记为回复，表情仅保留文字
+- OWNER/COLLABORATOR 可从头部“更多帖子信息与操作”点击“导出帖子”，弹窗标题及入口可访问名称均为“导出帖子”；只保留格式单选和下载操作，不展示重复摘要或六项开关；ZIP 及正文文件按帖子标题命名，分类使用展示名称，楼中楼标记为回复，表情仅保留文字
 
 ## 2. 页面与路由
 
@@ -114,7 +114,9 @@ Milkdown 通过客户端动态模块按需加载，编辑器样式不进入全�
 
 > **主题帖链接契约**：公开主题帖可通过 `/threads/{threadId}` 访问根页面，详情头部提供复制主题帖链接入口。私密帖不显示普通复制链接；“复制邀请链接”单按钮只放在管理台「帖子设置」，详情头部不重复提供邀请与删除入口。
 
-> **档案导出契约**：导出只允许已发布主题帖的 OWNER/COLLABORATOR。弹窗首屏选择 TXT、Markdown、两者及普通媒体，其他选项收在“更多导出选项”；服务端按选择生成以帖子标题命名的 `.md`/`.txt`、可选 `media/` 与 `export-notes.txt`，ZIP 外层也使用帖子标题命名。标题中的文件系统禁用字符由服务端清理，分类使用展示名称，时间固定为北京时间，楼中楼不伪造楼层号，表情只保留替代文字。Web 不自行拼接正文或打包，避免与移动端产生不同的历史档案格式。
+已发布主题帖的楼主和协作者可从“更多”选择“导出帖子”。默认导出 HTML，也可选择 TXT 或 Markdown。服务端生成以帖子标题命名的 ZIP，包含作者、北京时间、楼层号、回复关系及可打包的站内图片。解压后打开同名 HTML 即可离线阅读，TXT 按子贴、楼层和回复排版并保留代码及字面符号。图片、音频和字体缺失等降级信息见 `export-notes.txt`。Markdown v6 的 `identity-sources.json` 含历史源码和身份快照，阅读文件按当前可见身份展示。旧客户端的 BOTH 仍指 Markdown 和 TXT。
+
+请求期间格式、下载和关闭操作不可用，重复提交不重复发起请求。失败保留弹窗与格式选择；仅 HTTP 413 且业务码为 `41301` 时提供“不含图片重试”，需要用户点击后才以相同格式和 `includeMedia=false` 重试，不自动丢弃图片，也不常驻图片开关。正文、条数或其他 413、权限与网络错误不显示此恢复入口。成功使用服务端文件名下载 Blob；空档案及本地下载启动失败保留错误反馈，临时链接和 Blob URL 均释放。浏览器开始下载不代表磁盘保存已完成。
 
 > **主题标签导航**：详情标题下只列举 `#标签名` 纯文本链接，不使用胶囊、边框或填充，字号沿用原元信息行；每个标签链接到 `/tags/{tagId}`。标签页只列出关联该标签的公开已发布主题帖，私密帖不会因标签关系出现在公开列表中。
 
@@ -297,7 +299,7 @@ Milkdown 通过客户端动态模块按需加载，编辑器样式不进入全�
 |------|------|------|
 | ThreadDetailPage | `src/app/threads/[id]/page.tsx` | 详情页主逻辑；管理入口关闭当前编辑器后导航到 workspace 编辑路由 |
 | ThreadDetailHeader | `src/components/thread/thread-detail-header.tsx` | 两段式排头卡：上层展示标题、无胶囊主题标签与分享/管理工具，下层以禁止换行的单行工具带合并弹性子贴目录、最新发言、搜索与紧凑互动操作；点赞与收藏相邻 |
-| ThreadExportDialog | `src/components/thread/thread-export-dialog.tsx` | 主题档案导出配置弹窗；只负责选项与 Blob 下载，不复制后端正文转换逻辑 |
+| ThreadExportDialog | `src/components/thread/thread-export-dialog.tsx` | “导出帖子”弹窗；只负责格式选择、Blob 下载及错误恢复，不复制后端正文转换逻辑 |
 | ThreadReadingBar | `src/components/thread/thread-reading-bar.tsx` | 排头卡离开视口后的帖内阅读书签条；省略重复的主题标题，保留子贴目录、最新发言、搜索和回顶，并遵循减少动态效果设置 |
 | ThreadSubscriptionControls | `src/components/thread/thread-subscription-controls.tsx` | 普通用户统一管理官方更新与多名玩家订阅；成员候选延迟加载，任一订阅激活时使用透明容器上的品牌深紫实心订阅图标 |
 | ThreadPostSearch | `src/components/thread/thread-post-search.tsx` | 内联搜索全部子贴与楼中楼；处理短词、分页及四态 |

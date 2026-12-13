@@ -90,7 +90,13 @@ const adminFonts = JSON.parse(source.read(adminFontName));
 if (adminFonts.fixtureVersion !== 1 || adminFonts.apiContractVersion !== contract.info.version
   || adminFonts.authorizationRuleVersion !== "admin-font-upload-v1" || adminFonts.pageSize !== 20
   || !Array.isArray(adminFonts.createCases)) throw new Error("后端字体管理契约不是同版本 v1");
-const names = [adminFontName, ...fontFiles, profileName, identityName, discussionName, "openapi.json", "internal-reference-v1-fixtures.json", "editor-clipboard-v2-fixtures.json",
+const exportName = "thread-export-v1-fixtures.json";
+const threadExport = JSON.parse(source.read(exportName));
+if (threadExport.version !== 1 || threadExport.apiContractVersion !== contract.info.version
+  || !Array.isArray(threadExport.formats) || !Array.isArray(threadExport.retryCases)) {
+  throw new Error("后端帖子导出契约不是同版本 v1");
+}
+const names = [exportName, adminFontName, ...fontFiles, profileName, identityName, discussionName, "openapi.json", "internal-reference-v1-fixtures.json", "editor-clipboard-v2-fixtures.json",
   "markdown-editor-newline-v1-fixtures.json", "thread-cover-media-v1-fixtures.json", "media-display-v1-fixtures.json", boundaryName, ...audioFiles, ...textColorFiles, ...behaviorFiles, ...inlineCombinationFiles, ...markdownFiles];
 // 在写入前读取全部内容，来源缺失时不留下半套契约。
 const contents = names.map((name) => [name, source.read(name)]);

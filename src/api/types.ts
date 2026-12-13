@@ -4925,11 +4925,11 @@ export interface components {
         };
         ThreadExportDto: {
             /**
-             * @description 导出格式：TXT、Markdown 或两者
+             * @description ZIP 内正文格式：HTML、TXT、MARKDOWN；BOTH 仅指 Markdown + TXT。省略保持 BOTH，新客户端显式选择 HTML
              * @default BOTH
              * @enum {string}
              */
-            format: "TXT" | "MARKDOWN" | "BOTH";
+            format: "HTML" | "TXT" | "MARKDOWN" | "BOTH";
             /**
              * @description 是否保留作者名
              * @default true
@@ -8973,7 +8973,7 @@ export interface components {
          * @description 稳定业务错误码；名称和值来源于 ErrorCode
          * @enum {integer}
          */
-        BusinessErrorCode: 0 | 40000 | 40001 | 40002 | 40003 | 40004 | 40005 | 40006 | 40007 | 40008 | 40009 | 40010 | 40011 | 40012 | 40013 | 40014 | 40015 | 40016 | 40017 | 40018 | 40019 | 40020 | 40021 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40300 | 40301 | 40302 | 40303 | 40304 | 40305 | 40306 | 40307 | 40308 | 40309 | 40310 | 40400 | 40401 | 40402 | 40403 | 40404 | 40405 | 40406 | 40407 | 40408 | 40409 | 40410 | 40411 | 40412 | 40413 | 40414 | 40415 | 40416 | 40417 | 40418 | 40419 | 40900 | 40901 | 40902 | 40903 | 40904 | 40905 | 40906 | 40907 | 40908 | 40909 | 40910 | 40911 | 40912 | 40913 | 40914 | 40915 | 40916 | 40917 | 40918 | 40919 | 40920 | 40921 | 40922 | 40923 | 40926 | 40924 | 40925 | 40927 | 40928 | 40929 | 40930 | 40931 | 41001 | 50301 | 42900 | 42901 | 42902 | 50000;
+        BusinessErrorCode: 0 | 40000 | 40001 | 40002 | 40003 | 40004 | 40005 | 40006 | 40007 | 40008 | 40009 | 40010 | 40011 | 40012 | 40013 | 40014 | 40015 | 40016 | 40017 | 40018 | 40019 | 40020 | 40021 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40300 | 40301 | 40302 | 40303 | 40304 | 40305 | 40306 | 40307 | 40308 | 40309 | 40310 | 40400 | 40401 | 40402 | 40403 | 40404 | 40405 | 40406 | 40407 | 40408 | 40409 | 40410 | 40411 | 40412 | 40413 | 40414 | 40415 | 40416 | 40417 | 40418 | 40419 | 40900 | 40901 | 40902 | 40903 | 40904 | 40905 | 40906 | 40907 | 40908 | 40909 | 40910 | 40911 | 40912 | 40913 | 40914 | 40915 | 40916 | 40917 | 40918 | 40919 | 40920 | 40921 | 40922 | 40923 | 40926 | 40924 | 40925 | 40927 | 40928 | 40929 | 40930 | 40931 | 41001 | 41301 | 50301 | 42900 | 42901 | 42902 | 50000;
         ApiErrorEnvelope: {
             code: components["schemas"]["BusinessErrorCode"];
             message: string;
@@ -13208,7 +13208,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ZIP 包含以帖子标题命名的 .md/.txt 正文文件、可选 media/ 和必要时的 export-notes.txt */
+            /** @description 始终返回 ZIP：HTML 为同名 .html，TXT 为 .txt，MARKDOWN 为 .md，BOTH 仅 .md + .txt；可含 media/、fonts/、export-notes.txt；Markdown v6 请求保留 identity-sources.json */
             200: {
                 headers: {
                     /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
@@ -13273,7 +13273,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description 超过 10000 条内容、16 MiB 正文或 64 MiB 图片上限 */
+            /** @description 超过 10000 条内容或 16 MiB 正文返回 code 413；图片超过 64 MiB 返回 code 41301（THREAD_EXPORT_MEDIA_LIMIT），仅此错误可提示 includeMedia=false 重试 */
             413: {
                 headers: {
                     /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */

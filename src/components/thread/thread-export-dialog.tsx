@@ -1,10 +1,11 @@
 "use client";
 
-import { Archive, ChevronDown, Download, FileText, Link2, UserRound } from "lucide-react";
-import { useState, type ChangeEvent } from "react";
+import { Download } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { getApiErrorMessage } from "@/api/errors";
 import {
+  isThreadExportMediaLimitError,
   useThreadExport,
   type ThreadExportOptions,
 } from "@/api/hooks/use-thread-export";
@@ -14,148 +15,88 @@ import {
   DialogBackdrop,
   DialogClose,
   DialogCloseButton,
-  DialogDescription,
   DialogFooter,
   DialogPopup,
   DialogPortal,
   DialogTitle,
   DialogViewport,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 interface ThreadExportDialogProps {
   threadId: string;
-  threadTitle: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-const DEFAULT_OPTIONS: ThreadExportOptions = {
-  format: "BOTH",
-  includeAuthors: true,
-  includeTimestamps: true,
-  includeFloorNumbers: true,
-  includeReplyTargets: true,
-  includeSourceLinks: false,
-  includeMedia: true,
-};
-
-const FORMAT_OPTIONS: Array<{
-  value: ThreadExportOptions["format"];
-  label: string;
-}> = [
+const FORMAT_OPTIONS = [
+  { value: "HTML", label: "HTML" },
   { value: "TXT", label: "TXT" },
   { value: "MARKDOWN", label: "Markdown" },
-  { value: "BOTH", label: "两者都要" },
-];
-
-const FORMAT_SUMMARIES: Record<ThreadExportOptions["format"], string> = {
-  TXT: "TXT",
-  MARKDOWN: "Markdown",
-  BOTH: "Markdown 和 TXT",
-};
-
-type MetadataOptionKey = Exclude<keyof ThreadExportOptions, "format">;
-
-const OPTIONS: Array<{
-  key: MetadataOptionKey;
-  label: string;
-  icon: typeof UserRound;
-}> = [
-  { key: "includeAuthors", label: "保留作者名", icon: UserRound },
-  { key: "includeTimestamps", label: "保留时间", icon: FileText },
-  { key: "includeFloorNumbers", label: "保留楼层号", icon: Archive },
-  { key: "includeReplyTargets", label: "保留回复目标", icon: UserRound },
-  { key: "includeSourceLinks", label: "保留站内来源链接", icon: Link2 },
-];
-
-function OptionRow({
-  option,
-  checked,
-  onChange,
-}: {
-  option: (typeof OPTIONS)[number];
-  checked: boolean;
-  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
-}) {
-  const Icon = option.icon;
-  return (
-    <Label
-      htmlFor={`thread-export-${option.key}`}
-      className={cn(
-        "cursor-pointer items-start rounded-[var(--radius-control)] border border-border/70 bg-background/40 px-3 py-3 transition-colors hover:bg-muted/45 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
-        checked && "border-brand/30 bg-brand/5",
-      )}
-    >
-      <input
-        id={`thread-export-${option.key}`}
-        type="checkbox"
-        checked={checked}
-        onChange={onChange}
-        className="mt-0.5 size-4 shrink-0 accent-[var(--brand-strong)]"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-          <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          {option.label}
-        </span>
-      </span>
-    </Label>
-  );
-}
+] as const satisfies ReadonlyArray<{ value: ThreadExportOptions["format"]; label: string }>;
 
 export function ThreadExportDialog({
   threadId,
-  threadTitle,
   open,
   onOpenChange,
 }: ThreadExportDialogProps) {
-  const [options, setOptions] = useState(DEFAULT_OPTIONS);
+  const [format, setFormat] = useState<ThreadExportOptions["format"]>("HTML");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [canRetryWithoutMedia, setCanRetryWithoutMedia] = useState(false);
+  const submitting = useRef(false);
   const exportMutation = useThreadExport();
 
-  const setOption = (key: MetadataOptionKey) => (event: ChangeEvent<HTMLInputElement>) => {
-    setOptions((current) => ({ ...current, [key]: event.target.checked }));
-  };
-
-  const submit = async () => {
+  const submit = async (includeMedia = true) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setErrorMessage(null);
+    setCanRetryWithoutMedia(false);
     try {
-      const { blob, filename } = await exportMutation.mutateAsync({ threadId, options });
+      const { blob, filename } = await exportMutation.mutateAsync({
+        threadId,
+        options: {
+          format,
+          includeAuthors: true,
+          includeTimestamps: true,
+          includeFloorNumbers: true,
+          includeReplyTargets: true,
+          includeSourceLinks: false,
+          includeMedia,
+        },
+      });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      try {
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+      } finally {
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      }
       onOpenChange(false);
-    } catch {
-      // 错误由弹窗内的提示呈现，保留选项以便用户重试。
+    } catch (error) {
+      const mediaLimit = includeMedia && isThreadExportMediaLimitError(error);
+      setCanRetryWithoutMedia(mediaLimit);
+      setErrorMessage(mediaLimit
+        ? "图片超过打包上限，可不含图片重试。"
+        : getApiErrorMessage(error, "导出失败，请稍后重试。"));
+    } finally {
+      submitting.current = false;
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !exportMutation.isPending && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => !submitting.current && onOpenChange(next)}>
       <DialogPortal>
         <DialogBackdrop />
         <DialogViewport>
-          <DialogPopup className="flex max-w-xl flex-col !overflow-hidden">
-            <div className="shrink-0 border-b border-border bg-muted/20 px-6 py-5">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <DialogTitle className="flex items-center gap-2 text-xl">
-                    <Archive className="size-5 text-brand-strong" aria-hidden="true" />
-                    导出主题档案
-                  </DialogTitle>
-                  <DialogDescription className="mt-1.5 line-clamp-2">
-                    “{threadTitle || "未命名主题帖"}”
-                  </DialogDescription>
-                </div>
-                <DialogCloseButton label="关闭导出主题档案" disabled={exportMutation.isPending} />
-              </div>
+          <DialogPopup className="flex max-w-md flex-col !overflow-hidden">
+            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border px-6 py-5">
+              <DialogTitle>导出帖子</DialogTitle>
+              <DialogCloseButton label="关闭导出帖子" disabled={exportMutation.isPending} />
             </div>
-
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -163,105 +104,54 @@ export function ThreadExportDialog({
               }}
               className="flex min-h-0 flex-1 flex-col"
             >
-              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 py-5">
-                <fieldset className="space-y-2">
-                  <legend className="font-utility text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">导出格式</legend>
-                  <div className="grid gap-2 sm:grid-cols-3">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-5">
+                <fieldset disabled={exportMutation.isPending} className="space-y-2 disabled:opacity-60">
+                  <legend className="text-sm font-medium text-foreground">格式</legend>
+                  <div className="grid grid-cols-1 gap-2 min-[460px]:grid-cols-3">
                     {FORMAT_OPTIONS.map((option) => (
                       <label
                         key={option.value}
-                        htmlFor={`thread-export-format-${option.value}`}
                         className={cn(
-                          "flex min-h-20 cursor-pointer items-start rounded-[var(--radius-control)] border border-border/70 bg-background/40 px-3 py-3 transition-colors hover:bg-muted/45 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
-                          options.format === option.value && "border-brand/30 bg-brand/5",
+                          "flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-border px-2 py-3 text-sm focus-within:ring-2 focus-within:ring-ring/30",
+                          format === option.value && "border-brand-strong/40 bg-brand-strong/5",
+                          exportMutation.isPending && "cursor-wait",
                         )}
                       >
                         <input
-                          id={`thread-export-format-${option.value}`}
                           type="radio"
                           name="thread-export-format"
                           value={option.value}
-                          checked={options.format === option.value}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            if (value === "TXT" || value === "MARKDOWN" || value === "BOTH") {
-                              setOptions((current) => ({ ...current, format: value }));
-                            }
+                          checked={format === option.value}
+                          onChange={() => {
+                            setFormat(option.value);
+                            setErrorMessage(null);
+                            setCanRetryWithoutMedia(false);
                           }}
-                          className="mt-0.5 size-4 shrink-0 accent-[var(--brand-strong)]"
+                          className="size-4 shrink-0 accent-[var(--brand-strong)]"
                         />
-                        <span className="ml-2 min-w-0">
-                          <span className="block text-sm font-semibold text-foreground">{option.label}</span>
-                        </span>
+                        {option.label}
                       </label>
                     ))}
                   </div>
                 </fieldset>
-
-                <section className="rounded-[var(--radius-compact)] border border-brand/20 bg-brand/5 px-4 py-3" aria-live="polite">
-                  <div className="flex items-start gap-3">
-                    <Archive className="mt-0.5 size-4 shrink-0 text-brand-strong" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground">
-                        {FORMAT_SUMMARIES[options.format]}{options.includeMedia ? " · 含图片" : ""}
-                      </p>
-                    </div>
+                {errorMessage ? (
+                  <div className="space-y-2">
+                    <p role="alert" className="rounded-[var(--radius-compact)] bg-destructive-soft px-3 py-2 text-sm text-destructive">
+                      {errorMessage}
+                    </p>
+                    {canRetryWithoutMedia ? (
+                      <Button type="button" variant="outline" size="compact" disabled={exportMutation.isPending} onClick={() => void submit(false)}>
+                        不含图片重试
+                      </Button>
+                    ) : null}
                   </div>
-                </section>
-
-                <label className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border border-brand/20 bg-brand/5 px-3 py-3 hover:bg-brand/10 focus-within:ring-2 focus-within:ring-ring/30">
-                  <input
-                    type="checkbox"
-                    checked={options.includeMedia}
-                    onChange={setOption("includeMedia")}
-                    className="mt-0.5 size-4 shrink-0 accent-[var(--brand-strong)]"
-                  />
-                  <span>
-                    <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><Download className="size-3.5 text-brand-strong" aria-hidden="true" />打包站内普通图片</span>
-                  </span>
-                </label>
-
-                <details className="group rounded-[var(--radius-compact)] border border-border/70 bg-background/40">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[var(--radius-control)] px-3 py-3 text-sm font-semibold text-foreground outline-none transition-colors hover:bg-muted/45 focus-visible:ring-2 focus-visible:ring-ring/30 [&::-webkit-details-marker]:hidden">
-                    <span className="flex-1">更多选项</span>
-                    <span className="font-utility text-xs font-normal text-muted-foreground">5 项</span>
-                    <ChevronDown className="size-4 text-muted-foreground transition-transform duration-[var(--motion-fast)] group-open:rotate-180" aria-hidden="true" />
-                  </summary>
-                  <fieldset className="space-y-2 border-t border-border/70 px-3 pb-3 pt-3">
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {OPTIONS.map((option) => (
-                        <OptionRow
-                          key={option.key}
-                          option={option}
-                          checked={options[option.key]}
-                          onChange={setOption(option.key)}
-                        />
-                      ))}
-                    </div>
-                  </fieldset>
-                </details>
-
-                {exportMutation.error ? (
-                  <p role="alert" className="rounded-[var(--radius-compact)] bg-destructive-soft px-3 py-2 text-sm text-destructive">
-                    {getApiErrorMessage(exportMutation.error, "导出失败，请稍后重试。")}
-                  </p>
                 ) : null}
               </div>
-
-              <DialogFooter className="shrink-0 border-t border-border bg-card px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                <DialogClose
-                  type="button"
-                  disabled={exportMutation.isPending}
-                  className={buttonVariants({ variant: "ghost", size: "compact" })}
-                >
+              <DialogFooter className="shrink-0 border-t border-border px-6 py-4">
+                <DialogClose type="button" disabled={exportMutation.isPending} className={buttonVariants({ variant: "ghost", size: "compact" })}>
                   取消
                 </DialogClose>
-                <Button
-                  type="submit"
-                  size="compact"
-                  pending={exportMutation.isPending}
-                  pendingLabel="正在整理档案…"
-                >
+                <Button type="submit" size="compact" pending={exportMutation.isPending} pendingLabel="正在导出…">
                   <Download className="size-4" aria-hidden="true" />
                   下载 ZIP
                 </Button>
