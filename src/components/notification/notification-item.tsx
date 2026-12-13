@@ -13,9 +13,12 @@ import {
   Fuel,
   TrendingUp,
   Megaphone,
-  X,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { useConfirmedDelete } from "@/hooks/use-confirmed-delete";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
 import { getPostHref } from "@/lib/post-navigation";
@@ -29,7 +32,15 @@ interface NotificationItemProps {
 }
 
 export function NotificationItem({ notification }: NotificationItemProps) {
+  const { user } = useAuth();
+  // 账号或通知变化时卸载旧操作，未完成的确认不再有权删除。
+  return <NotificationCard key={`${user?.id}:${notification.id}`} notification={notification} />;
+}
+
+function NotificationCard({ notification }: NotificationItemProps) {
   const { markRead, remove } = useNotificationActions();
+  const deletion = useConfirmedDelete();
+  const deleting = deletion.pending || remove.isPending;
 
   const Icon = typeIconMap[notification.type] ?? MessageSquare;
   const displayContent = sanitizeNotificationContent(notification);
@@ -60,7 +71,11 @@ export function NotificationItem({ notification }: NotificationItemProps) {
       ? `/users/${notification.target.userId}`
       : null;
 
-  const handleOpen = () => {
+  const handleOpen = (event: React.MouseEvent) => {
+    if (deleting) {
+      event.preventDefault();
+      return;
+    }
     if (!effectivelyRead && targetActive) {
       markRead.mutate(notification.id);
     }
@@ -69,39 +84,46 @@ export function NotificationItem({ notification }: NotificationItemProps) {
     }
   };
 
-  const handleDelete = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    try {
-      await remove.mutateAsync(notification.id);
-      toast.success("已删除");
-    } catch {
-      toast.error("操作失败，请稍后重试");
-    }
+  const handleDelete = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (deleting) return;
+    event.currentTarget.focus({ preventScroll: true });
+    void deletion.run({
+      title: "删除这条通知？",
+      description: "删除后无法恢复。",
+      successMessage: "通知已删除",
+    }, () => remove.mutateAsync(notification.id));
   };
 
+  const contentClass = "flex min-w-0 flex-1 items-start gap-3 @max-[14rem]:flex-col @max-[14rem]:gap-2";
   const inner = (
     <>
-      {notification.fromUser ? (
-        <UserAvatar
-          name={notification.fromUser.username}
-          src={notification.fromUser.avatar} display={notification.fromUser.avatarDisplay}
-          className="h-9 w-9"
-          textClassName="text-sm"
-        />
-      ) : (
-        <div
-          className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-            effectivelyRead
-              ? "bg-muted text-muted-foreground"
-              : "bg-primary/10 text-brand-strong",
-          )}
-        >
-          <Icon className="h-4.5 w-4.5" />
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
+      <div className="relative shrink-0">
+        {notification.fromUser ? (
+          <UserAvatar
+            name={notification.fromUser.username}
+            src={notification.fromUser.avatar} display={notification.fromUser.avatarDisplay}
+            className="h-9 w-9"
+            textClassName="text-sm"
+          />
+        ) : (
+          <div
+            className={cn(
+              "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+              effectivelyRead
+                ? "bg-muted text-muted-foreground"
+                : "bg-primary/10 text-brand-strong",
+            )}
+          >
+            <Icon className="h-4.5 w-4.5" />
+          </div>
+        )}
+        {!effectivelyRead && (
+          <span className="absolute right-0 top-0 size-2 rounded-full bg-brand-strong ring-2 ring-card">
+            <span className="sr-only">未读</span>
+          </span>
+        )}
+      </div>
+      <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
         <p
           className={cn(
             "text-sm leading-relaxed",
@@ -119,9 +141,6 @@ export function NotificationItem({ notification }: NotificationItemProps) {
           <WenyouTime value={notification.createdAt} />
         </p>
       </div>
-      {!effectivelyRead && (
-        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-strong" />
-      )}
     </>
   );
 
@@ -129,7 +148,8 @@ export function NotificationItem({ notification }: NotificationItemProps) {
     <Link
       href={href}
       onClick={handleOpen}
-      className="flex w-full items-start gap-3"
+      className={contentClass}
+      aria-disabled={deleting || undefined}
     >
       {inner}
     </Link>
@@ -137,32 +157,37 @@ export function NotificationItem({ notification }: NotificationItemProps) {
     <div
       aria-disabled="true"
       onClick={handleOpen}
-      className="flex cursor-default items-start gap-3"
+      className={cn(contentClass, "cursor-default")}
     >
       {inner}
     </div>
   ) : (
-    <div className="flex items-start gap-3">{inner}</div>
+    <div className={contentClass}>{inner}</div>
   );
 
   return (
     <div
       className={cn(
-        "relative w-full rounded-[var(--radius-card)] border p-3.5",
+        "@container relative flex w-full items-start gap-2 rounded-[var(--radius-card)] border p-3",
         effectivelyRead
           ? "border-border bg-card"
           : "border-brand-strong/35 bg-primary/[0.08]",
       )}
     >
       {content}
-      <button
+      <Button
         type="button"
-        onClick={handleDelete}
+        variant="ghost"
+        size="icon"
+        aria-label="删除通知"
         title="删除通知"
-        className="absolute right-1.5 top-1.5 rounded-[var(--radius-control)] p-1 text-muted-foreground/60 hover:bg-muted hover:text-foreground"
+        aria-disabled={deleting}
+        aria-busy={remove.isPending}
+        onClick={handleDelete}
+        className="text-muted-foreground hover:bg-destructive-soft hover:text-destructive focus-visible:text-destructive aria-disabled:opacity-50 @max-[14rem]:absolute @max-[14rem]:right-2.5 @max-[14rem]:top-2.5"
       >
-        <X className="h-3.5 w-3.5" />
-      </button>
+        <Trash2 />
+      </Button>
     </div>
   );
 }
