@@ -8,6 +8,7 @@ import { useVisibleTextFonts } from "@/components/editor/use-visible-text-fonts"
 import { normalizeTextColor, remarkTextColor, TEXT_COLOR_MARK } from "@/lib/markdown-text-color";
 import {
   createContext,
+  memo,
   useContext,
   isValidElement,
   useState,
@@ -16,6 +17,7 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { AudioPlayer } from "@/components/shared/audio-player";
 import { findMediaAudio, remarkMediaAudio, type MarkdownMediaAudio } from "@/lib/markdown-audio";
 import { remarkCanonicalMentions } from "@/lib/markdown-mention";
@@ -477,7 +479,19 @@ interface MarkdownContentProps {
   markdownContractVersion?: number;
 }
 
-export function MarkdownContent({
+export function MarkdownContent(props: MarkdownContentProps) {
+  return props.mediaAudios?.length
+    ? <AudioMarkdownContent {...props} />
+    : <MarkdownBody {...props} />;
+}
+
+// 音频的生命周期受路径约束。只让含音频的正文订阅路由，切换页面时释放旧播放器。
+function AudioMarkdownContent(props: MarkdownContentProps) {
+  const pathname = usePathname();
+  return <MarkdownBody key={pathname} {...props} />;
+}
+
+const MarkdownBody = memo(function MarkdownBody({
   allowTextFont = false,
   mentionIdentities,
   content,
@@ -554,8 +568,7 @@ export function MarkdownContent({
       </MarkdownRenderContext.Provider>
     </div>
   );
-}
-
+});
 
 /** 身份资料只复用原正文渲染，不带作者、时间或楼层操作。 */
 export function renderPostBody(post: PostDetail) {

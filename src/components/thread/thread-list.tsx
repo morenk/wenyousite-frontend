@@ -2,6 +2,7 @@
 
 "use client";
 
+import { useMemo } from "react";
 import { isListAccessError } from "@/lib/list-query-state";
 import { Loader2 } from "lucide-react";
 import { ThreadCard, type ThreadCardViewData } from "./thread-card";
@@ -16,6 +17,7 @@ import { ListRefreshIndicator } from "@/components/shared/list-refresh-indicator
 
 interface ThreadListProps {
   threads: ThreadCardViewData[];
+  prioritizeFirstCover?: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   isLoading: boolean;
@@ -29,6 +31,7 @@ interface ThreadListProps {
 
 export function ThreadList({
   threads,
+  prioritizeFirstCover = false,
   hasNextPage,
   isFetchingNextPage,
   isLoading,
@@ -44,6 +47,14 @@ export function ThreadList({
     isFetchingNextPage: isFetchingNextPage || isRefreshing,
     onLoadMore,
   });
+
+  // 同一游标可能包含已出现的帖子，保留首次排序位置和最新内容。
+  const cards = useMemo(() => {
+    const unique = new Map(threads.map((thread) => [thread.id, thread]));
+    return Array.from(unique.values(), (thread, index) => (
+      <ThreadCard key={thread.id} thread={thread} prioritizeCover={prioritizeFirstCover && index === 0} />
+    ));
+  }, [threads, prioritizeFirstCover]);
 
   if (isLoading) {
     return (
@@ -74,18 +85,11 @@ export function ThreadList({
     );
   }
 
-  // 兜底去重：分页数据可能因后端游标错位出现重复 id，按 id 去重避免同一帖渲染多次
-  const uniqueThreads = Array.from(
-    new Map(threads.map((t) => [t.id, t])).values(),
-  );
-
   return (
     <div className="relative w-full" aria-busy={isRefreshing || undefined}>
       {isRefreshing && <ListRefreshIndicator />}
       <StackList role="list" aria-label="主题帖列表" className="border-0 divide-y-0 [&>article]:after:absolute [&>article]:after:inset-x-5 [&>article]:after:bottom-0 [&>article]:after:border-b [&>article]:after:border-border/60">
-        {uniqueThreads.map((thread) => (
-          <ThreadCard key={thread.id} thread={thread} />
-        ))}
+        {cards}
 
         {/* 加载更多 sentinel；占位数据展示期间暂停，避免请求旧筛选的下一页。 */}
         <div ref={sentinelRef} className="flex min-h-14 items-center justify-center px-5 py-3">

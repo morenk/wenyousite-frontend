@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import fixture from "../../../../contracts/thread-cover-media-v1-fixtures.json";
 import { ThreadCover } from "../thread-cover";
 
-const playback = vi.hoisted(() => ({ active: false, use: vi.fn() }));
+const playback = vi.hoisted(() => ({ active: false, generation: 0, use: vi.fn() }));
 vi.mock("@/hooks/use-cover-playback", () => ({
   useCoverPlayback: (enabled: boolean, identity: string) => {
     playback.use(enabled, identity);
-    return { ref: { current: null }, active: enabled && playback.active, size: { width: 320, height: 180, dpr: 2 } };
+    return { ref: { current: null }, active: enabled && playback.active, generation: playback.generation, size: { width: 320, height: 180, dpr: 2 } };
   },
 }));
 beforeEach(() => { playback.active = false; playback.use.mockClear(); });
@@ -160,4 +160,45 @@ test.each([null, "/pending-poster.webp"])("完整display不等待静态poster：
   view.rerender(<ThreadCover image={media.url} media={descriptor} />);
   expect(animation(view.container)).toBeNull();
   expect(view.container.querySelector(`img[src="${media.url}"]`)).toBeNull();
+});
+
+test("反复进出视口复用同一首帧节点，动画每轮重新等待加载，换图后重建", () => {
+  const view = render(<ThreadCover image={media.url} media={media} />);
+  const first = poster(view.container)!;
+  fireEvent.load(first);
+  const posters = new Set([first]);
+  for (let i = 0; i < 3; i++) {
+    playback.active = true;
+    playback.generation++;
+    view.rerender(<ThreadCover image={media.url} media={media} />);
+    posters.add(poster(view.container)!);
+    expect(poster(view.container)).not.toHaveClass("invisible");
+    fireEvent.load(animation(view.container)!);
+    expect(poster(view.container)).toHaveClass("invisible");
+    playback.active = false;
+    view.rerender(<ThreadCover image={media.url} media={media} />);
+    posters.add(poster(view.container)!);
+    expect(animation(view.container)).toBeNull();
+    expect(poster(view.container)).not.toHaveClass("invisible");
+  }
+  expect(posters.size).toBe(1);
+  const next = { ...media, url: "/new.gif", posterUrl: "/new.webp" };
+  view.rerender(<ThreadCover image={next.url} media={next} />);
+  expect(poster(view.container)).not.toBe(first);
+  expect(poster(view.container)).toHaveAttribute("src", next.posterUrl);
+});
+
+test("同一卡片切回旧地址时，先前失败不阻止新一轮封面加载", () => {
+  const view = render(<ThreadCover image={media.url} media={media} />);
+  fireEvent.error(poster(view.container)!);
+  view.rerender(<ThreadCover image={media.url} media={media} />);
+  expect(poster(view.container)).toBeNull();
+  const next = { ...media, url: "/new.gif", posterUrl: "/new.webp" };
+  view.rerender(<ThreadCover image={next.url} media={next} />);
+  expect(poster(view.container)).toHaveAttribute("src", next.posterUrl);
+  view.rerender(<ThreadCover image={media.url} media={media} />);
+  expect(poster(view.container)).toHaveAttribute("src", media.posterUrl);
+  expect(playback.use).toHaveBeenLastCalledWith(false, expect.any(String));
+  fireEvent.load(poster(view.container)!);
+  expect(playback.use).toHaveBeenLastCalledWith(true, expect.any(String));
 });

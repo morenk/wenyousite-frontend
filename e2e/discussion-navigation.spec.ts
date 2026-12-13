@@ -12,8 +12,10 @@ async function scenarios(): Promise<Scenario[]> {
 function href(item: Scenario, subject: Subject) {
   return subject === "楼层" ? `/threads/${item.threadId}` : `/threads/${item.threadId}/posts/${item.rootPostId}/replies`;
 }
-async function readingPosition(page: Page) {
-  return page.evaluate(() => {
+async function openJumpPanel(page: Page, subject: Subject, expectedOriginId?: string) {
+  const controls = page.getByRole("button", { name: `跳转到${subject}`, exact: true });
+  // 保存后编辑器收起，普通入口和吸顶入口可能换位。命中点与阅读位置必须在同一帧采集。
+  const measure = () => controls.evaluateAll(nodes => {
     let readingTop = 24;
     for (const name of ["thread-reading", "discussion-position"]) {
       const bar = document.querySelector<HTMLElement>(`[data-slot="${name}-bar"]`);
@@ -21,27 +23,47 @@ async function readingPosition(page: Page) {
       if (bar && anchor) readingTop = Math.max(readingTop, parseFloat(getComputedStyle(anchor).top) + bar.offsetHeight + 24);
     }
     const node = [...document.querySelectorAll<HTMLElement>("[data-discussion-item][data-discussion-number]")].find(node => { const rect = node.getBoundingClientRect(); return rect.bottom > readingTop && rect.top < innerHeight; });
-    return node ? { id: node.dataset.discussionItem, number: Number(node.dataset.discussionNumber), top: node.getBoundingClientRect().top, offset: node.getBoundingClientRect().top - readingTop, readingTop, scrollY } : null;
-  });
-}
-async function openJumpPanel(page: Page, subject: Subject, expectedOriginId?: string) {
-  const controls = page.getByRole("button", { name: `跳转到${subject}`, exact: true });
-  const point = () => controls.evaluateAll(nodes => {
-    for (const node of nodes) {
-      const box = node.getBoundingClientRect(); const x = box.x + box.width / 2; const y = box.y + box.height / 2;
-      if (x > 0 && x < innerWidth && y > 0 && y < innerHeight && node.contains(document.elementFromPoint(x, y))) return { x, y, text: node.textContent, compact: !!node.closest('[data-slot="thread-reading-bar"],[data-slot="discussion-position-bar"]') };
+    const position = node ? { id: node.dataset.discussionItem, number: Number(node.dataset.discussionNumber), top: node.getBoundingClientRect().top, offset: node.getBoundingClientRect().top - readingTop, readingTop, scrollY } : null;
+    const missed = [];
+    for (const button of nodes) {
+      const box = button.getBoundingClientRect();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const compact = !!button.closest('[data-slot="thread-reading-bar"],[data-slot="discussion-position-bar"]');
+      const disabled = button.matches(':disabled, [aria-disabled="true"]');
+      const inView = x > 0 && x < innerWidth && y > 0 && y < innerHeight;
+      const hit = inView ? document.elementFromPoint(x, y) : null;
+      if (!disabled && hit && button.contains(hit)) {
+        return { position, trigger: { x, y, text: button.textContent, compact } };
+      }
+      missed.push({ x, y, compact, disabled, inView, hit: hit?.getAttribute("data-slot") ?? hit?.tagName });
     }
-    return null;
+    return { position, trigger: null, missed };
   });
-  if (expectedOriginId) await expect.poll(async () => (await readingPosition(page))?.id).toBe(expectedOriginId);
-  else if (!(await point())) await controls.first().scrollIntoViewIfNeeded();
-  await expect.poll(point).not.toBeNull();
-  const before = await readingPosition(page);
-  const trigger = (await point())!;
+  let sample = await measure();
+  await expect.poll(async () => {
+    if (!sample.trigger && !expectedOriginId && sample.missed?.some(button => !button.compact && !button.inView)) {
+      // 不校验返回原点时，编辑器收起后若普通入口又移出屏幕，可滚到它再重新命中。
+      // 两种阅读页的普通入口均排在吸顶入口之后。校验原点时严禁这一滚动。
+      await controls.last().scrollIntoViewIfNeeded();
+    }
+    sample = await measure();
+    const previous = sample.trigger;
+    if (!previous) return sample;
+    await page.mouse.move(previous.x, previous.y);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    sample = await measure();
+    const { trigger, position } = sample;
+    const stable = trigger && previous.compact === trigger.compact
+      && Math.abs(previous.x - trigger.x) < 0.5 && Math.abs(previous.y - trigger.y) < 0.5;
+    return stable && (!expectedOriginId || position?.id === expectedOriginId) ? "ready" : sample;
+  }).toBe("ready");
+  const { position: before, trigger } = sample;
+  if (!trigger) throw new Error("跳转入口没有可点击的命中点");
   // 点真实视口内命中区域，禁止 locator.first() 为点击屏外入口自动滚回头部。
   await page.mouse.click(trigger.x, trigger.y);
   await expect(page.getByRole("dialog")).toBeVisible();
-  const after = await readingPosition(page);
+  const { position: after } = await measure();
   if (expectedOriginId) {
     const evidence = { expectedOriginId, before, trigger, after };
     writeFileSync(test.info().outputPath("return-origin.json"), JSON.stringify(evidence));
