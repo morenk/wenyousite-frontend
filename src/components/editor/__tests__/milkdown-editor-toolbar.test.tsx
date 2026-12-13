@@ -1081,6 +1081,45 @@ function openLinkShortcut(editor: HTMLElement) {
 }
 
 describe("超链接", () => {
+  test.each(["expanded", "custom"])("%s 的链接按钮支持键盘激活并连续取消，忽略候选字和长按", async density => {
+    if (density === "custom") {
+      localStorage.setItem(EDITOR_TOOLBAR_STORAGE_KEY, JSON.stringify({ version: 1, primary: ["link", "bold"], more: [] }));
+    }
+    const user = userEvent.setup();
+    const { container } = renderEditor("前旧名后");
+    const editor = await getEditor(container);
+    const toolbar = await screen.findByRole("toolbar", { name: "正文格式工具栏" });
+    await waitFor(() => expect(toolbar).toHaveAttribute("data-editor-density", density));
+    const button = within(toolbar).getByRole("button", { name: "链接" });
+    await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 3);
+    for (const blocked of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+      fireEvent.keyDown(editor, { key: "k", ctrlKey: true, ...blocked });
+      fireEvent.keyDown(button, { key: "Enter", ...blocked });
+      fireEvent.keyDown(button, { key: " ", ...blocked });
+      expect(screen.queryByRole("dialog", { name: "插入链接" })).toBeNull();
+    }
+    button.setAttribute("disabled", "");
+    fireEvent.keyDown(button, { key: "Enter" });
+    expect(screen.queryByRole("dialog", { name: "插入链接" })).toBeNull();
+    button.removeAttribute("disabled");
+    for (const key of ["{Enter}", " "]) {
+      button.focus();
+      await user.keyboard(key);
+      const dialog = within(await screen.findByRole("dialog", { name: "插入链接" }));
+      await waitFor(() => expect(dialog.getByLabelText("链接地址")).toHaveFocus());
+      expect(dialog.getByLabelText("显示文字")).toHaveValue("旧名");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(editor).toHaveFocus());
+      expect(window.getSelection()!.toString()).toBe("旧名");
+    }
+    if (density === "custom") {
+      button.focus();
+      await user.keyboard("{ArrowDown}");
+      expect(within(toolbar).getByRole("button", { name: "粗体" })).toHaveFocus();
+    }
+    expect(editor).toHaveTextContent("前旧名后");
+  });
+
   test.each(["main", "more", "shortcut"])("%s 入口预填选区，仅替换自定义显示文字，保存后可重开", async entry => {
     const user = userEvent.setup();
     const onChange = vi.fn();

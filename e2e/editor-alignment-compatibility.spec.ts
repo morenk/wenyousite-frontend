@@ -1189,6 +1189,44 @@ test("逻辑行标题、混合粗体及分隔线在更多菜单保持一致", as
   await expect(editor.locator("hr + blockquote")).toHaveText("新正文末行");
 });
 
+test("默认和自定义链接按钮可用键盘打开并保留选区", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mockAlignmentWorkspace(page, "前旧名后", 5);
+  await openFreshThreadDraft(page);
+  const editor = page.locator(".milkdown-editor .ProseMirror").first();
+  const toolbar = page.getByRole("toolbar", { name: "正文格式工具栏" });
+  const button = toolbar.getByRole("button", { name: "链接", exact: true });
+  const dialog = page.getByRole("dialog", { name: "插入链接" });
+
+  for (const density of ["expanded", "custom"]) {
+    if (density === "custom") {
+      await page.evaluate(() => {
+        localStorage.setItem("wenyousite-web-editor-toolbar-v1", JSON.stringify({
+          version: 1, primary: ["link", "bold"], more: [],
+        }));
+        window.dispatchEvent(new Event("wenyousite-editor-toolbar-change"));
+      });
+    }
+    await expect(toolbar).toHaveAttribute("data-editor-density", density);
+    await selectText(editor, "旧名");
+    for (const key of ["Enter", "Space"]) {
+      await button.focus();
+      await page.keyboard.press(key);
+      await expect(dialog.getByLabel("链接地址")).toBeFocused();
+      await expect(dialog.getByLabel("显示文字")).toHaveValue("旧名");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(editor).toBeFocused();
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("旧名");
+    }
+    if (density === "custom") {
+      await button.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(toolbar.getByRole("button", { name: "粗体", exact: true })).toBeFocused();
+    }
+  }
+});
+
 test("链接面板在宽栏和更多菜单完成点击后打开，点外部或 Escape 取消", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await mockAlignmentWorkspace(page, "前旧名后", 5);

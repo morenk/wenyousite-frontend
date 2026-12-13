@@ -1058,11 +1058,17 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
       if (event.type !== "pointerdown") setHeadingMenuAnchor((current) => current === trigger ? null : trigger);
     };
     const onToolbarKeyDown = (event: KeyboardEvent) => {
-      if (!disabled && !event.isComposing && (event.ctrlKey || event.metaKey) &&
-        !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k" &&
-        event.target instanceof Element && event.target.closest(".ProseMirror")) {
+      const target = event.target instanceof Element ? event.target : null;
+      const link = target?.closest<HTMLButtonElement>('button[data-editor-tool="link"]');
+      const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+        event.key.toLowerCase() === "k" && target?.closest(".ProseMirror");
+      if (link || shortcut) {
+        // 方向键交给工具栏导航。键盘激活不经过 Crepe 的 pointerdown 模拟。
+        if (link && event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         event.stopPropagation();
+        if (disabled || event.repeat || event.isComposing || event.keyCode === 229 ||
+          link?.disabled || link?.closest('[hidden], [aria-disabled="true"]')) return;
         crepeRef.current?.editor.action(ctx => openLink(ctx.get(editorViewCtx)));
         return;
       }
