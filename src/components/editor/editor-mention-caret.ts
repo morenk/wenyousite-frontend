@@ -75,14 +75,33 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
       restore?.();
       restore = undefined;
     };
+    // 同一段选区可以落在链接内、父节点的偏移或相邻文字的首尾。
+    // 向选区内取实际选中的两端，跨链接时不改任何节点。
+    function selectedAnchor(container: globalThis.Node, offset: number, start: boolean) {
+      if (!dom.contains(container)) return null;
+      const step = start ? "nextSibling" : "previousSibling";
+      const edge = start ? "firstChild" : "lastChild";
+      let node: globalThis.Node | null = container;
+      if (container.nodeType !== 3 || offset === (start ? container.textContent?.length : 0)) {
+        const child = container.childNodes[start ? offset : offset - 1];
+        if (child) node = child;
+        else {
+          while (node && node !== dom && !node[step]) node = node.parentNode;
+          if (!node || node === dom) return null;
+          node = node[step];
+        }
+        while (node?.[edge]) node = node[edge];
+      }
+      return node?.parentElement?.closest("a[href]");
+    }
     const start = () => {
       finish();
       const selection = dom.ownerDocument.getSelection();
       if (!selection?.rangeCount || selection.isCollapsed) return;
-      const common = selection.getRangeAt(0).commonAncestorContainer;
-      const element = common.nodeType === 1 ? common as Element : common.parentElement;
-      const anchor = element?.closest("a[href]");
-      if (!anchor || !dom.contains(anchor) || anchor.getAttribute("contenteditable") === "false") return;
+      const range = selection.getRangeAt(0);
+      const anchor = selectedAnchor(range.startContainer, range.startOffset, true);
+      if (!anchor || anchor.getAttribute("contenteditable") === "false" ||
+        anchor !== selectedAnchor(range.endContainer, range.endOffset, false)) return;
       const href = anchor.getAttribute("href");
       if (!href) return;
       anchor.removeAttribute("href");

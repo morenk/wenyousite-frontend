@@ -1294,6 +1294,27 @@ test("单条链接改显示文字，连续组词不留下拼音并保留原网�
     await page.keyboard.press("Control+z");
     await expect(link).toHaveText("甲乙丙丁");
   }
+  // Chromium 还可能把两端落在父节点或紧邻的正文上。
+  for (const mode of ["parent", "adjacent"] as const) {
+    await link.evaluate((anchor, mode) => {
+      const range = document.createRange();
+      if (mode === "parent") range.selectNode(anchor);
+      else {
+        const before = anchor.previousSibling!;
+        range.setStart(before, before.textContent!.length);
+        range.setEnd(anchor.nextSibling!, 0);
+      }
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }, mode);
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("甲乙丙丁");
+    await typeComposedLabel(page, browserName, paragraph, "前", "后");
+    await expect(link).toHaveAttribute("href", url);
+    await expect(link).toHaveText("加");
+    await page.keyboard.press("Control+z");
+    await expect(link).toHaveText("甲乙丙丁");
+  }
   await page.keyboard.press("Control+Shift+z");
   await expect(link).toHaveText("加");
   await page.getByRole("button", { name: "保存草稿", exact: true }).click();

@@ -2,6 +2,7 @@ import { closeHistory } from "@milkdown/kit/prose/history";
 import type { Mark, Node } from "@milkdown/kit/prose/model";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import { getMentionUserId } from "@/lib/mention";
 import { INTERNAL_REFERENCE_DEFAULT_LABEL, type InternalReference, parseInternalReference } from "@/lib/internal-reference";
 
 /** 只有所选文字全部位于同一个链接内，才能把原地址带给替换文字。 */
@@ -10,6 +11,8 @@ export function crossesEditorLinks(doc: Node, from: number, to: number) {
   const start = doc.resolve(from);
   const first = start.nodeAfter?.marks.find(mark => mark.type.name === "link");
   if (!first) return false;
+  // 真实提及只能整体替换，不能让新文字沿用其用户或角色地址。
+  if (!first.attrs.sourceUserLink && getMentionUserId(first.attrs.href, start.nodeAfter?.text)) return true;
   const end = doc.resolve(to);
   if (!start.sameParent(end)) return false;
   const last = end.nodeBefore?.marks.find(mark => mark.type.name === "link");
