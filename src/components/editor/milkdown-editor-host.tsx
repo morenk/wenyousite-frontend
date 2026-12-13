@@ -96,18 +96,11 @@ import type {
   UploadImageOptions,
   UploadImageProgress as UploadImageProgressValue,
 } from "@/lib/upload-image";
+import { DICE_INSERTION_PRESENTATION, type InlineDiceRoll } from "@/lib/dice-inline";
+import { MAX_DICE_ROLLS_PER_POST, type DiceExpressionInput } from "@/lib/dice";
 import {
-  createInlineDiceNode,
-  DICE_INLINE_NODE_NAME,
-  parseInlineDiceNodes,
-  DICE_INSERTION_PRESENTATION,
-  type InlineDiceRoll,
-} from "@/lib/dice-inline";
-import {
-  getDiceNotationError,
-  MAX_DICE_ROLLS_PER_POST,
-  type DiceExpressionInput,
-} from "@/lib/dice";
+  captureDiceTarget, insertEditorDice, isCurrentDiceTarget, unlockDiceTarget, type DiceTarget,
+} from "./editor-dice-command";
 import {
   fitDefaultMilkdownToolbar,
   fitCustomMilkdownToolbar,
@@ -224,23 +217,6 @@ function syncAlignmentToolbarState(
         button.setAttribute("aria-pressed", String(alignment === option));
       });
   }
-}
-
-function positionEditorPopover(
-  anchor: DOMRect,
-  width: number,
-  estimatedHeight: number,
-): { top: number; left: number } {
-  const gap = 8;
-  const maxLeft = Math.max(gap, window.innerWidth - width - gap);
-  const belowTop = anchor.bottom + 6;
-  const top = belowTop + estimatedHeight <= window.innerHeight - gap
-    ? belowTop
-    : Math.max(gap, anchor.top - estimatedHeight - 6);
-  return {
-    top,
-    left: Math.max(gap, Math.min(maxLeft, anchor.right - width)),
-  };
 }
 
 function getImageBlockConfig(onUploadImage: (file: File) => Promise<string>, proxyDomURL: (url: string) => string) {
@@ -387,15 +363,19 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
   const toolbarItemsRef = useRef<MilkdownToolbarItemMetadata[]>([]);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const imageAlignmentEnabledRef = useRef(imageAlignmentEnabled);
-  const diceSelectionRef = useRef<{ from: number; to: number } | null>(null);
-  const [dicePopover, setDicePopover] = useState<{ top: number; left: number } | null>(null);
+  const diceTargetRef = useRef<DiceTarget | null>(null);
+  const [dicePopover, setDicePopover] = useState<{
+    anchor: DOMRect;
+    trigger: HTMLElement | null;
+    target: DiceTarget;
+  } | null>(null);
+  useEffect(() => {
+    diceTargetRef.current = dicePopover?.target ?? null;
+  }, [dicePopover]);
   const [moreMenuAnchor, setMoreMenuAnchor] = useState<HTMLElement | null>(null);
   const [defaultMore, setDefaultMore] = useState<EditorCapabilityId[]>([]);
   const [currentAlignment, setCurrentAlignment] = useState<WenyouTextAlignment>("left");
-  const [diceNodeCount, setDiceNodeCount] = useState(
-    () => parseInlineDiceNodes(initialValue).length,
-  );
-  const [diceInput, setDiceInput] = useState<DiceExpressionInput>(() => ({
+  const [lastDiceInput, setLastDiceInput] = useState<DiceExpressionInput>(() => ({
     quantity: String(DICE_INSERTION_PRESENTATION.defaults.quantity),
     sides: String(DICE_INSERTION_PRESENTATION.defaults.sides),
     modifier: String(DICE_INSERTION_PRESENTATION.defaults.modifier),
@@ -518,28 +498,25 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     [onUploadImage, mediaDisplay],
   );
 
+  const closeDice = useCallback((restoreFocus: boolean) => {
+    const target = diceTargetRef.current;
+    diceTargetRef.current = null;
+    setDicePopover(null);
+    if (restoreFocus && target && isCurrentDiceTarget(target)) target.view.focus();
+  }, []);
+
   const handleOpenDice = useCallback((view: EditorView, menuAnchor?: DOMRect) => {
-    if (disabled) return;
-    let count = 0;
-    view.state.doc.descendants((node) => {
-      if (node.type.name === DICE_INLINE_NODE_NAME) count++;
-    });
-    setDiceNodeCount(count);
-    diceSelectionRef.current = {
-      from: view.state.selection.from,
-      to: view.state.selection.to,
-    };
-    const host = hostRef.current;
-    const topBar = host?.querySelector<HTMLElement>(".milkdown-top-bar");
-    const directTrigger = host?.querySelector<HTMLElement>('[data-editor-tool="dice"]');
-    if (!host || !topBar) return;
+    if (composingRef.current) return;
+    const topBar = hostRef.current?.querySelector<HTMLElement>(".milkdown-top-bar");
+    if (!topBar) return;
+    if (diceTargetRef.current) return closeDice(true);
+    const target = captureDiceTarget(view);
+    if (!target) return;
+    const trigger = topBar.querySelector<HTMLElement>('[data-editor-tool="dice"]');
+    const anchor = menuAnchor ?? (trigger ?? topBar).getBoundingClientRect();
     setMoreMenuAnchor(null);
-    setDicePopover(positionEditorPopover(
-      menuAnchor ?? directTrigger?.getBoundingClientRect() ?? topBar.getBoundingClientRect(),
-      320,
-      390,
-    ));
-  }, [disabled]);
+    setDicePopover({ anchor, trigger, target });
+  }, [closeDice]);
 
   const handleOpenMore = useCallback(() => {
     if (disabled) return;
@@ -645,38 +622,14 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx)).focus();
   }, []);
 
-  const handleInsertDice = useCallback((notationInput: string) => {
-    const error = getDiceNotationError(notationInput);
-    if (error) {
-      toast.error(error);
-      return;
-    }
-    const view = crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx));
-    if (!view) return;
-    let diceCount = 0;
-    view.state.doc.descendants((node) => {
-      if (node.type.name === DICE_INLINE_NODE_NAME) diceCount++;
-    });
-    if (diceCount >= MAX_DICE_ROLLS_PER_POST) {
-      toast.error(`每个帖子最多可插入 ${MAX_DICE_ROLLS_PER_POST} 个骰子`);
-      return;
-    }
-    const dice = createInlineDiceNode(notationInput);
-    const nodeType = view.state.schema.nodes[DICE_INLINE_NODE_NAME];
-    if (!dice || !nodeType) return;
-    const range = diceSelectionRef.current ?? view.state.selection;
-    const maxPosition = view.state.doc.content.size;
-    const from = Math.max(0, Math.min(range.from, maxPosition));
-    const to = Math.max(from, Math.min(range.to, maxPosition));
-    const node = nodeType.create(dice);
-    const transaction = view.state.tr.replaceRangeWith(from, to, node);
-    transaction.setSelection(TextSelection.near(transaction.doc.resolve(from + node.nodeSize)));
-    view.dispatch(transaction);
-    view.focus();
-    setDiceNodeCount(diceCount + 1);
-    diceSelectionRef.current = null;
-    setDicePopover(null);
-  }, []);
+  const handleInsertDice = (notation: string) => {
+    const target = diceTargetRef.current;
+    if (!target || dicePopover?.target !== target || disabled || composingRef.current) return;
+    const saved = insertEditorDice(target, notation);
+    closeDice(false);
+    if (saved) setLastDiceInput(saved);
+    else toast.error("正文已发生变化，请重新选择文字");
+  };
 
   const handleInsertSticker = useCallback((sticker: { asset: { id: string; url: string; display?: MediaDisplay | null } }) => {
     if (disabled) return;
@@ -909,9 +862,19 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
       );
       let codecErrorShown = false;
       const markdownBridge = createEditorMarkdownBridge({
-        onDocumentChange: () => documentCallbacksRef.current.onDocumentChange?.(),
+        onDocumentChange: () => {
+          const target = diceTargetRef.current;
+          if (target && target.count >= MAX_DICE_ROLLS_PER_POST) {
+            const unlocked = unlockDiceTarget(target);
+            if (unlocked) {
+              setDicePopover(active => active?.target === target ? { ...active, target: unlocked } : active);
+            }
+          }
+          documentCallbacksRef.current.onDocumentChange?.();
+        },
         onCompositionChange: (composing) => {
           composingRef.current = composing;
+          if (composing && diceTargetRef.current) closeDice(false);
           documentCallbacksRef.current.onCompositionChange?.(composing);
         },
         onSyncErrorChange: (hasError) => {
@@ -973,40 +936,14 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
   useEffect(() => {
     const readonly = disabled ?? false;
     crepeRef.current?.setReadonly(readonly);
+    if (readonly && diceTargetRef.current) closeDice(false);
     const frame = window.requestAnimationFrame(() => {
       if (hostRef.current) {
         syncMilkdownToolbarVisibility(hostRef.current, readonly);
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [disabled]);
-
-  useEffect(() => {
-    if (!dicePopover) return;
-    const close = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (
-        target?.closest("[data-dice-popover]") ||
-        target?.closest('[data-editor-tool="dice"]')
-      ) {
-        return;
-      }
-      setDicePopover(null);
-      diceSelectionRef.current = null;
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setDicePopover(null);
-      diceSelectionRef.current = null;
-      crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx)).focus();
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [dicePopover]);
+  }, [closeDice, disabled]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -1151,14 +1088,17 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
             编辑器加载中…
           </div>
         )}
-        <DiceInsertPopover
-          position={dicePopover}
-          count={diceNodeCount}
-          maxCount={MAX_DICE_ROLLS_PER_POST}
-          input={diceInput}
-          onInputChange={setDiceInput}
-          onInsert={handleInsertDice}
-        />
+        {dicePopover && !disabled && (
+          <DiceInsertPopover
+            anchor={dicePopover.anchor}
+            trigger={dicePopover.trigger}
+            count={dicePopover.target.count}
+            maxCount={MAX_DICE_ROLLS_PER_POST}
+            initialInput={lastDiceInput}
+            onCancel={closeDice}
+            onInsert={handleInsertDice}
+          />
+        )}
         <EditorMoreMenu
           keyboardAccessible={Boolean(toolbarPreference) || audioUpload.available}
           anchor={moreMenuAnchor}

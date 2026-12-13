@@ -8,6 +8,7 @@ import {
   editorIconId,
   isEditorIconCapability,
 } from "@/lib/editor-icons";
+import { moveToolbarFocus } from "@/lib/milkdown-toolbar";
 import { cn } from "@/lib/utils";
 import { useEditorVisualViewport } from "./use-editor-visual-viewport";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -42,7 +43,7 @@ const iconButtonClassName = cn(
   "hover:bg-accent/60 hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring/30 active:scale-[0.96]",
 );
 
-/** PC 编辑器的纯图标次级工具托盘；自定义布局支持键盘，文字名称在悬浮时出现。 */
+/** PC 编辑器的纯图标次级工具托盘；方向键移动焦点，文字名称在悬浮时出现。 */
 export function EditorMoreMenu({
   anchor,
   items,
@@ -94,6 +95,7 @@ export function EditorMoreMenu({
             role={keyboardAccessible ? "dialog" : "menu"}
             aria-label="更多正文格式"
             tabIndex={-1}
+            onKeyDown={event => moveToolbarFocus(event.nativeEvent, event.currentTarget)}
             initialFocus={menuRef}
             finalFocus={false}
             style={viewport ? {

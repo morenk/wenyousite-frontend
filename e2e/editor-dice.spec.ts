@@ -4,6 +4,17 @@ import { join } from "node:path";
 import { test } from "./fixtures/isolation";
 import { openFreshThreadDraft } from "./fixtures/auth";
 
+/** 按实际可见控件数遍历，避免假定某个工具始终排在第几位。 */
+async function reachWithArrows(scope: Locator, target: Locator) {
+  await expect(target).toBeVisible();
+  const count = await scope.locator("button:visible").count();
+  for (let i = 0; i < count; i++) {
+    if (await target.evaluate(button => button === document.activeElement)) break;
+    await scope.page().keyboard.press("ArrowRight");
+  }
+  await expect(target).toBeFocused();
+}
+
 let geometryCheck = 0;
 async function expectMenuTethered(trigger: Locator, menu: Locator) {
   const readGeometry = async () => {
@@ -304,8 +315,11 @@ test("编辑器格式、分隔线、窄栏、骰子与正文草稿工具在真�
   for (const label of ["链接", "无序列表", "有序列表", "居中对齐"]) {
     await expect(toolbar.getByRole("button", { name: label })).not.toBeVisible();
   }
+  const styleButton = toolbar.getByRole("button", { name: "切换正文样式" });
   const moreButton = toolbar.getByRole("button", { name: "更多" });
-  await moreButton.click();
+  await styleButton.focus();
+  await reachWithArrows(toolbar, moreButton);
+  await page.keyboard.press("Enter");
   const moreMenu = page.getByRole("menu", { name: "更多正文格式" });
   await expect(moreMenu).toBeVisible();
   await expectMenuTethered(moreButton, moreMenu);
@@ -321,7 +335,6 @@ test("编辑器格式、分隔线、窄栏、骰子与正文草稿工具在真�
     .toHaveAttribute("aria-checked", "false");
   // 初始聚焦托盘，按钮自行提供键盘焦点样式；面板不叠加全局外框。
   await expect(moreMenu).toBeFocused();
-  await moreMenu.press("ArrowRight");
   await expect(moreMenu).toHaveCSS("outline-style", "none");
   const compactMenu = await moreMenu.boundingBox();
   expect(compactMenu!.width).toBeLessThan(180);
@@ -330,7 +343,12 @@ test("编辑器格式、分隔线、窄栏、骰子与正文草稿工具在真�
   await expect(moreMenu).toHaveScreenshot("editor-more-menu.png", {
     animations: "disabled",
   });
+  await reachWithArrows(moreMenu, moreMenu.getByRole("menuitem", { name: "链接" }));
+  const linkHint = page.getByRole("tooltip", { name: "链接", exact: true });
+  await expect(linkHint).toBeVisible();
   await alignmentPicker.getByRole("menuitemcheckbox", { name: "居中对齐" }).hover();
+  // 键盘提示退出动画结束后，再检查鼠标悬停只保留当前提示。
+  await expect(linkHint).toHaveCount(0);
   await expect(page.getByRole("tooltip")).toHaveText("居中对齐");
   await alignmentPicker.getByRole("menuitemcheckbox", { name: "居中对齐" }).click();
   await expect(editor.locator(":scope > p").first()).toHaveAttribute(
@@ -461,15 +479,47 @@ test("编辑器格式、分隔线、窄栏、骰子与正文草稿工具在真�
 
   await editor.click();
   await editor.fill("玛利亚发财的概率：");
-  await toolbar.getByRole("button", { name: "骰子" }).click();
-
+  const diceButton = toolbar.getByRole("button", { name: "骰子", exact: true });
   const popover = page.getByRole("dialog", { name: "插入骰子" });
-  await expect(popover).toBeVisible();
+  const quantity = popover.getByLabel("骰子数");
+  const sides = popover.getByLabel("面数", { exact: true });
+  const modifier = popover.getByLabel("修正");
+  await styleButton.focus();
+  await reachWithArrows(toolbar, toolbar.getByRole("button", { name: "链接", exact: true }));
+  await page.keyboard.press("Home");
+  await expect(styleButton).toBeFocused();
+  await reachWithArrows(toolbar, diceButton);
+  await page.keyboard.press("Space");
+  await expect(quantity).toBeFocused();
+  await page.keyboard.type("9");
+  await expect(quantity).toHaveValue("9");
+  await sides.fill("8");
+  await sides.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(editor).toBeFocused();
+
+  await diceButton.click();
+  await expect(quantity).toHaveValue("1");
+  await expect(sides).toHaveValue("20");
+  await quantity.fill("01");
   await popover.getByRole("button", { name: "d100" }).click();
+  await expect(quantity).toHaveValue("01");
+  await modifier.fill("");
+  await expect(popover.getByText("1d100 = ?")).toBeVisible();
   await popover.getByRole("button", { name: "插入", exact: true }).click();
-  await expect(page.getByRole("note", { name: "骰子 1d100，待掷" })).toHaveText(
-    "1d100 = ?",
-  );
+  const inserted = editor.getByRole("note", { name: "骰子 1d100，待掷" });
+  await expect(inserted).toHaveText("1d100 = ?");
+  const nodeId = await inserted.getAttribute("data-node-id");
+  expect(nodeId).toMatch(/^[0-9a-f-]{36}$/u);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor).toHaveText("玛利亚发财的概率：");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(inserted).toHaveAttribute("data-node-id", nodeId!);
+  await diceButton.click();
+  await expect(quantity).toHaveValue("1");
+  await expect(sides).toHaveValue("100");
+  await expect(modifier).toHaveValue("0");
+  await popover.getByRole("button", { name: "取消" }).click();
 
   await page.getByRole("button", { name: "正文草稿" }).click();
   const draftPanel = page.getByRole("region", { name: "正文草稿" });
@@ -503,5 +553,6 @@ test("编辑器格式、分隔线、窄栏、骰子与正文草稿工具在真�
   await expect.poll(() => submittedBody).toMatch(
     /^玛利亚发财的概率：\[\[dice:v1:[0-9a-f-]{36}:1d100\]\]$/u,
   );
+  expect(submittedBody).toBe(`玛利亚发财的概率：[[dice:v1:${nodeId}:1d100]]`);
   expect(submittedBody).not.toContain("\\[\\[dice:v1:");
 });
