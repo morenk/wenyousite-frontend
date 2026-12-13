@@ -20,6 +20,7 @@ import {
 } from "@/lib/site-clipboard";
 import { STICKER_INLINE_NODE_NAME } from "@/lib/sticker-inline";
 import { WENYOU_ALIGNMENT_ATTRIBUTE } from "@/lib/markdown-alignment";
+import { crossesEditorLinks } from "./editor-link-command";
 import { withoutAutomaticTrailingContent } from "./editor-trailing-paragraph";
 import { isPasteAllowedTextFont, readTextFont, TEXT_FONT_ATTRIBUTE, TEXT_FONT_V2_ATTRIBUTE, TEXT_FONT_SELECTOR, TEXT_FONT_MARK } from "@/lib/markdown-text-font";
 
@@ -89,8 +90,9 @@ export function insertLiteralClipboardText(
 ): boolean {
   if (position !== undefined) setSelectionNear(view, position);
   const { selection, storedMarks } = view.state;
+  const split = crossesEditorLinks(view.state.doc, selection.from, selection.to);
   const marks = (storedMarks ?? (selection.empty ? selection.$from.marks() : selection.$from.marksAcross(selection.$to)) ?? [])
-    .filter(mark => mark.type.name !== TEXT_FONT_MARK);
+    .filter(mark => mark.type.name !== TEXT_FONT_MARK && (!split || mark.type.name !== "link"));
   if (text && !/[\r\n]/u.test(text)) {
     view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(text, marks), false).scrollIntoView());
     return true;

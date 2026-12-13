@@ -553,12 +553,8 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
   const openLink = useCallback((view: EditorView) => {
     if (!view.editable || view.composing || composingRef.current) return;
     const target = captureEditorLink(view);
-    if (!target) {
-      toast.error("请选择整条链接或一段普通文字");
-      return;
-    }
-    if (target.label && !target.label.trim()) {
-      toast.error("请选择同一行的普通文字");
+    if (!target || (target.label && !target.label.trim())) {
+      toast.error("请选择普通文字或整条外链");
       return;
     }
     setDicePopover(null);

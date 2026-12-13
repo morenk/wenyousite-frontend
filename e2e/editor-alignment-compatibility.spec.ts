@@ -1261,6 +1261,73 @@ test("链接面板在宽栏和更多菜单完成点击后打开，点外部或 E
   }
 });
 
+async function typeComposedLabel(page: Page, browserName: string, paragraph: Locator, before: string, after: string) {
+  if (browserName === "chromium") {
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      for (const text of ["j", "ji", "jia", "加"]) {
+        await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+        await expect(paragraph).toHaveText(before + text + after);
+      }
+      await cdp.send("Input.insertText", { text: "加" });
+    } finally {
+      await cdp.detach();
+    }
+  } else {
+    await page.keyboard.insertText("加");
+  }
+  await expect(paragraph).toHaveText(before + "加" + after);
+}
+
+test("单条链接改显示文字，连续组词不留下拼音并保留原网址", async ({ page, browserName }) => {
+  const url = "https://example.com/a";
+  const harness = await mockAlignmentWorkspace(page, `前[甲乙丙丁](${url})后`, 5);
+  await openFreshThreadDraft(page);
+  const paragraph = page.locator(".milkdown-editor .ProseMirror > p").first();
+  const link = paragraph.locator("a");
+  await expect(link).toHaveText("甲乙丙丁");
+  for (const [selection, expected] of [["丙丁", "甲乙加"], ["甲乙丙丁", "加"]]) {
+    await selectText(link, selection);
+    await typeComposedLabel(page, browserName, paragraph, "前" + expected.slice(0, -1), "后");
+    await expect(link).toHaveAttribute("href", url);
+    await expect(link).toHaveText(expected);
+    await page.keyboard.press("Control+z");
+    await expect(link).toHaveText("甲乙丙丁");
+  }
+  await page.keyboard.press("Control+Shift+z");
+  await expect(link).toHaveText("加");
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe(`前[加](${url})后`);
+});
+
+test("跨同地址链接反向选中文字，逐键组词只替换选区，撤销后恢复两个链接", async ({ page, browserName }) => {
+  const url = "https://example.com/a";
+  const source = `前[甲乙](${url})[丙丁](${url})后`;
+  const harness = await mockAlignmentWorkspace(page, source, 5);
+  await openFreshThreadDraft(page);
+  const paragraph = page.locator(".milkdown-editor .ProseMirror > p").first();
+  const links = paragraph.locator("a");
+  await expect(links).toHaveText(["甲乙", "丙丁"]);
+  const selected = await paragraph.evaluate((block) => {
+    block.closest<HTMLElement>('[contenteditable="true"]')!.focus();
+    const [left, right] = Array.from(block.querySelectorAll("a"), (a) =>
+      document.createTreeWalker(a, NodeFilter.SHOW_TEXT).nextNode()!,
+    );
+    const selection = window.getSelection()!;
+    selection.setBaseAndExtent(right, 1, left, 1);
+    return selection.toString();
+  });
+  expect(selected).toBe("乙丙");
+  await typeComposedLabel(page, browserName, paragraph, "前甲", "丁后");
+  await expect(links).toHaveText(["甲", "丁"]);
+  await page.keyboard.press("Control+z");
+  await expect(links).toHaveText(["甲乙", "丙丁"]);
+  await page.keyboard.press("Control+Shift+z");
+  await expect(links).toHaveText(["甲", "丁"]);
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe(`前[甲](${url})加[丁](${url})后`);
+});
+
 test("自定义链接只替换选区，支持撤销重做、草稿重开和移除", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const harness = await mockAlignmentWorkspace(page, "前旧名后", 5);

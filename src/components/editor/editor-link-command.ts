@@ -4,6 +4,27 @@ import { TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { INTERNAL_REFERENCE_DEFAULT_LABEL, type InternalReference, parseInternalReference } from "@/lib/internal-reference";
 
+/** 只有所选文字全部位于同一个链接内，才能把原地址带给替换文字。 */
+export function crossesEditorLinks(doc: Node, from: number, to: number) {
+  if (from >= to) return false;
+  const start = doc.resolve(from);
+  const first = start.nodeAfter?.marks.find(mark => mark.type.name === "link");
+  if (!first) return false;
+  const end = doc.resolve(to);
+  if (!start.sameParent(end)) return false;
+  const last = end.nodeBefore?.marks.find(mark => mark.type.name === "link");
+  if (!last || !first.eq(last)) return true;
+  if (start.index() === end.index()) return false;
+
+  // 同址但中间隔着正文的链接不一定有单独的边界标记。
+  let interrupted = false;
+  start.parent.nodesBetween(start.parentOffset, end.parentOffset, node => {
+    if (!first.isInSet(node.marks)) interrupted = true;
+    return false;
+  });
+  return interrupted;
+}
+
 type EditorLinkInput =
   | { error: string; url?: never; extracted?: never; reference?: never }
   | { url: string; extracted: boolean; reference: InternalReference | null; error?: never };

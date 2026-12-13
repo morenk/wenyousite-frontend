@@ -1329,11 +1329,26 @@ describe("链接边界", () => {
     expect(reopened.querySelector("p")!.lastChild?.textContent).toBe(" 后");
   });
 
+  test.each(["/users/user-peer", "/users/user-peer?identityMode=ACCOUNT", "/users/user-peer?rpIdentityId=c00000000000000000000000b"])(
+    "选中站内用户链接时提示只可编辑外链，不展示内部地址 %s",
+    async (href) => {
+      const editor = await getEditor(renderEditor("前[同名](" + href + ")后").container);
+      const link = editor.querySelector("a")!;
+      const label = document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode()!;
+      await selectEditorText(editor, label, 0, 2);
+      openLinkShortcut(editor);
+      expect(screen.queryByLabelText("链接地址")).toBeNull();
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveTextContent("同名");
+      expect(toast.error).toHaveBeenLastCalledWith("请选择普通文字或整条外链");
+    },
+  );
+
   test("纯空白选区不打开表单", async () => {
     const editor = await getEditor(renderEditor("前 后").container);
     await selectEditorText(editor, editor.querySelector("p")!.firstChild!, 1, 2);
     openLinkShortcut(editor);
-    expect(toast.error).toHaveBeenCalledWith("请选择同一行的普通文字");
+    expect(toast.error).toHaveBeenLastCalledWith("请选择普通文字或整条外链");
     expect(screen.queryByLabelText("链接地址")).toBeNull();
   });
 
