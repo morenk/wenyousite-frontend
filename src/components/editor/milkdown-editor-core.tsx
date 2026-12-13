@@ -93,6 +93,7 @@ function EditorCore({
     handleAutoSaveChange,
   } = useEditorDraftController({
     defaultValue: defaultValue ?? "",
+    editorKey: JSON.stringify([threadId, audioDraftKey]),
     onChange,
     flush,
     hasEditor,
@@ -221,8 +222,9 @@ function EditorCore({
         </div>
       )}
       {invalid && !protectedContent && <p role="alert" className="px-3 py-2 text-sm text-destructive">{EDITOR_SYNC_ERROR}</p>}
-      {draftOpen && (
+      {draftOpen && user && !disabled && (
         <ContentDraftsPanel
+          key={JSON.stringify([user.id, version, threadId, audioDraftKey])}
           open
           onClose={() => setDraftOpen(false)}
           onRestore={handleRestore}

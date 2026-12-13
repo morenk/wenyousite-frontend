@@ -10,7 +10,9 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
-vi.mock("@/api/hooks/use-content-drafts", () => ({ useContentDrafts: mocks.drafts }));
+vi.mock("@/api/hooks/use-content-drafts", () => ({
+  useContentDrafts: () => ({ currentDraft: (draft: unknown) => draft, ...mocks.drafts() }),
+}));
 vi.mock("@/api/hooks/use-draft-slots", () => ({ useDraftSlots: mocks.slots }));
 vi.mock("@/api/hooks/use-save-draft", () => ({ useSaveDraft: mocks.save }));
 vi.mock("@/api/hooks/use-delete-content-draft", () => ({ useDeleteContentDraft: mocks.remove }));
@@ -88,8 +90,8 @@ describe("ContentDraftsPanel", () => {
     const save = vi.fn().mockResolvedValue({ ...draft, slot: 2 });
     mocks.save.mockReturnValue(mutation(save));
     renderPanel({ initialContent: "  正文\n\n<br />\n" });
-    await user.click(screen.getAllByText("保存当前正文")[0]!);
-    expect(save).toHaveBeenCalledWith({ content: "  正文\n\n<br />\n", slot: 2 });
+    await user.click(screen.getAllByRole("button", { name: "保存当前正文" })[0]!);
+    expect(save).toHaveBeenCalledWith({ content: "  正文\n\n<br />\n", slot: 2, clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 
   it("覆盖、删除和自动保存接管都要求确认", async () => {
@@ -115,7 +117,7 @@ describe("ContentDraftsPanel", () => {
     expect(onAutoSaveChange).toHaveBeenCalledWith(true, {
       id: "draft-1",
       version: 2,
-    });
+    }, "新正文");
   });
 
   it("恢复使用flush的最新内容确认，并拒绝确认期间新增输入", async () => {
@@ -148,7 +150,7 @@ describe("ContentDraftsPanel", () => {
     mocks.save.mockReturnValue(mutation(save));
     renderPanel({ initialContent, saveDisabled: true, onRestore, onAutoSaveChange: vi.fn() });
     expect(screen.getByRole("button", { name: "覆盖草稿 1" })).toBeDisabled();
-    for (const button of screen.getAllByText("保存当前正文")) expect(button).toBeDisabled();
+    for (const button of screen.getAllByRole("button", { name: "保存当前正文" })) expect(button).toBeDisabled();
     expect(screen.getByRole("switch", { name: "自动保存到草稿 1" })).toBeDisabled();
     await user.click(screen.getByText("恢复"));
     expect(confirm).toHaveBeenCalled();
