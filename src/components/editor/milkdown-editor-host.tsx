@@ -63,7 +63,6 @@ import {
   emphasisUnderscoreInputRule,
   headingKeymap,
   inlineCodeInputRule,
-  inlineCodeSchema,
   insertHrCommand,
   insertHrInputRule,
   insertImageInputRule,
@@ -557,20 +556,7 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
           commands.call(toggleLinkCommand.key);
           break;
         case "inline-code":
-          {
-            const view = ctx.get(editorViewCtx);
-            const { state } = view;
-            if (state.selection.empty) {
-              const markType = inlineCodeSchema.type(ctx);
-              const marks = state.storedMarks ?? state.selection.$from.marks();
-              const active = marks.some((mark) => mark.type === markType);
-              view.dispatch(active
-                ? state.tr.removeStoredMark(markType)
-                : state.tr.addStoredMark(markType.create()));
-            } else {
-              commands.call(toggleInlineCodeCommand.key);
-            }
-          }
+          commands.call(toggleInlineCodeCommand.key);
           break;
         case "quote":
           commands.call(wrapInBlockquoteCommand.key);

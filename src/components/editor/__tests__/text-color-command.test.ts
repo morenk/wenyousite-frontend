@@ -143,3 +143,20 @@ test("富文粘贴保源色、原子无色，随后手输仍用显式色", async
  });
  expect(segments).toEqual([["原", null], ["粘贴", "#25855A"], ["续", "#D14343"], ["图后", "#D14343"]]);
 }));
+
+test("光标切换颜色时前后输入分开撤销并保留重做", async () => withEditor("甲", (view) => {
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)));
+  view.dispatch(view.state.tr.insertText("前"));
+  const typed = view.state.doc;
+  expect(applyEditorTextColor(view, "#D14343")).toBe(true);
+  view.dispatch(view.state.tr.insertText("后"));
+  const after = view.state.doc;
+  expect(after.lastChild!.lastChild!.marks.some(mark => mark.type.name === "wenyouTextColor")).toBe(true);
+  expect(undo(view.state, view.dispatch)).toBe(true);
+  expect(view.state.doc.eq(typed)).toBe(true);
+  expect(undo(view.state, view.dispatch)).toBe(true);
+  expect(view.state.doc.textContent).toBe("甲");
+  expect(redo(view.state, view.dispatch)).toBe(true);
+  expect(redo(view.state, view.dispatch)).toBe(true);
+  expect(view.state.doc.eq(after)).toBe(true);
+}));

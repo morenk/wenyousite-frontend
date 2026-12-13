@@ -1,17 +1,10 @@
 import { Plugin, PluginKey, TextSelection, AllSelection, type EditorState, type SelectionBookmark } from "@milkdown/kit/prose/state";
 import { closeHistory, isHistoryTransaction } from "@milkdown/kit/prose/history";
 import type { EditorView } from "@milkdown/kit/prose/view";
-import { Mark, type Node } from "@milkdown/kit/prose/model";
+import { Mark } from "@milkdown/kit/prose/model";
 import { $prose } from "@milkdown/kit/utils";
 import { normalizeTextFont, isSelectableTextFont, TEXT_FONT_MARK } from "@/lib/markdown-text-font";
-import { parseMentionTarget } from "@/lib/mention";
-import { parseInternalReference } from "@/lib/internal-reference";
-
-export function isFontableText(node: Node) {
-  if (!node.isText) return false;
-  const link = node.marks.find((mark) => mark.type.name === "link");
-  return !link || (!parseMentionTarget(link.attrs.href, node.text ?? "") && !parseInternalReference(link.attrs.href));
-}
+import { isFormattableText } from "./editor-text-format";
 
 const caretFont = new PluginKey<{ fontId: string | null } | null>("wenyou-caret-font");
 /** 显式选字体的输入模式保留到主动移动光标；输入、IME 和换段不误清除。 */
@@ -76,7 +69,7 @@ export function getEditorTextFont(state: EditorState): { enabled: boolean; fontI
   }
   const fonts = new Set<string | null>();
   state.doc.nodesBetween(state.selection.from, state.selection.to, (node, _pos, parent) => {
-    if (parent?.type.allowsMarkType(type) && isFontableText(node)) fonts.add(normalizeTextFont(type.isInSet(node.marks)?.attrs.fontId));
+    if (parent?.type.allowsMarkType(type) && isFormattableText(node)) fonts.add(normalizeTextFont(type.isInSet(node.marks)?.attrs.fontId));
   });
   return { enabled: fonts.size > 0, fontId: fonts.size === 1 ? [...fonts][0] : undefined };
 }
@@ -93,12 +86,14 @@ export function applyEditorTextFont(view: EditorView, value: string | null, book
   if (selection.empty) {
     if (!selection.$from.parent.isTextblock || !selection.$from.parent.type.allowsMarkType(type)) return false;
     const marks = view.state.storedMarks ?? selection.$from.marks();
-    tr.setStoredMarks(fontId ? type.create({ fontId }).addToSet(marks) : type.removeFromSet(marks));
+    const next = fontId ? type.create({ fontId }).addToSet(marks) : type.removeFromSet(marks);
+    tr.setStoredMarks(next);
+    if (!Mark.sameSet(marks, next)) closeHistory(tr);
     tr.setMeta(caretFont, { active: { fontId } }).setMeta("addToHistory", false);
   } else {
     let eligible = false;
     tr.doc.nodesBetween(selection.from, selection.to, (node, position, parent) => {
-      if (!parent?.type.allowsMarkType(type) || !isFontableText(node)) return;
+      if (!parent?.type.allowsMarkType(type) || !isFormattableText(node)) return;
       eligible = true;
       const from = Math.max(selection.from, position);
       const to = Math.min(selection.to, position + node.nodeSize);
@@ -107,10 +102,10 @@ export function applyEditorTextFont(view: EditorView, value: string | null, book
     });
     if (!eligible) return false;
     tr.setMeta(caretFont, { active: null }).setStoredMarks(null);
-    tr = closeHistory(tr);
+    if (tr.docChanged) closeHistory(tr);
   }
   view.dispatch(tr);
-  if (!selection.empty) view.dispatch(closeHistory(view.state.tr).setMeta("addToHistory", false));
+  if (tr.docChanged) view.dispatch(closeHistory(view.state.tr).setMeta("addToHistory", false));
   view.focus();
   return true;
 }

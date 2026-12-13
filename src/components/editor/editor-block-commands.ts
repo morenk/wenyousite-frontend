@@ -2,6 +2,7 @@ import { commandsCtx } from "@milkdown/core";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { EditorState, Plugin, PluginKey, TextSelection, type Command, type Transaction } from "@milkdown/kit/prose/state";
 import { closeHistory } from "@milkdown/kit/prose/history";
+import type { EditorView } from "@milkdown/kit/prose/view";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { canJoin, liftTarget } from "@milkdown/kit/prose/transform";
 import { wrapInBlockquoteCommand, wrapInHeadingCommand } from "@milkdown/kit/preset/commonmark";
@@ -93,9 +94,20 @@ function headingAlignment(node: ProseNode) {
   return eligible && !image ? node.attrs.textAlign : "left";
 }
 
+/** 段首尾相邻的键入可能与换块合并。只为实际变更划分历史，空操作保留重做与连续输入。 */
+export function dispatchBlockFormat(
+  tr: Transaction,
+  dispatch: Parameters<Command>[1],
+  view?: EditorView,
+) {
+  if (!dispatch || !tr.docChanged || tr.doc.eq(tr.before)) return;
+  dispatch(closeHistory(tr));
+  if (view) dispatch(closeHistory(view.state.tr).setMeta("addToHistory", false));
+}
+
 /** 行级块转换共用一个事务；正文／标题清除原块样式，行内 marks 原样保留。 */
 export function setSelectedBlockStyle(style: BlockStyle): Command {
-  return (state, dispatch) => {
+  return (state, dispatch, view) => {
     const rows = selectedRows(state);
     if (!rows.length) return false;
     const target = style === "quote" && rows.every(row => row.quoted) ? 0 : style;
@@ -106,10 +118,13 @@ export function setSelectedBlockStyle(style: BlockStyle): Command {
       if ((target === "quote" || target === 0) && previous?.block === row.block) previous.to = row.to;
       else groups.push({ ...row });
     }
-    const tr = closeHistory(state.tr);
+    const tr = state.tr;
     for (const row of [...groups].reverse()) {
       const original = state.doc.resolve(row.from);
       if (target === 0 && original.depth === 1 && original.parent.type.name === "paragraph") continue;
+      // 重设同级标题会先清空自动生成的 id，造成无实际变化的历史记录。含显式换行时仍需按行拆分。
+      if (original.depth === 1 && original.parent.type.name === "heading" &&
+        original.parent.attrs.level === target && row.to - row.from === original.parent.content.size) continue;
       splitRowEdges(tr, row);
       if (!liftTextBlock(tr, row.from)) return false;
       let $position = tr.doc.resolve(tr.mapping.map(row.from));
@@ -127,9 +142,7 @@ export function setSelectedBlockStyle(style: BlockStyle): Command {
     }
     tr.setSelection(state.selection.map(tr.doc, tr.mapping));
     if (state.selection.empty) tr.setStoredMarks(state.storedMarks ?? state.selection.$from.marks());
-    if (dispatch) {
-      dispatch(tr.scrollIntoView());
-    }
+    dispatchBlockFormat(tr.scrollIntoView(), dispatch, view);
     return true;
   };
 }

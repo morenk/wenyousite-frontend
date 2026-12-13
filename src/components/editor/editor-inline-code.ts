@@ -1,9 +1,11 @@
 import { commandsCtx } from "@milkdown/core";
 import { toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand } from "@milkdown/kit/preset/commonmark";
 import { toggleStrikethroughCommand } from "@milkdown/kit/preset/gfm";
+import { closeHistory } from "@milkdown/kit/prose/history";
 import { toggleMark } from "@milkdown/kit/prose/commands";
 import { Plugin, PluginKey, type Command, type EditorState } from "@milkdown/kit/prose/state";
 import { $prose } from "@milkdown/kit/utils";
+import { isFormattableText } from "./editor-text-format";
 
 /** 只格式化允许该 mark 的真实文字；换行和媒体等原子节点不参与判定或写入。 */
 function selectedTextRanges(state: EditorState, name: string) {
@@ -13,7 +15,7 @@ function selectedTextRanges(state: EditorState, name: string) {
   for (const { $from, $to } of state.selection.ranges) {
     state.doc.nodesBetween($from.pos, $to.pos, (node, pos, parent) => {
       if (node.isAtom && !node.isText) return false;
-      if (!node.isText || !parent?.type.allowsMarkType(mark)) return;
+      if (!parent?.type.allowsMarkType(mark) || !isFormattableText(node)) return;
       result.push({ from: Math.max(pos, $from.pos), to: Math.min(pos + node.nodeSize, $to.pos),
         active: Boolean(mark.isInSet(node.marks)) });
     });
@@ -34,7 +36,10 @@ export function toggleInlineStyle(name: string): Command {
   return (state, dispatch) => {
     const mark = state.schema.marks[name];
     if (!mark) return false;
-    if (state.selection.empty) return toggleMark(mark)(state, dispatch);
+    if (state.selection.empty) {
+      // 切换后续输入样式时切断连续键入，不为光标状态本身增加撤销项。
+      return toggleMark(mark)(state, dispatch && (tr => dispatch(closeHistory(tr))));
+    }
     const ranges = selectedTextRanges(state, name);
     if (!ranges.length) return false;
     if (dispatch) {

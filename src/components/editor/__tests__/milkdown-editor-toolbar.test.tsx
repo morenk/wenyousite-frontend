@@ -1034,6 +1034,33 @@ test("自定义工具排序与移动生效，表情只出现一次且恢复默�
   expect(await getEditor(container)).toBe(editor);
 });
 
+test.each(["主栏", "快捷键", "更多"])("%s 在反复切换时只给普通文字和外链排版", async entry => {
+  enableMarkdownV4();
+  const user = userEvent.setup();
+  const { container } = renderEditor("甲[外链](https://example.com/x)[@同名](/users/peer)[路标](/threads/cmsewdo0h000x7qv6aa77ll1v)乙");
+  const editor = await getEditor(container);
+  const toolbar = await screen.findByRole("toolbar", { name: "正文格式工具栏" });
+  if (entry === "更多") await makeToolbarCompact(toolbar);
+  editor.focus();
+  const selector = entry === "更多" ? "code" : "strong";
+  const invoke = async () => {
+    fireEvent.keyDown(editor, { key: "a", code: "KeyA", ctrlKey: true });
+    if (entry === "快捷键") fireEvent.keyDown(editor, { key: "b", code: "KeyB", ctrlKey: true });
+    else if (entry === "主栏") await user.click(within(toolbar).getByRole("button", { name: "粗体" }));
+    else {
+      await user.click(within(toolbar).getByRole("button", { name: "更多" }));
+      await user.click(await screen.findByRole("menuitem", { name: "行内代码" }));
+    }
+  };
+  await invoke();
+  const formatted = () => Array.from(editor.querySelectorAll(selector), node => node.textContent).join("");
+  await waitFor(() => expect(formatted()).toBe("甲外链乙"));
+  expect(editor.querySelectorAll("a")).toHaveLength(3);
+  await invoke();
+  await waitFor(() => expect(formatted()).toBe(""));
+  expect(editor.querySelectorAll("a")).toHaveLength(3);
+});
+
 for (const entry of ["main", "more", "shortcut"] as const) {
   test(`引用 ${entry} 入口保留选区并只切换中间逻辑行`, async () => {
     const user = userEvent.setup();
