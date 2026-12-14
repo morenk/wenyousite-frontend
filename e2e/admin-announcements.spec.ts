@@ -69,6 +69,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const body = "活动时间及规则见本帖。";
     const title = "开放报名 " + suffix;
     const content = "第一场活动开始报名。\n请查看主题帖。";
+    const roleContent = "![方案](/plan.png)\n归档位置 C:\\方案\\一";
     const roleTitle = "普通用户邀请 " + suffix;
     const canceledTitle = "活动预告 " + suffix;
     await loginAsE2eUser(page);
@@ -133,7 +134,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     await admin.getByRole("alertdialog").getByRole("button", { name: "确认取消" }).click();
     await expect(cancelRow.getByText("已取消")).toBeVisible();
 
-    const group = await edit(admin, roleTitle, content, "普通用户");
+    const group = await edit(admin, roleTitle, roleContent, "普通用户");
     await group.getByLabel("关联主题帖").fill(topic);
     const option = group.getByRole("button").filter({ hasText: topic });
     await option.focus();
@@ -150,7 +151,10 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const inbox = await openInbox(page);
     expect(inbox.some(item => item.payload?.title === canceledTitle)).toBe(false);
     expect(inbox.filter(item => item.payload?.title === roleTitle)).toHaveLength(1);
-    await page.getByRole("link").filter({ hasText: roleTitle }).click();
+    const roleLink = page.getByRole("link").filter({ hasText: roleTitle });
+    await expect(roleLink.getByText(roleContent, { exact: true })).toBeVisible();
+    await expect(roleLink.locator("img")).toHaveCount(0);
+    await roleLink.click();
     await expect(page).toHaveURL(url => url.pathname === path);
     await expect(page.getByText(body, { exact: true }).first()).toBeVisible();
 

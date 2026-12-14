@@ -72,6 +72,15 @@ describe("后台通知在用户收件箱的呈现", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
+  it("旧版无标题系统消息保留图片语法与反斜杠原文，不另发资源请求", () => {
+    const content = "![方案](https://example.invalid/plan.png)\n归档位置 C:\\方案\\一";
+    const { container } = render(<NotificationItem notification={announcement({
+      payload: { schemaVersion: 1 }, content,
+    })} />);
+    expect(screen.getByText(/归档位置/).textContent).toBe(content);
+    expect(container.querySelector("img,a")).toBeNull();
+  });
+
   it("相同标题和正文只出现一次，标题为空时仅保留原正文", () => {
     const { rerender } = render(<NotificationItem notification={announcement({ content: " 公告标题 " })} />);
     expect(screen.getAllByText("公告标题")).toHaveLength(1);

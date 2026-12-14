@@ -27,7 +27,7 @@ test("超级管理员升阶确认维护公告后社区可读，关闭可记忆�
     .or(page.getByLabel("公告标题")).first().waitFor();
   await elevateIsolatedAdmin(page, "SUPER_ADMIN");
   const title = "临时维护 " + Date.now();
-  const content = "本次维护不会更改登录状态。";
+  const content = "![方案](/plan.png)\n归档位置 C:\\方案\\一";
   const local = (offset: number) => new Date(Date.now() + (480 + offset) * 60_000).toISOString().slice(0, 16);
   await page.getByLabel("公告标题").fill(title);
   await page.getByLabel("公告正文").fill(content);
@@ -42,7 +42,8 @@ test("超级管理员升阶确认维护公告后社区可读，关闭可记忆�
     const disclosure = notice.getByRole("button", { name: title });
     await disclosure.focus();
     await community.keyboard.press("Enter");
-    await expect(notice.getByText(content)).toBeVisible();
+    await expect(notice.getByText(content, { exact: true })).toBeVisible();
+    await expect(notice.locator("img,a")).toHaveCount(0);
     await notice.getByRole("button", { name: "关闭维护公告" }).click();
     const meta = community.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/meta");
     await community.reload();
