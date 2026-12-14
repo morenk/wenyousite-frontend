@@ -1,6 +1,8 @@
 "use client";
 
 
+import { isFutureLocalMinute } from "@/lib/admin-time";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -135,6 +137,8 @@ export const resolutionSchema = z
     }
     if (value.action === "SUSPEND_USER" && !value.suspendUntil) {
       context.addIssue({ code: "custom", path: ["suspendUntil"], message: "请选择暂停结束时间" });
+    } else if (value.action === "SUSPEND_USER" && value.suspendUntil && !isFutureLocalMinute(value.suspendUntil)) {
+      context.addIssue({ code: "custom", path: ["suspendUntil"], message: "暂停结束时间必须晚于现在" });
     }
   });
 
@@ -346,6 +350,7 @@ export function CaseWorkbench() {
 
 function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typeof useAdminCase>["data"]>; submission: ReturnType<typeof useSubmissionLock> }) {
   const resolve = useResolveAdminCase();
+  const confirm = useConfirm();
   const form = useForm<ResolutionValues>({
     resolver: zodResolver(resolutionSchema),
     defaultValues: {
@@ -400,7 +405,7 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                     </div>
                     <WenyouTime mode="exact" value={report.createdAt} className="text-xs text-muted-foreground" />
                   </div>
-                  {report.details ? <p className="mt-4 text-sm leading-6">{report.details}</p> : null}
+                  {report.details ? <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6">{report.details}</p> : null}
                   <details className="mt-4 rounded-[var(--radius-control)] bg-muted px-4 py-3">
                     <summary className="cursor-pointer text-xs font-bold text-muted-foreground">查看举报时快照</summary>
                     <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground">
@@ -441,27 +446,38 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
             <form
               className="mt-6 space-y-5"
               onSubmit={form.handleSubmit(submission.guard(async (values) => {
+                if (values.action === "BAN_USER" && !await confirm({
+                  title: "永久封禁并结案？",
+                  description: `案件 ${detail.id.slice(-8).toUpperCase()} 的被举报账号将无法继续使用。`,
+                  confirmLabel: "确认封禁", destructive: true,
+                })) return;
                 try {
                   await resolve.mutateAsync({
                     id: detail.id,
-                    ...values,
-                    action: values.outcome === "DISMISSED" ? undefined : values.action,
-                    internalNote: values.internalNote || undefined,
-                    suspendUntil: values.suspendUntil ? new Date(values.suspendUntil).toISOString() : undefined,
+                    outcome: values.outcome,
+                    policyCode: values.policyCode,
+                    publicExplanation: values.publicExplanation,
+                    ...(values.action ? { action: values.action } : {}),
+                    ...(values.internalNote ? { internalNote: values.internalNote } : {}),
+                    ...(values.action === "SUSPEND_USER" && values.suspendUntil
+                      ? { suspendUntil: new Date(values.suspendUntil).toISOString() } : {}),
                   });
                   toast.success(values.outcome === "RESOLVED" ? "案件已处置" : "案件已驳回");
                 } catch (error) {
-                  toast.error(getApiErrorMessage(error, "结案失败，请刷新后重试"));
+                  form.setError("root", { message: getApiErrorMessage(error, "结案失败，请刷新后重试") });
                 }
               }))}
             >
               <div className="grid grid-cols-3 gap-4">
               <FormField id="case-outcome" label="案件结论" error={form.formState.errors.outcome?.message}>{(controlProps) => <Select
                   items={[{ value: "RESOLVED", label: "确认违规" }, { value: "DISMISSED", label: "驳回举报" }]}
-                  value={outcome}
+                  value={outcome} disabled={pending}
                   onValueChange={(value) => {
                     form.setValue("outcome", value as ResolutionValues["outcome"], { shouldValidate: true });
-                    if (value === "DISMISSED") form.setValue("action", undefined, { shouldValidate: true });
+                    if (value === "DISMISSED") {
+                      form.resetField("suspendUntil");
+                      form.setValue("action", undefined, { shouldValidate: true });
+                    }
                   }}
                 >
                   <SelectTrigger {...controlProps} className="w-full"><SelectValue /></SelectTrigger>
@@ -472,9 +488,12 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                 </Select>}</FormField>
               {outcome === "RESOLVED" ? (
                 <FormField id="case-action" label="处置动作" error={form.formState.errors.action?.message}>{(controlProps) => <Select
-                    items={allowedActions}
+                    items={allowedActions} disabled={pending}
                     value={action ?? null}
-                    onValueChange={(value) => form.setValue("action", value as DecisionAction, { shouldValidate: true })}
+                    onValueChange={(value) => {
+                      if (value !== "SUSPEND_USER") form.resetField("suspendUntil");
+                      form.setValue("action", value as DecisionAction, { shouldValidate: true });
+                    }}
                   >
                     <SelectTrigger {...controlProps} className="w-full"><SelectValue placeholder="选择处置" /></SelectTrigger>
                     <SelectContent layer="nested" align="start">
@@ -483,7 +502,7 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                   </Select>}</FormField>
               ) : null}
               <FormField id="case-policy" label="规则分类" error={form.formState.errors.policyCode?.message}>{(controlProps) => <Select
-                  items={reasonOptions}
+                  items={reasonOptions} disabled={pending}
                   value={policyCode}
                   onValueChange={(value) => form.setValue("policyCode", value as ReasonCode)}
                 >
@@ -494,20 +513,20 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                 </Select>}</FormField>
               {action === "SUSPEND_USER" && outcome === "RESOLVED" ? (
                 <FormField id="suspend-until" label="暂停至" error={form.formState.errors.suspendUntil?.message}>
-                  {(controlProps) => <Input {...controlProps} type="datetime-local" {...form.register("suspendUntil")} />}
+                  {(controlProps) => <Input {...controlProps} type="datetime-local" readOnly={pending} {...form.register("suspendUntil")} />}
                 </FormField>
               ) : null}
               </div>
               <div className="grid grid-cols-2 gap-4">
               <FormField id="public-explanation" label="公开说明" error={form.formState.errors.publicExplanation?.message}>
-                {(controlProps) => <Textarea {...controlProps} rows={4} placeholder="说明违反了什么规则，以及为什么采取这个动作。" {...form.register("publicExplanation")} />}
+                {(controlProps) => <Textarea {...controlProps} readOnly={pending} rows={4} {...form.register("publicExplanation")} />}
               </FormField>
               <FormField id="internal-note" label="内部备注（可选）" error={form.formState.errors.internalNote?.message}>
-                {(controlProps) => <Textarea {...controlProps} rows={3} placeholder="交接信息、相似案件等，仅站务可见。" {...form.register("internalNote")} />}
+                {(controlProps) => <Textarea {...controlProps} readOnly={pending} rows={3} {...form.register("internalNote")} />}
               </FormField>
               </div>
-              <div className="flex items-center justify-between gap-5 border-t border-border pt-5">
-                <p className="text-xs leading-5 text-muted-foreground">提交后会写入决定轨迹，并按所选动作立即更新公开内容或账号状态。</p>
+              {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
+              <div className="flex items-center justify-end gap-5 border-t border-border pt-5">
                 <Button type="submit" pending={pending} pendingLabel="正在写入决定…">
                   {outcome === "RESOLVED" ? "确认并结案" : "驳回并结案"}
                 </Button>

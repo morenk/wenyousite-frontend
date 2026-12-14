@@ -63,6 +63,14 @@ export interface ResolveCaseInput {
   suspendUntil?: string;
 }
 
+function refreshDecisions(client: ReturnType<typeof useQueryClient>) {
+  for (const queryKey of [
+    queryKeys.admin.casesRoot, queryKeys.admin.caseDetails, queryKeys.admin.appealsRoot,
+    queryKeys.admin.usersRoot, queryKeys.admin.contentRoot, queryKeys.admin.hiddenContentRoot,
+    queryKeys.admin.auditsRoot, queryKeys.admin.dashboard,
+  ]) void client.invalidateQueries({ queryKey });
+}
+
 export function useResolveAdminCase() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -74,9 +82,9 @@ export function useResolveAdminCase() {
       if (error) throw error;
       return envelope<ModerationCaseDetail>(data).data;
     },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.casesRoot });
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.case(variables.id) });
+    onSuccess: (detail, variables) => {
+      if (detail?.id === variables.id) queryClient.setQueryData(queryKeys.admin.case(variables.id), detail);
+      refreshDecisions(queryClient);
     },
   });
 }
@@ -206,9 +214,6 @@ export function useResolveAdminAppeal() {
       if (error) throw error;
       return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.appealsRoot });
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.casesRoot });
-    },
+    onSuccess: () => refreshDecisions(queryClient),
   });
 }

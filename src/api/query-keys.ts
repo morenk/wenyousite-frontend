@@ -218,6 +218,7 @@ export const queryKeys = {
     session: ["admin", "session"] as const,
     casesRoot: ["admin", "cases"] as const,
     cases: (params: object) => ["admin", "cases", params] as const,
+    caseDetails: ["admin", "case"] as const,
     case: (id?: string) => ["admin", "case", id] as const,
     appealsRoot: ["admin", "appeals"] as const,
     appeals: (params: object) => ["admin", "appeals", params] as const,

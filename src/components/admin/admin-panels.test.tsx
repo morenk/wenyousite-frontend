@@ -3,6 +3,7 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({
+  confirm: vi.fn(),
   useAdminAppeals: vi.fn(),
   useResolveAdminAppeal: vi.fn(),
   useAdminAuditLogs: vi.fn(),
@@ -31,7 +32,7 @@ const hooks = vi.hoisted(() => ({
 
 vi.mock("@/api/hooks/use-admin", () => hooks);
 vi.mock("@/components/admin/high-risk-gate", () => ({ HighRiskGate: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => vi.fn() }));
+vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => hooks.confirm }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams("token=invite-token"),
@@ -365,7 +366,7 @@ describe("station panels", () => {
     expect(screen.getByRole("dialog", { name: "直接处置公开内容" })).toHaveAttribute("data-admin-action-dialog");
   });
 
-  it("申诉只在点击复核后弹出决定操作", () => {
+  it("申诉只在点击复核后弹出决定操作", async () => {
     hooks.useAdminAppeals.mockReturnValue({
       data: {
         items: [{
@@ -389,10 +390,30 @@ describe("station panels", () => {
       isFetching: false,
     });
 
+    const review = mutation();
+    hooks.useResolveAdminAppeal.mockReturnValue(review);
     const view = renderWithUrl(<AppealsPanel />);
     expect(screen.queryByRole("dialog", { name: "复核 小温 的申诉" })).not.toBeInTheDocument();
     fireEvent.click(within(view.container).getByRole("button", { name: "复核" }));
     expect(screen.getByRole("dialog", { name: "复核 小温 的申诉" })).toHaveAttribute("data-admin-action-dialog");
+    const note = screen.getByLabelText("复核意见");
+    fireEvent.change(note, { target: { value: "申".repeat(1001) } });
+    fireEvent.click(screen.getByText("维持决定"));
+    expect(await screen.findByText("最多 1000 个字符")).toBeInTheDocument();
+    expect(review.mutateAsync).not.toHaveBeenCalled();
+    hooks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    fireEvent.change(note, { target: { value: "  内容已核实 " } });
+    fireEvent.click(screen.getByText("推翻并撤销处置"));
+    await waitFor(() => expect(hooks.confirm).toHaveBeenCalledOnce());
+    expect(review.mutateAsync).not.toHaveBeenCalled();
+    review.mutateAsync.mockRejectedValueOnce(new Error("复核失败"));
+    fireEvent.click(screen.getByText("推翻并撤销处置"));
+    await waitFor(() => expect(review.mutateAsync).toHaveBeenCalledWith({ id: "appeal-1", outcome: "OVERTURNED", note: "内容已核实" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(note).toHaveValue("  内容已核实 ");
+    fireEvent.click(screen.getByText("维持决定"));
+    await waitFor(() => expect(review.mutateAsync).toHaveBeenCalledWith({ id: "appeal-1", outcome: "UPHELD", note: "内容已核实" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
   it("维护公告超长时显示字段错误并保留输入", async () => {
     hooks.useAdminSettings.mockReturnValue({ data: {}, isLoading: false, isError: false });
