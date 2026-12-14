@@ -2,6 +2,9 @@
 
 "use client";
 
+import { useState } from "react";
+import { RestrictedAppeals } from "@/components/user/restricted-appeals";
+import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
@@ -29,9 +32,13 @@ export default function LoginPage() {
   const router = useRouter();
   const { setAuth } = useAuth();
   const loginMutation = useLogin();
+  const submission = useSubmissionLock();
+  const [restriction, setRestriction] = useState<{ account: string; reason: string }>();
+  const [appealing, setAppealing] = useState(false);
 
   const {
     register,
+    resetField,
     handleSubmit,
     formState: { errors },
   } = useForm<LoginFormData>({
@@ -39,6 +46,7 @@ export default function LoginPage() {
   });
 
   const onSubmit = async (formData: LoginFormData) => {
+    setRestriction(undefined);
     try {
       const result = await loginMutation.mutateAsync({
         account: formData.account,
@@ -52,7 +60,11 @@ export default function LoginPage() {
       }
     } catch (error: unknown) {
       const err = getApiError(error);
-      if (err.code === API_ERROR_CODE.UNAUTHORIZED) {
+      if (err.code === API_ERROR_CODE.ACCOUNT_SUSPENDED || err.code === API_ERROR_CODE.ACCOUNT_BANNED) {
+        resetField("password", { defaultValue: "" });
+        loginMutation.reset();
+        setRestriction({ account: formData.account, reason: err.code === API_ERROR_CODE.ACCOUNT_BANNED ? "账号已封禁" : "账号已暂停" });
+      } else if (err.code === API_ERROR_CODE.UNAUTHORIZED) {
         toast.error("账号或密码错误");
       } else if (err.code === API_ERROR_CODE.RATE_LIMITED) {
         toast.error("操作太频繁，请稍后再试");
@@ -61,6 +73,14 @@ export default function LoginPage() {
       }
     }
   };
+
+  if (appealing && restriction) {
+    return <RestrictedAppeals account={restriction.account} close={() => {
+      setAppealing(false);
+      setRestriction(undefined);
+      resetField("password", { defaultValue: "" });
+    }} />;
+  }
 
   return (
     <AuthPageShell
@@ -77,7 +97,7 @@ export default function LoginPage() {
         </p>
       )}
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
+      <form onSubmit={handleSubmit(submission.guard(onSubmit))} className="flex flex-col gap-4">
         <FormField id="account" label="邮箱或用户名" error={errors.account?.message}>
           {(controlProps) => (
               <Input
@@ -85,7 +105,8 @@ export default function LoginPage() {
                   type="text"
                   placeholder="your@email.com 或用户名"
                   autoComplete="username"
-                  {...register("account")}
+                  readOnly={submission.pending}
+                  {...register("account", { onChange: () => setRestriction(undefined) })}
                 />
           )}
         </FormField>
@@ -108,16 +129,23 @@ export default function LoginPage() {
                   {...controlProps}
                   placeholder="输入密码"
                   autoComplete="current-password"
+                  readOnly={submission.pending}
                   {...register("password")}
                 />
           )}
         </FormField>
 
+        {restriction ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="text-destructive">{restriction.reason}</span>
+            <Button type="button" size="compact" variant="link" onClick={() => setAppealing(true)}>查看决定与申诉</Button>
+          </div>
+        ) : null}
         <Button
           type="submit"
           size="lg"
           className="w-full"
-          pending={loginMutation.isPending}
+          pending={submission.pending || loginMutation.isPending}
           pendingLabel="登录中..."
         >
           登录

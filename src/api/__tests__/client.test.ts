@@ -351,3 +351,46 @@ test.each([false, true])("所有API读取包含Markdown6能力，SSR=%s也不被
     expect(request.headers.get("X-Text-Color-Version")).toBe("1");
   }
 });
+
+describe("受限账号申诉专用请求", () => {
+  test("不携 Cookie、普通 Bearer 或站务 CSRF，不跳转，不重放密码或刷新普通登录态", async () => {
+    setAuthSession(user("viewer"), "ordinary");
+    const sent: { input: Request; init: RequestInit }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: Request, init: RequestInit) => {
+      sent.push({ input, init });
+      return Response.json({ code: 40120, message: "已过期" }, { status: 401 });
+    }));
+    const baseUrl = location.origin;
+    const isolated = { baseUrl, credentials: "omit" as const };
+    await apiClient.POST("/api/v1/moderation/appeal-token", { baseUrl, body: { account: "example", password: "dummy-value" } });
+    const headers = { Authorization: "Bearer restricted" };
+    await apiClient.GET("/api/v1/moderation/decisions/mine", { ...isolated, headers });
+    await apiClient.POST("/api/v1/moderation/appeals", { ...isolated, headers, body: { decisionId: "decision", statement: "请复核我的申诉。" } });
+    expect(sent).toHaveLength(3);
+    for (const [index, { input: request, init }] of sent.entries()) {
+      expect(init).toMatchObject({ credentials: "omit", redirect: "error", cache: "no-store" });
+      expect(request.headers.get("Authorization")).toBe(index ? "Bearer restricted" : null);
+      expect(request.headers.has("X-CSRF-Token")).toBe(false);
+    }
+    expect(getAuthAccessToken()).toBe("ordinary");
+    expect(getAuthSnapshot().user?.id).toBe("viewer");
+    expect(location.pathname).not.toBe("/moderation");
+  });
+
+  test("仅允许本站专用路径，既有普通申诉请求仍依赖当前普通账号", async () => {
+    setAuthSession(user("viewer"), "ordinary");
+    const sent: Request[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: Request) => {
+      sent.push(input);
+      return Response.json({ data: [] });
+    }));
+    await expect(apiClient.GET("/api/v1/moderation/decisions/mine", {
+      baseUrl: "https://external.example", credentials: "omit", headers: { Authorization: "Bearer restricted" },
+    })).rejects.toThrow();
+    expect(sent).toHaveLength(0);
+    await apiClient.GET("/api/v1/moderation/decisions/mine", { baseUrl: location.origin });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].headers.get("Authorization")).toBe("Bearer ordinary");
+    expect(sent[0].credentials).not.toBe("omit");
+  });
+});

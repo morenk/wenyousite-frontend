@@ -35,6 +35,9 @@
 | Method | Path | Guard | 用途 |
 |--------|------|-------|------|
 | POST | `/auth/login` | Public | 登录 |
+| POST | `/moderation/appeal-token` | Public | 受限账号主动核验 |
+| GET | `/moderation/decisions/mine` | 申诉或普通 Bearer | 本人近 30 天的决定和申诉 |
+| POST | `/moderation/appeals` | 申诉或普通 Bearer | 按决定提交一次申诉 |
 | POST | `/auth/register/request-code` | Public | 注册第一步：发验证码 |
 | POST | `/auth/register/verify-and-complete` | Public | 注册第二步：完成注册 |
 | POST | `/auth/logout` | AuthRead | 登出 |
@@ -55,6 +58,12 @@
 | 发码冷却截止时间 | 当前标签页最近一次成功或结果不明的发码请求 | `sessionStorage`，仅保存时间戳，不保存邮箱、验证码或凭证 |
 | 表单状态 | react-hook-form | 组件本地 |
 | 提交 loading | useState | 组件本地 |
+
+### 受限账号申诉
+
+登录返回 `40108` 或 `40109` 时清空密码，提供申诉入口。用户主动进入并重新输入密码才核验。核验、本人查询和提交仅请求同源，忽略 Cookie、普通与站务认证，禁用重定向、缓存和普通刷新重试。申诉令牌仅保留在当前组件内存，限本人决定查询和提交。离页、身份变化、到期或接口拒绝授权立即清除，重新核验后才能查看。普通登录仍使用 `/me/moderation`。
+
+仅展示公开决定和申诉处理结果。没有公开决定时显示空状态，不能从内部处罚理由推断可申诉资格。
 
 **刷新与缓存策略：** 注册/登录成功后把 access token 与 user 写入模块内存，绝不把 access token 写入 Web Storage。刷新页面时 `AuthProvider` 先调用 `/auth/refresh`，用 httpOnly cookie 恢复内存会话，完成后才把 `isInitialized` 置为 true。仅 `40101 TOKEN_EXPIRED` 触发刷新；单个标签页内的并发过期请求共享一个刷新 Promise，不会把登录失败、验证码错误或无效 token 等其他 401xx 错当成 access token 过期。不同标签页通过名为 `wenyousite-auth-refresh` 的 Web Lock 串行轮换。登录/登出的会话标记变化会通知其他标签页重新恢复或清空，但标记本身不含凭证。确认刷新失败才清理登录态并跳转登录页。
 
