@@ -43,6 +43,7 @@ import {
   useAdminUserActions,
   useAdminUserSearch,
   useAdminUsers,
+  useDirectNotificationHistory,
   useNotificationCampaignActions,
   useNotificationCampaigns,
   useResolveAdminAppeal,
@@ -65,7 +66,7 @@ describe("admin query hooks", () => {
     const response = {
       data: { data: [], meta: { cursor: null, hasMore: false } },
     };
-    api.GET.mockResolvedValue(response);
+    api.GET.mockImplementation(async (path: string) => path.endsWith("/admin/users/search") ? { data: { data: { data: [] } } } : response);
     api.POST.mockResolvedValue(response);
     api.PATCH.mockResolvedValue(response);
     api.DELETE.mockResolvedValue(response);
@@ -413,5 +414,46 @@ describe("admin query hooks", () => {
     expect(api.POST).toHaveBeenCalled();
     expect(api.PATCH).toHaveBeenCalled();
     expect(api.DELETE).toHaveBeenCalled();
+  });
+  it("指定通知预览和立即发送不能退化为全站广播，成功后刷新台账与审计", async () => {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const id = "ck106mv4f000001l9b8nf6s98";
+    const threadId = "ck106mv4f000001l9b8nf6s99";
+    const body = { recipientIds: [id], payload: { title: "活动" }, content: "欢迎报名", threadId };
+    const { result } = renderHook(useNotificationCampaignActions, { wrapper });
+    for (const recipientIds of [[], ["bad-id"], [id, id], Array<string>(101).fill(id)]) {
+      await expect(result.current.sendDirect.mutateAsync({ ...body, recipientIds })).rejects.toThrow("收件人无效");
+      await expect(result.current.previewDirect.mutateAsync({ ...body, recipientIds })).rejects.toThrow("收件人无效");
+    }
+    expect(api.POST).not.toHaveBeenCalled();
+    invalidate.mockClear();
+    api.POST.mockResolvedValue({ data: { data: { recipientCount: 1, thread: { id: threadId, title: "报名帖" } } } });
+    await act(async () => {
+      await expect(result.current.previewDirect.mutateAsync(body)).resolves.toMatchObject({ thread: { id: threadId } });
+      await expect(result.current.sendDirect.mutateAsync(body)).resolves.toMatchObject({ recipientCount: 1 });
+    });
+    expect(api.POST).toHaveBeenNthCalledWith(1, "/api/v1/admin/notifications/system/preview", { body });
+    expect(api.POST).toHaveBeenNthCalledWith(2, "/api/v1/admin/notifications/system", { body });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.admin.announcementsRoot });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.admin.auditsRoot });
+  });
+
+  it("即时发送历史只消费明确标记 DIRECT 的人工通知，旧后端未筛选时不展示任何内容", async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    api.GET.mockResolvedValue({ data: { data: { data: [{ content: "非人工记录" }] } } });
+    const { result, rerender } = renderHook((cursor: string) => useDirectNotificationHistory(cursor), { wrapper, initialProps: "legacy" });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+    const items = [{ content: "活动通知" }];
+    api.GET.mockResolvedValue({ data: { data: { data: items, source: "DIRECT", cursor: "next", hasMore: true } } });
+    rerender("later");
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual({ items, meta: { cursor: "next", hasMore: true } });
+    expect(api.GET).toHaveBeenLastCalledWith("/api/v1/admin/notifications/system/history", {
+      params: { query: { cursor: "later", limit: 20, source: "DIRECT" } },
+    });
   });
 });

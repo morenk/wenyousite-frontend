@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Filter, RotateCcw } from "lucide-react";
 import { useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 export function AdminFilterBar({
@@ -120,5 +121,35 @@ export function AdminPagination({
         </Button>
       </div>
     </div>
+  );
+}
+
+export function AdminListError({ message, busy, retry }: {
+  message: string; busy?: boolean; retry: () => unknown;
+}) {
+  return (
+    <div role="alert" className="inline-flex flex-wrap items-center justify-center gap-3 text-sm">
+      <span className="text-destructive">{message}</span>
+      <Button type="button" size="compact" variant="outline" disabled={busy} onClick={() => void retry()}>重试</Button>
+    </div>
+  );
+}
+
+export function AdminFilterSelect<T extends string>({ label, value, options, onChange, className = "w-32" }: {
+  label: string; value: T; options: Record<T, string>; onChange: (value: T) => void; className?: string;
+}) {
+  return (
+    <AdminFilterField label={label} className={className}>
+      <Select value={value} onValueChange={next => {
+        if (next && Object.hasOwn(options, next)) onChange(next as T);
+      }}>
+        <SelectTrigger size="compact" aria-label={label} className="w-full">
+          <SelectValue>{options[value]}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries<string>(options).map(([key, text]) => <SelectItem key={key} value={key}>{text}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </AdminFilterField>
   );
 }

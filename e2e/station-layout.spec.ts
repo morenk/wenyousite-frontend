@@ -154,7 +154,7 @@ test.describe("站务台流体工作区布局", () => {
     const dialog = page.getByRole("dialog", { name: "新建站内通知" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel("标题")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "创建发送计划" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "预览通知" })).toBeVisible();
     await expectFunctionalTitles(page.getByRole("heading"));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1920);
     await expect(page).toHaveScreenshot("station-announcements-1920.png", {

@@ -1,3 +1,5 @@
+import type { components } from "@/api/types";
+
 export type AdminRole = "ADMIN" | "SUPER_ADMIN";
 export type AdminContentType = "thread" | "post" | "moment" | "moment_comment";
 export type CaseStatus = "OPEN" | "RESOLVED" | "DISMISSED";
@@ -136,15 +138,4 @@ export interface ModerationAppeal {
   decision: ModerationDecision & { targetType: TargetType; targetId: string };
 }
 
-export interface NotificationCampaign {
-  id: string;
-  title: string;
-  content: string;
-  status: "SCHEDULED" | "SENDING" | "SENT" | "CANCELED" | "FAILED";
-  scheduledAt: string;
-  sentAt: string | null;
-  estimatedCount: number;
-  recipientCount: number;
-  createdAt: string;
-  createdBy: { id: string; username: string };
-}
+export type NotificationCampaign = components["schemas"]["NotificationCampaignResponseDto"];
