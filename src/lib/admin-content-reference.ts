@@ -1,16 +1,43 @@
 import type { AdminContentType } from "@/api/admin-types";
+import { INTERNAL_REFERENCE_PRODUCTION_ORIGIN } from "@/lib/internal-reference";
 
 export interface AdminContentReference {
   type: AdminContentType;
   id: string;
 }
 
+const identifier = /^[a-zA-Z0-9_-]+$/;
+const threadIdentifier = /^[a-z0-9]{24,26}$/;
+
+/** 只接受本站完整链接或根相对路径，拒绝带凭据、路径穿越和含混的坐标。 */
 function asUrl(value: string) {
+  if (!/^(?:https?:\/\/[^/]+)?\/(?:threads|moments)\//i.test(value) ||
+    /[\s\\]/.test(value) || /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(value)) return null;
   try {
-    return new URL(value, "https://wenyou.site");
+    const url = new URL(value, INTERNAL_REFERENCE_PRODUCTION_ORIGIN);
+    if (url.username || url.password) return null;
+    if (url.origin !== INTERNAL_REFERENCE_PRODUCTION_ORIGIN && url.origin !== "https://www.wenyou.site" &&
+      (typeof window === "undefined" || url.origin !== window.location.origin)) return null;
+    const segments = url.pathname.replace(/\/$/, "").slice(1).split("/").map(decodeURIComponent);
+    if (!segments.every(segment => identifier.test(segment))) return null;
+    if ([...url.searchParams.keys()].some(key => url.searchParams.getAll(key).length !== 1)) return null;
+    return { segments, params: url.searchParams, hash: url.hash };
   } catch {
     return null;
   }
+}
+
+/** 通知只支持主题本身，不能把具体楼层或讨论链接静默改成另一个目标。 */
+export function parseNotificationThreadId(value: string): string | null {
+  const normalized = value.trim();
+  if (threadIdentifier.test(normalized)) return normalized;
+  const route = asUrl(normalized);
+  if (!route || route.segments.length !== 2 || route.segments[0] !== "threads" || route.hash) return null;
+  const order = route.params.get("order");
+  if ([...route.params.keys()].some(key => key !== "order") ||
+    (order !== null && order !== "OLDEST" && order !== "NEWEST")) return null;
+  const id = route.segments[1];
+  return threadIdentifier.test(id) ? id : null;
 }
 
 /** 将站内内容链接或裸编号归一为站务处置目标。 */
@@ -19,33 +46,23 @@ export function parseAdminContentReference(
   fallbackType: AdminContentType,
 ): AdminContentReference | null {
   const normalized = value.trim();
-  if (!normalized) return null;
-  if (!normalized.includes("/") && !normalized.includes("?") && !normalized.includes("#")) {
-    return { type: fallbackType, id: normalized };
+  if (identifier.test(normalized)) return { type: fallbackType, id: normalized };
+  const route = asUrl(normalized);
+  if (!route) return null;
+  const { segments, params } = route;
+  const [kind, id, child, parentPostId, replies] = segments;
+
+  if (kind === "threads" && (segments.length === 2 ||
+    (segments.length === 5 && child === "posts" && replies === "replies"))) {
+    const postId = params.get("post") ?? parentPostId;
+    if (postId != null) return identifier.test(postId) ? { type: "post", id: postId } : null;
+    return { type: "thread", id };
   }
 
-  const url = asUrl(normalized);
-  if (!url) return null;
-  const segments = url.pathname.split("/").filter(Boolean);
-  const threadIndex = segments.indexOf("threads");
-  const momentIndex = segments.indexOf("moments");
-
-  if (threadIndex >= 0 && segments[threadIndex + 1]) {
-    const postId = url.searchParams.get("post");
-    if (postId) return { type: "post", id: postId };
-    const postIndex = segments.indexOf("posts", threadIndex + 2);
-    if (postIndex >= 0 && segments[postIndex + 1]) {
-      return { type: "post", id: decodeURIComponent(segments[postIndex + 1]) };
-    }
-    return { type: "thread", id: decodeURIComponent(segments[threadIndex + 1]) };
+  if (kind === "moments" && segments.length === 2) {
+    const commentId = params.get("reply") ?? params.get("comment");
+    if (commentId != null) return identifier.test(commentId) ? { type: "moment_comment", id: commentId } : null;
+    return { type: "moment", id };
   }
-
-  if (momentIndex >= 0 && segments[momentIndex + 1]) {
-    const replyId = url.searchParams.get("reply");
-    const commentId = replyId ?? url.searchParams.get("comment");
-    if (commentId) return { type: "moment_comment", id: commentId };
-    return { type: "moment", id: decodeURIComponent(segments[momentIndex + 1]) };
-  }
-
   return null;
 }

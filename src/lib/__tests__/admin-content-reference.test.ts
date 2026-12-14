@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseAdminContentReference } from "@/lib/admin-content-reference";
+import { parseAdminContentReference, parseNotificationThreadId } from "@/lib/admin-content-reference";
 
 describe("parseAdminContentReference", () => {
   test("裸编号沿用当前选择的目标类型", () => {
@@ -43,4 +43,34 @@ describe("parseAdminContentReference", () => {
     expect(parseAdminContentReference("", "moment")).toBeNull();
     expect(parseAdminContentReference("https://example.com/not-content", "moment")).toBeNull();
   });
+});
+
+describe("站内内容坐标限制", () => {
+  test.each([
+    "https://example.com/threads/thread-1",
+    "https://wenyou.site@example.org/threads/thread-1",
+    "//example.com/threads/thread-1",
+    "https://wenyou.site.evil.invalid/threads/other",
+    "/threads/%E4",
+    "/threads/%2Fother",
+    "/other/threads/thread-1",
+    "/threads/thread-1/other",
+  ])("拒绝站外或畸形输入 %s", (value) => {
+    expect(parseAdminContentReference(value, "thread")).toBeNull();
+  });
+});
+
+describe("通知目标", () => {
+  const id = "ck106mv4f000001l9b8nf6s98";
+  test.each([id, ` /threads/${id}/ `, `https://www.wenyou.site/threads/${id}`,
+    `https://wenyou.site/threads/${id}?order=NEWEST`, `${window.location.origin}/threads/${id}`])(
+    "支持裸 ID 和主题链接 %s", input => expect(parseNotificationThreadId(input)).toBe(id),
+  );
+  test.each(["", "09", id.toUpperCase(), `https://wenyou.site@evil.invalid/threads/${id}`,
+    `https://evil.invalid/threads/${id}`, `http://wenyou.site/threads/${id}`, `//wenyou.site/threads/${id}`,
+    `/moments/${id}`, `/threads/${id}?post=${id}`, `/threads/${id}?order=NEWEST&order=OLDEST`,
+    `/threads/${id}/posts/${id}/replies`, `/threads/x/%2E%2e/${id}`, `/threads/${id}#comment`,
+    `/threads/${id}/edit`, `/threads/${id}?order=invalid`])(
+    "拒绝站外、畸形和不支持的目标 %s", input => expect(parseNotificationThreadId(input)).toBeNull(),
+  );
 });
