@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import type { SubthreadDetail } from "@/api/hooks/use-thread-detail";
 
 interface SubthreadSwitcherProps {
+  threadTitle?: string;
   subthreads: SubthreadDetail[];
   selectedId: string | undefined;
   onChange: (id: string) => void;
@@ -24,6 +25,7 @@ interface SubthreadSwitcherProps {
  * 文件名保留历史路径以降低调用方迁移成本；组件本身不再渲染横向 Tabs。
  */
 export function SubthreadSwitcher({
+  threadTitle,
   subthreads,
   selectedId,
   onChange,
@@ -43,6 +45,7 @@ export function SubthreadSwitcher({
   }, [open, selected?.id]);
 
   if (subthreads.length <= 1 || !selected) return null;
+  const repeatsHeading = threadTitle?.trim() === selected.title.trim();
   const selectedIndex = subthreads.findIndex((subthread) => subthread.id === selected.id);
   const previous = subthreads[
     (selectedIndex - 1 + subthreads.length) % subthreads.length
@@ -91,9 +94,9 @@ export function SubthreadSwitcher({
             />
           }
         >
-          <ListTree className="size-4 text-brand-strong" aria-hidden="true" />
+          {!repeatsHeading && <ListTree className="size-4 text-brand-strong" aria-hidden="true" />}
           <span className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-foreground">
-            {selected.title}
+            {repeatsHeading ? "目录" : selected.title}
           </span>
           <span className="hidden shrink-0 font-utility text-xs tabular-nums text-muted-foreground sm:inline">
             {selected._count.posts} 楼

@@ -56,7 +56,7 @@ export function AppContextRail() {
               <ContextLink href="/me" icon="action.settings" label="设置" />
             </nav>
           </> : <>
-            <div className="grid gap-2">
+            <div data-slot="guest-shortcuts" className="grid gap-2">
               <Tooltip content="注册" side="left">
                 <Link href="/register" aria-label="注册" className={cn(buttonVariants(), "min-h-11 w-full px-2", focusStyle)}>
                   <WenyouIcon id="action.follow" className="size-5 lg:hidden" /><span className="hidden lg:inline">注册</span>

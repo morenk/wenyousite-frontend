@@ -89,8 +89,7 @@ export function ThreadCard({ thread }: ThreadCardProps) {
                 </Badge>
               )}
               {thread.pinned && (
-                <Badge tone="brand" size="compact" className="gap-1 bg-transparent px-0 text-brand-strong">
-                  <WenyouIcon id="action.pin" />
+                <Badge tone="brand" size="compact" className="bg-transparent px-0 text-brand-strong">
                   置顶
                 </Badge>
               )}

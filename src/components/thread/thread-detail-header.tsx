@@ -224,6 +224,7 @@ export function ThreadDetailHeader({
             <div className="flex min-w-0 items-center gap-1.5">
               {onSubthreadChange ? (
                 <SubthreadSwitcher
+                  threadTitle={thread.title}
                   subthreads={subthreads}
                   selectedId={selectedSubthreadId}
                   onChange={onSubthreadChange}
