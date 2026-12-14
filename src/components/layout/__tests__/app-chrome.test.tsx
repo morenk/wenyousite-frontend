@@ -1,3 +1,5 @@
+import consumer from "@/test/admin-delivery-consumer.json";
+import type { components } from "@/api/types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -75,6 +77,15 @@ describe("社区维护公告", () => {
   });
   afterEach(() => { vi.useRealTimers(); sessionStorage.clear(); });
 
+  test("同一后端跨端样本的维护公告在生效时段可展开", () => {
+    const maintenanceNotice: components["schemas"]["MaintenanceNoticeResponseDto"] = consumer.maintenanceNotice;
+    vi.setSystemTime(new Date(maintenanceNotice.startsAt));
+    mockMeta.mockReturnValue({ data: { maintenanceNotice } });
+    render(<AppChrome>内容</AppChrome>);
+    fireEvent.click(screen.getByRole("button", { name: "今晚维护" }));
+    expect(screen.getByText(maintenanceNotice.content)).toBeVisible();
+  });
+
   test("仅社区展示。仅按需展开正文，到期自动消失", () => {
     mockMeta.mockReturnValue({ data: { maintenanceNotice: data } });
     const view = render(<AppChrome>内容</AppChrome>);
@@ -89,6 +100,15 @@ describe("社区维护公告", () => {
     view.rerender(<AppChrome>内容</AppChrome>);
     expect(screen.getByText(data.title)).toBeVisible();
     act(() => vi.advanceTimersByTime(2004));
+    expect(screen.queryByText(data.title)).toBeNull();
+  });
+
+  test("公告标题和正文相同时只保留一处内容及关闭", () => {
+    mockMeta.mockReturnValue({ data: { maintenanceNotice: { ...data, content: ` ${data.title} ` } } });
+    render(<AppChrome>内容</AppChrome>);
+    expect(screen.getAllByText(data.title)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: data.title })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "关闭维护公告" }));
     expect(screen.queryByText(data.title)).toBeNull();
   });
 

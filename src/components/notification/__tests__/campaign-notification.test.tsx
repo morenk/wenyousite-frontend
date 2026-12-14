@@ -1,3 +1,5 @@
+import consumer from "@/test/admin-delivery-consumer.json";
+import type { components } from "@/api/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,13 +10,14 @@ const state = vi.hoisted(() => ({
   mutate: vi.fn(),
   mutateAsync: vi.fn(),
   error: vi.fn(),
+  info: vi.fn(),
 }));
 vi.mock("@/api/hooks/use-notification-actions", () => ({
   useNotificationActions: () => ({ markRead: state, remove: { isPending: false } }),
 }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: "user-1" } }) }));
 vi.mock("@/hooks/use-confirmed-delete", () => ({ useConfirmedDelete: () => ({ pending: false }) }));
-vi.mock("sonner", () => ({ toast: { error: state.error, info: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: state.error, info: state.info } }));
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: React.ComponentProps<"a">) => <a href={href} {...props}>{children}</a>,
 }));
@@ -39,6 +42,20 @@ describe("后台通知在用户收件箱的呈现", () => {
   });
   afterEach(cleanup);
 
+  it("后端跨端样本的标题、纯文本和主题目标符合已提交的生成类型", () => {
+    const raw = consumer.notification;
+    const { type, target: { state, kind }, payload: { schemaVersion } } = raw;
+    if (schemaVersion !== 1 || type !== "system" || state !== "ACTIVE" || kind !== "thread") throw new Error("通知样本已变化");
+    const item: components["schemas"]["NotificationResponseDto"] = {
+      ...raw, type, target: { ...raw.target, kind, state }, payload: { ...raw.payload, schemaVersion },
+    };
+    render(<NotificationItem notification={item} />);
+    const link = screen.getByRole("link", { name: /维护安排/ });
+    expect(link).toHaveAttribute("href", `/threads/${raw.thread.id}`);
+    expect(screen.getByText(/评论与私聊/).textContent).toBe(raw.content);
+    expect(link).toHaveTextContent("查看主题帖");
+  });
+
   it("分别呈现标题与完整纯文本正文，保留长文本、换行和字面符号", () => {
     const title = "开服·".repeat(20);
     const content = "日".repeat(900) + "\n**活动** <b>更新</b> [原文](https://example.invalid)";
@@ -46,7 +63,11 @@ describe("后台通知在用户收件箱的呈现", () => {
       payload: { schemaVersion: 1, title: " " + title + " " }, content,
     })} />);
     expect(screen.getByText(title)).toBeVisible();
+    expect(screen.queryByText(/日{900}/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "展开全文" }));
     expect(screen.getByText(/日{900}/).textContent).toBe(content);
+    fireEvent.click(screen.getByRole("button", { name: "收起全文" }));
+    expect(screen.queryByText(/日{900}/)).toBeNull();
     expect(container.querySelector("b")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
@@ -101,10 +122,41 @@ describe("后台通知在用户收件箱的呈现", () => {
     expect(link).toHaveAttribute("href", "/threads/t1");
     expect(screen.queryByRole("button", { name: "标为已读" })).toBeNull();
     fireEvent.click(link);
-    expect(state.mutate).toHaveBeenCalledWith("notice-one");
+    expect(state.mutateAsync).toHaveBeenCalledWith("notice-one");
     view.rerender(<NotificationItem notification={announcement({ target: { ...target, state: "CONTENT_DELETED" } })} />);
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText("公告标题")).toBeVisible();
-    expect(screen.getByText(/已删除/)).toBeVisible();
+    const hint = screen.getByText("主题帖不可用");
+    expect(hint).toBeVisible();
+    expect(hint.closest("[aria-disabled]")).toBeNull();
+    fireEvent.click(hint);
+    expect(state.info).not.toHaveBeenCalled();
+  });
+
+  it.each(["多行\n".repeat(24), "💫".repeat(300)])("长文展开不触发跳转，主题帖链接仍可到达 %#", async (body) => {
+    const content = body + "最后一行";
+    const target = { kind: "thread", state: "ACTIVE", threadId: "t1", postId: null, userId: null } as const;
+    const user = userEvent.setup();
+    render(<NotificationItem notification={announcement({ target, content })} />);
+    const expand = screen.getByRole("button", { name: "展开全文" });
+    expect(expand.closest("a")).toBeNull();
+    expect(screen.queryByText(/最后一行/)).toBeNull();
+    expand.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText(/最后一行/).textContent).toBe(content);
+    expect(state.mutateAsync).not.toHaveBeenCalled();
+    const link = screen.getByRole("link", { name: /查看主题帖/ });
+    expect(link).toHaveAttribute("href", "/threads/t1");
+    fireEvent.click(link);
+    expect(state.mutateAsync).toHaveBeenCalledWith("notice-one");
+  });
+
+  it("打开目标时已读失败不阻断跳转，可感知且不展示内部错误", async () => {
+    state.mutateAsync.mockRejectedValueOnce(new Error("internal details"));
+    const target = { kind: "thread", state: "ACTIVE", threadId: "t1", postId: null, userId: null } as const;
+    render(<NotificationItem notification={announcement({ target })} />);
+    expect(fireEvent.click(screen.getByRole("link"))).toBe(true);
+    await waitFor(() => expect(state.error).toHaveBeenCalledWith("标记已读失败，请重试"));
+    expect(state.error).toHaveBeenCalledTimes(1);
   });
 });

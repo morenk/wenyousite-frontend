@@ -10,7 +10,7 @@ export function MaintenanceSummary({ data }: { data: OperationalSettings }) {
   return (
     <div className="space-y-2 text-sm">
       <p className="break-words font-semibold">{data.maintenanceTitle}</p>
-      <p className="whitespace-pre-wrap break-words leading-6">{data.maintenanceContent}</p>
+      {data.maintenanceTitle?.trim() !== data.maintenanceContent?.trim() ? <p className="whitespace-pre-wrap break-words leading-6">{data.maintenanceContent}</p> : null}
       <p className="flex flex-wrap gap-2 text-xs text-muted-foreground">
         {data.maintenanceStartsAt ? <WenyouTime mode="exact" value={data.maintenanceStartsAt} /> : null}
         {data.maintenanceEndsAt ? <WenyouTime mode="exact" value={data.maintenanceEndsAt} labelPrefix="至 " /> : null}

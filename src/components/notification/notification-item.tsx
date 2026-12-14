@@ -3,7 +3,7 @@
 "use client";
 
 import Link from "next/link";
-import { MarkSystemMessageRead, SystemMessage } from "./system-message";
+import { MarkSystemMessageRead, messagePreview, readNotification, SystemMessage } from "./system-message";
 import {
   MessageSquare,
   AtSign,
@@ -34,7 +34,8 @@ export function NotificationItem({ notification }: NotificationItemProps) {
 
   const Icon = typeIconMap[notification.type] ?? MessageSquare;
   const displayContent = notification.type === "system" ? "" : sanitizeNotificationContent(notification);
-  const structuredContent = getStructuredNotificationContent(notification);
+  const preview = notification.type === "system" ? messagePreview(notification.content) : undefined;
+  const structuredContent = getStructuredNotificationContent(notification, preview);
   const unavailableHint = getUnavailableHint(notification);
   const targetActive = notification.target.state === "ACTIVE";
   const effectivelyRead = notification.isRead || unavailableHint !== null;
@@ -63,7 +64,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
 
   const handleOpen = () => {
     if (!effectivelyRead && targetActive) {
-      markRead.mutate(notification.id);
+      void readNotification(() => markRead.mutateAsync(notification.id));
     }
     if (unavailableHint) {
       toast.info(unavailableHint);
@@ -118,9 +119,13 @@ export function NotificationItem({ notification }: NotificationItemProps) {
         )}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
           <WenyouTime value={notification.createdAt} />
-          {notification.type === "system" && href && notification.target.kind === "thread" && (
+          {notification.type === "system" && href && preview ? (
+            <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center font-bold text-brand-strong hover:underline">
+              {notification.target.kind === "thread" ? "查看主题帖" : "查看详情"}
+            </Link>
+          ) : notification.type === "system" && href && notification.target.kind === "thread" ? (
             <span className="font-bold text-brand-strong">查看主题帖</span>
-          )}
+          ) : null}
           {notification.type === "system" && !effectivelyRead && notification.target.state === "NO_TARGET" && (
             <MarkSystemMessageRead
               pending={markRead.isPending}
@@ -136,7 +141,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
     </>
   );
 
-  const content = href ? (
+  const content = href && !preview ? (
     <Link
       href={href}
       onClick={handleOpen}
@@ -144,7 +149,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
     >
       {inner}
     </Link>
-  ) : unavailableHint ? (
+  ) : unavailableHint && notification.type !== "system" ? (
     <div
       aria-disabled="true"
       onClick={handleOpen}
@@ -183,7 +188,9 @@ export function NotificationItem({ notification }: NotificationItemProps) {
 function getUnavailableHint(notification: NotificationItemData): string | null {
   if (notification.target.state === "USER_DEACTIVATED") return "该用户已注销";
   if (notification.target.state !== "CONTENT_DELETED") return null;
-  if (notification.type === "system") return "该主题帖已删除或不可访问";
+  if (notification.type === "system" && (notification.payload?.campaignId ||
+      (typeof notification.payload?.title === "string" && notification.payload.title.trim()) ||
+      notification.target.kind === "thread" || notification.threadId)) return "主题帖不可用";
   if (notification.momentComment || notification.momentCommentId) return "该评论已删除";
   if (notification.moment || notification.momentId) return "该动态已删除";
   if (notification.post || notification.postId) return "该内容已删除";
@@ -216,10 +223,10 @@ function sanitizeNotificationContent(notification: NotificationItemData): string
 }
 
 /** 结构化通知优先使用 payload，content 仅作为旧数据和未知类型的降级字段。 */
-function getStructuredNotificationContent(notification: NotificationItemData): React.ReactNode | null {
+function getStructuredNotificationContent(notification: NotificationItemData, systemPreview?: string): React.ReactNode | null {
   const payload = notification.payload;
   if (notification.type === "system") {
-    return <SystemMessage title={payload?.title} content={notification.content} />;
+    return <SystemMessage key={notification.id} title={payload?.title} content={notification.content} preview={systemPreview} />;
   }
   const actorName = typeof payload?.actorName === "string" ? payload.actorName.trim() : "";
   const rpValue = payload?.rpIdentity;

@@ -259,7 +259,7 @@ describe("NotificationItem", () => {
     const user = userEvent.setup();
     const markReadMutate = vi.fn();
     mockUseNotificationActions.mockReturnValue({
-      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: vi.fn() },
+      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: markReadMutate },
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
       markAllRead: { mutate: vi.fn(), isPending: false },
     });
@@ -274,7 +274,7 @@ describe("NotificationItem", () => {
     const user = userEvent.setup();
     const markReadMutate = vi.fn();
     mockUseNotificationActions.mockReturnValue({
-      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: vi.fn() },
+      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: markReadMutate },
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
       markAllRead: { mutate: vi.fn(), isPending: false },
     });
@@ -447,7 +447,7 @@ describe("NotificationItem", () => {
     const user = userEvent.setup();
     const markReadMutate = vi.fn();
     mockUseNotificationActions.mockReturnValue({
-      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: vi.fn() },
+      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: markReadMutate },
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
       markAllRead: { mutate: vi.fn(), isPending: false },
     });
