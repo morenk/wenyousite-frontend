@@ -164,6 +164,9 @@ export function useAdminLogin() {
   const queryClient = useQueryClient();
   useEffect(() => bindAdminClient(queryClient), [queryClient]);
   const challenge = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (
       body: components["schemas"]["AdminLoginChallengeDto"],
     ) => {
@@ -176,6 +179,9 @@ export function useAdminLogin() {
     },
   });
   const verify = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (body: components["schemas"]["AdminLoginVerifyDto"]) => {
       const generation = beginAdminSessionChange("login");
       try {
@@ -306,6 +312,9 @@ export function useAcceptAdminInvite() {
 export function useAdminStepUp() {
   const queryClient = useQueryClient();
   const challenge = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async () => {
       const { data, error } = await apiClient.POST(
         "/api/v1/admin/auth/step-up/challenge",
@@ -315,6 +324,9 @@ export function useAdminStepUp() {
     },
   });
   const verify = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (
       body: components["schemas"]["AdminChallengeVerifyDto"],
     ) => {
