@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
-import { Fuel, LockKeyhole, MessageSquare, Users } from "lucide-react";
+import { WenyouIcon } from "@/components/ui/wenyou-icon";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
 import { THREAD_STATUS_META } from "@/lib/thread-presentation";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -83,7 +83,7 @@ export function ThreadCard({ thread }: ThreadCardProps) {
               </Badge>
               {thread.visibility === "PRIVATE" && (
                 <Badge tone="warning" size="compact" className="gap-1">
-                  <LockKeyhole className="h-3 w-3" />
+                  <WenyouIcon id="action.lock" className="h-3 w-3" />
                   私密帖
                 </Badge>
               )}
@@ -124,17 +124,17 @@ export function ThreadCard({ thread }: ThreadCardProps) {
             </div>
           )}
 
-          <div data-slot="thread-card-metrics" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 font-utility text-xs text-muted-foreground">
+          <div data-slot="thread-card-metrics" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 font-utility text-xs tabular-nums text-muted-foreground">
             <span className="flex items-center gap-1">
-              <Users className="h-3.5 w-3.5" />
-                <WenyouCount value={thread._count.players} label="玩家" />
+              <WenyouIcon id="metric.players" className="size-4" />
+              <WenyouCount value={thread._count.players} label="玩家" />
             </span>
             <span className="flex items-center gap-1">
-              <MessageSquare className="h-3.5 w-3.5" />
+              <WenyouIcon id="metric.replies" className="size-4" />
               <WenyouCount value={thread._count.posts} label="楼层" />
             </span>
             <span className="flex items-center gap-1" title="累计获得温油">
-              <Fuel className="h-3.5 w-3.5" />
+              <WenyouIcon id="metric.tips" className="size-4" />
               {formatWenyou(thread.tipTotal)} 升
             </span>
           </div>

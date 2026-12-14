@@ -7,6 +7,14 @@
   flex-direction: column;
 }
 
+.content > h3 a {
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+
+.content > h3 a:is(:hover, :focus-visible) {
+  color: var(--brand-strong);
+}
+
 /* 作者区没有交互入口；标题前置不改变标题链接和标签的键盘顺序。 */
 .content > h3 {
   order: -1;

@@ -3,7 +3,8 @@
 "use client";
 
 import { Select } from "@base-ui/react/select";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, ListTree } from "lucide-react";
+import { Check, Link2, ListTree } from "lucide-react";
+import { WenyouIcon } from "@/components/ui/wenyou-icon";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -67,7 +68,7 @@ export function SubthreadSwitcher({
           onFocus={() => onPrefetch?.(previous.id)}
           onClick={() => onChange(previous.id)}
         >
-          <ChevronLeft className="size-4" aria-hidden="true" />
+          <WenyouIcon id="navigation.previous" className="size-4.5" />
         </Button>
       </Tooltip>
 
@@ -85,7 +86,7 @@ export function SubthreadSwitcher({
               type="button"
               variant="outline"
               size="compact"
-              className="group h-8 w-0 min-w-0 grow justify-start gap-2 rounded-[var(--radius-control)] bg-card px-2.5 font-normal shadow-none"
+              className="group h-8 w-0 min-w-0 grow justify-start gap-2 rounded-[var(--radius-control)] border-transparent bg-muted px-2.5 font-normal shadow-none hover:bg-accent/60 aria-expanded:border-brand-strong aria-expanded:bg-accent/60"
               aria-label={`切换子贴，当前：${selected.title}`}
             />
           }
@@ -97,7 +98,8 @@ export function SubthreadSwitcher({
           <span className="hidden shrink-0 font-utility text-xs tabular-nums text-muted-foreground sm:inline">
             {selected._count.posts} 楼
           </span>
-          <ChevronDown
+          <WenyouIcon
+            id="navigation.expand"
             className="ml-auto size-4 text-muted-foreground transition-transform group-aria-expanded:rotate-180"
             aria-hidden="true"
           />
@@ -195,7 +197,7 @@ export function SubthreadSwitcher({
           onFocus={() => onPrefetch?.(next.id)}
           onClick={() => onChange(next.id)}
         >
-          <ChevronRight className="size-4" aria-hidden="true" />
+          <WenyouIcon id="navigation.next" className="size-4.5" />
         </Button>
       </Tooltip>
     </div>

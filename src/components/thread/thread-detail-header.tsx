@@ -5,7 +5,6 @@
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { copyToolText } from "@/lib/tools/clipboard";
 import { cn } from "@/lib/utils";
@@ -263,7 +262,7 @@ export function ThreadDetailHeader({
                         onClick={onJumpToLatest}
                         className={actionButtonClassName}
                       >
-                        <WenyouIcon id="navigation.explore" className="size-4" />
+                        <WenyouIcon id="navigation.explore" className="size-4.5" />
                       </Button>
                     </Tooltip>
                   ) : null}
@@ -282,7 +281,7 @@ export function ThreadDetailHeader({
                           isSearchOpen && "bg-accent text-foreground",
                         )}
                       >
-                        <Search className="h-4 w-4" />
+                        <WenyouIcon id="action.search" className="size-4.5" />
                       </Button>
                     </Tooltip>
                   ) : null}

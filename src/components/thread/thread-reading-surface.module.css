@@ -2,6 +2,21 @@
   container-type: inline-size;
 }
 
+/* 反馈只落在图标，按钮的框与焦点环不随按压移动。 */
+.surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:has(> svg:only-child):enabled {
+  translate: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button > svg:only-child {
+    transition: scale var(--motion-fast) var(--ease-standard);
+  }
+
+  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:enabled:active > svg:only-child {
+    scale: 0.9;
+  }
+}
+
 /* 只约束主题阅读的窄内容列，不改变侧轨、字号或控件命中区。 */
 @container (max-width: 22rem) {
   .surface [data-slot="thread-detail-identity"],

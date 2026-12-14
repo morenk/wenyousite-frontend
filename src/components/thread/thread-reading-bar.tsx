@@ -3,8 +3,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { standardTransition } from "@/lib/motion";
-import { ArrowUp, Search } from "lucide-react";
+import { motionTokens, prefersReducedMotion, standardTransition } from "@/lib/motion";
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { SubthreadDetail } from "@/api/hooks/use-thread-detail";
@@ -64,10 +63,13 @@ export function ThreadReadingBar({
           <motion.nav
             data-slot="thread-reading-bar"
             aria-label="帖内阅读导航"
-            initial={{ opacity: 0, y: -8, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.99 }}
-            transition={standardTransition}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, pointerEvents: "none" }}
+            transition={{
+              ...standardTransition,
+              duration: prefersReducedMotion() ? 0 : motionTokens.fastMs / 1000,
+            }}
             className="pointer-events-auto mx-1 flex min-w-0 items-center gap-2 overflow-visible rounded-[var(--radius-panel)] border border-border bg-card/95 p-2 shadow-floating backdrop-blur-md"
           >
             {subthreads.length > 1 ? (
@@ -109,7 +111,7 @@ export function ThreadReadingBar({
                     onClick={onJumpToLatest}
                     className="rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground"
                   >
-                    <WenyouIcon id="navigation.explore" className="size-4" />
+                    <WenyouIcon id="navigation.explore" className="size-4.5" />
                   </Button>
                 </Tooltip>
               ) : null}
@@ -126,7 +128,7 @@ export function ThreadReadingBar({
                     isSearchOpen && "bg-accent text-foreground",
                   )}
                 >
-                  <Search className="size-4" aria-hidden="true" />
+                  <WenyouIcon id="action.search" className="size-4.5" />
                 </Button>
               </Tooltip>
               <Tooltip content="回到主题帖开头">
@@ -136,17 +138,11 @@ export function ThreadReadingBar({
                   size="icon-sm"
                   aria-label="回到主题帖开头"
                   onClick={() => {
-                    const reduceMotion = window.matchMedia?.(
-                      "(prefers-reduced-motion: reduce)",
-                    ).matches;
-                    window.scrollTo({
-                      top: 0,
-                      behavior: reduceMotion ? "auto" : "smooth",
-                    });
+                    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
                   }}
                   className="rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground"
                 >
-                  <ArrowUp className="size-4" aria-hidden="true" />
+                  <WenyouIcon id="navigation.up" className="size-4.5" />
                 </Button>
               </Tooltip>
             </div>
