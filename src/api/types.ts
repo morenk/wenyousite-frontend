@@ -4436,6 +4436,10 @@ export interface components {
             rpIdentity?: components["schemas"]["RpIdentityResponseDto"] | null;
             /** @enum {number} */
             schemaVersion: 1;
+            /** @description 站务系统通知标题；旧通知可以无标题 */
+            title?: string | null;
+            /** @description 发送计划 ID，仅标识来源；导航使用 target */
+            campaignId?: string | null;
             action?: string | null;
             actorId?: string | null;
             actorName?: string | null;
@@ -6811,6 +6815,11 @@ export interface components {
             updatedAt: string;
         };
         UpdateSiteSettingsDto: {
+            /**
+             * Format: date-time
+             * @description 读取设置时的 updatedAt，不匹配则返回 409
+             */
+            expectedUpdatedAt?: string;
             /** Format: date-time */
             registrationPausedUntil?: string | null;
             /** Format: date-time */
@@ -6821,6 +6830,9 @@ export interface components {
             maintenanceStartsAt?: string | null;
             /** Format: date-time */
             maintenanceEndsAt?: string | null;
+        };
+        NotificationAudienceDto: {
+            roles?: ("USER" | "ADMIN" | "SUPER_ADMIN")[];
         };
         NotificationCampaignResponseDto: {
             id: string;
@@ -6834,28 +6846,54 @@ export interface components {
             recipientCount: number;
             /** @enum {string} */
             audienceRole?: "USER" | "ADMIN" | "SUPER_ADMIN";
+            createdById?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            audience?: components["schemas"]["NotificationAudienceDto"];
+            /** @enum {string|null} */
+            destinationType?: "THREAD" | null;
+            destinationId?: string | null;
+            /** Format: date-time */
+            startedAt?: string | null;
+            /** Format: date-time */
+            sentAt?: string | null;
+            /** Format: date-time */
+            canceledAt?: string | null;
+            /** @description 失败或自动重试提示，不含内部异常 */
+            failureMessage?: string | null;
             createdBy?: {
                 [key: string]: unknown;
             };
             /** Format: date-time */
             createdAt: string;
         };
-        NotificationAudienceDto: {
+        PreviewNotificationCampaignDto: {
             roles?: ("USER" | "ADMIN" | "SUPER_ADMIN")[];
+            /** @enum {string} */
+            destinationType?: "THREAD";
+            /** @description 已发布的公开主题帖 CUID，与 destinationType 同时提供 */
+            destinationId?: string;
+        };
+        AdminNotificationThreadResponseDto: {
+            id: string;
+            title: string | null;
         };
         AdminRecipientCountResponseDto: {
+            /** @description 预览时已校验的公开主题帖 */
+            thread?: components["schemas"]["AdminNotificationThreadResponseDto"];
             recipientCount: number;
             estimatedCount?: number;
         };
         CreateNotificationCampaignDto: {
+            /** @enum {string} */
+            destinationType?: "THREAD";
+            /** @description 已发布的公开主题帖 CUID，与 destinationType 同时提供 */
+            destinationId?: string;
             title: string;
             content: string;
             /** Format: date-time */
             scheduledAt: string;
             audience?: components["schemas"]["NotificationAudienceDto"];
-            /** @enum {string} */
-            destinationType?: "THREAD";
-            destinationId?: string;
         };
         AdminCapabilityResponseDto: {
             /** @enum {string} */
@@ -6863,7 +6901,7 @@ export interface components {
             capabilities: string[];
         };
         UserConditionDto: {
-            /** @description 角色筛选（USER / ADMIN / SUPER_ADMIN） */
+            /** @description 角色筛选 */
             role?: ("USER" | "ADMIN" | "SUPER_ADMIN")[];
             /** @description 注册时间起始（ISO 8601） */
             createdAfter?: string;
@@ -6873,13 +6911,15 @@ export interface components {
         SendSystemNotificationDto: {
             /** @description 通知正文 */
             content: string;
-            /** @description 结构化数据（可选，供前端渲染） */
-            payload?: Record<string, never>;
-            /** @description 接收者用户 ID 列表（手动指定，优先级高于条件筛选） */
+            /** @description 兼容旧结构化数据。title 为可选的系统通知标题，1 至 60 个字符 */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** @description 手动指定接收者，优先于条件筛选 */
             recipientIds?: string[];
-            /** @description 用户筛选条件（不指定则全站广播） */
+            /** @description 用户筛选条件（与接收者同时省略时全站广播） */
             conditions?: components["schemas"]["UserConditionDto"];
-            /** @description 关联主题帖 ID（可选，前端跳转用） */
+            /** @description 已发布的公开主题帖 CUID */
             threadId?: string;
         };
         AdminNotificationUserResponseDto: {
@@ -6902,6 +6942,11 @@ export interface components {
             user: components["schemas"]["AdminNotificationUserResponseDto"];
         };
         AdminSystemNotificationHistoryResponseDto: {
+            /**
+             * @description 仅筛选即时发送时返回
+             * @enum {string}
+             */
+            source?: "DIRECT";
             data: components["schemas"]["AdminSystemNotificationHistoryItemDto"][];
             cursor: string | null;
             hasMore: boolean;
@@ -7749,6 +7794,14 @@ export interface components {
             message: string;
             conversationCanceled: boolean;
         };
+        MaintenanceNoticeResponseDto: {
+            title: string;
+            content: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+        };
         AudioUploadCapabilityDto: {
             /** @enum {number} */
             version: 1;
@@ -7796,6 +7849,8 @@ export interface components {
             ios: components["schemas"]["MobilePlatformCompatibilityDto"];
         };
         ApiMetaResponseDto: {
+            /** @description 仅当前展示窗口内有效的维护公告 */
+            maintenanceNotice?: components["schemas"]["MaintenanceNoticeResponseDto"];
             /** @description 仅明确启用且转码运行依赖就绪时返回；缺失时隐藏上传入口 */
             audioUpload?: components["schemas"]["AudioUploadCapabilityDto"];
             contractVersion: string;
@@ -8760,6 +8815,9 @@ export interface components {
             data: components["schemas"]["NotificationCampaignResponseDto"];
         };
         NotificationCampaignPreview200Response: components["schemas"]["ApiSuccessEnvelope"] & {
+            data: components["schemas"]["AdminRecipientCountResponseDto"];
+        };
+        NotificationCampaignPreview201Response: components["schemas"]["ApiSuccessEnvelope"] & {
             data: components["schemas"]["AdminRecipientCountResponseDto"];
         };
         NotificationCampaignCancel200Response: components["schemas"]["ApiSuccessEnvelope"] & {
@@ -20688,6 +20746,19 @@ export interface operations {
                     "application/json": components["schemas"]["SiteOperationalSettingsUpdate200Response"];
                 };
             };
+            /** @description 设置已被其他管理员修改 */
+            409: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             /** @description 未在此操作中单独列出的错误响应 */
             default: {
                 headers: {
@@ -20826,7 +20897,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NotificationAudienceDto"];
+                "application/json": components["schemas"]["PreviewNotificationCampaignDto"];
             };
         };
         responses: {
@@ -20840,6 +20911,18 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationCampaignPreview200Response"];
+                };
+            };
+            201: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationCampaignPreview201Response"];
                 };
             };
             /** @description 未在此操作中单独列出的错误响应 */
@@ -21050,8 +21133,12 @@ export interface operations {
     adminGetHistory: {
         parameters: {
             query?: {
-                /** @description 分页游标 */
+                /** @description 服务端返回的分页游标 */
                 cursor?: string;
+                /** @description 每页条数（默认 20，最大 50） */
+                limit?: number;
+                /** @description 仅查看即时发送记录 */
+                source?: "DIRECT";
             };
             header?: {
                 /** @description 管理后台写操作必填 */
@@ -21098,7 +21185,7 @@ export interface operations {
     adminSearchUsers: {
         parameters: {
             query: {
-                /** @description 用户名或邮箱关键词 */
+                /** @description 用户名、邮箱关键词或精确用户 ID */
                 q: string;
             };
             header?: {

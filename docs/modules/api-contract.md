@@ -188,3 +188,11 @@ v2 严格消费显式无进度超时和独立总传输上限，不接受已移�
 ## 简化字体管理
 
 管理员字体管理契约同步自 Backend `2db4ef1254c7738966dc28b1cd1fc10dcb19da47`（HTTP `5.44.0-dev.20261024.3`）；本次统一四种语言分类的自动样张文案，HTTP 形状不变。固定契约、共享样例 `admin-font-management-v1-fixtures.json` 与生成类型通过同一 Git 提交同步。简化提交使用 `/admin/text-fonts/submissions`，管理列表使用 `/management`，整组排序使用一次 `PUT /order`；旧接口继续保留。新接口仍经统一 `apiClient` 和后台 Cookie／CSRF，请求不会带社区 Bearer。上传单次传输实现提供真实字节进度，并继承管理请求中止与响应会话校验。提交键冲突 40930、列表游标过期 40931、排序修订冲突 40928 分别处理，详见[站务字体管理](admin-station.md#正文字体)。
+
+## 站务通知与运行设置
+
+兼容契约 `5.45.0-dev.20261215.2` 来自 Backend `727cd5f08c6d6547a1beee2f2ac8a484632f4658`。指定已提交的 `BACKEND_CONTRACT_REF` 与 `WENYOUSITE_BACKEND_ROOT`，依次执行 `pnpm contract:sync`、`pnpm generate:api` 和 `pnpm contract:check`。本轮保留共享开放对象，通知响应补足可选 `payload.title` 与 `campaignId`，后者只标记计划来源。
+
+`POST /admin/notification-campaigns/preview` 使用顶层 `roles` 与可选 `destinationType`、`destinationId`。创建时角色条件进入 `audience`，主题目标仍是顶层字段。即时发送使用 `POST /admin/notifications/system` 及其 `/preview`，传入 `content`、`payload.title`、非空 `recipientIds` 和可选 `threadId`。预览附带的 `thread` 仅用于确认。用户导航只读 `target`。详情见[站务后台](admin-station.md)和[兼容登记](../deprecation-register.md#站内通知与维护公告)。
+
+运行设置更新可附带原始 `expectedUpdatedAt`。`GET /meta` 的可选 `maintenanceNotice` 只表示当前公开的维护公告，不代表注册或写入开关。
