@@ -40,6 +40,33 @@ afterEach(() => vi.useRealTimers());
 afterAll(async () => { await new Promise((resolve) => setTimeout(resolve, 3_100)); });
 
 for (const key of ["Backspace", "Delete"]) {
+  test(`${key} 撤销后立即扩选，使用浏览器的新范围`, async () => {
+    const editor = await createEditor();
+    const selection = document.getSelection()!;
+    try {
+      const { view } = editor;
+      const initial = view.state.doc;
+      const end = initial.content.size - 1;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(initial, end, end - 1)));
+      view.dispatch(view.state.tr.deleteSelection());
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(initial)).toBe(true);
+      const range = document.createRange();
+      range.selectNodeContents(view.dom);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(view.state.selection.from).toBe(end - 1);
+      const event = new KeyboardEvent("keydown", { key });
+      view.someProp("handleDOMEvents", handlers => handlers.keydown?.(view, event));
+      expect(view.state.selection.from).toBe(1);
+      expect(view.state.selection.to).toBe(end);
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      selection.removeAllRanges();
+      await editor.destroy();
+    }
+  });
+
   test(`${key} 紧跟浏览器选区变化时按新范围删除`, async () => {
     const editor = await createEditor();
     const selection = document.getSelection()!;

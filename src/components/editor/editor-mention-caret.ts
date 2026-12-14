@@ -94,13 +94,23 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
       view.dispatch(transaction);
       return true;
     },
-    // Firefox 在不可编辑提及前有时会停住。只处理紧邻实体的单步移动。
     handleKeyDown: (view, event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return false;
       if (!view.editable || event.defaultPrevented || view.composing || event.isComposing || event.keyCode === 229 ||
-          event.ctrlKey || event.metaKey || event.altKey) return false;
-      const selection = view.state.selection;
-      if (!(selection instanceof TextSelection) || (!selection.empty && !event.shiftKey)) return false;
+          event.metaKey || event.altKey) return false;
+      const { doc, selection } = view.state;
+      // 目标紧邻不可编辑的提及时，文首/文末跳转与下一次输入之间可能没有 selectionchange。
+      if (event.ctrlKey && (event.key === "Home" || event.key === "End")) {
+        const end = event.key === "End";
+        const edge = end ? TextSelection.atEnd(doc) : TextSelection.atStart(doc);
+        if (!(edge instanceof TextSelection) || !isMention(end ? edge.$head.nodeBefore : edge.$head.nodeAfter)) return false;
+        const next = event.shiftKey && selection instanceof TextSelection
+          ? TextSelection.create(doc, selection.anchor, edge.head) : edge;
+        view.dispatch(view.state.tr.setSelection(next).scrollIntoView());
+        return true;
+      }
+      // Firefox 在不可编辑提及前有时会停住。只处理紧邻实体的单步移动。
+      if (event.ctrlKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
+          !(selection instanceof TextSelection) || (!selection.empty && !event.shiftKey)) return false;
       const right = event.key === "ArrowRight";
       const node = right ? selection.$head.nodeAfter : selection.$head.nodeBefore;
       if (!node || !isMention(node)) return false;

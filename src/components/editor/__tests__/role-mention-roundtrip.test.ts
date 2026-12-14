@@ -246,6 +246,28 @@ test.each([role, account, legacy])("左右方向键按整体移动或选中提�
   });
 });
 
+test.each([role, account, legacy])("文首或文末是提及时，Ctrl+Home / End 同步更新光标 %s", async (href) => {
+  await withLinkEditor("[@同名](" + href + ")正文[@同名](" + href + ")", (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const original = view.state.doc;
+    const end = original.content.size - 1;
+    const move = (key: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, ctrlKey: true, ...init });
+      view.someProp("handleKeyDown", handler => handler(view, event));
+      const { anchor, head } = view.state.selection;
+      return [anchor, head];
+    };
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(original, 5)));
+    expect(move("End", { isComposing: true })).toEqual([5, 5]);
+    expect(move("Home", { altKey: true })).toEqual([5, 5]);
+    expect(move("End")).toEqual([end, end]);
+    expect(move("Home", { shiftKey: true })).toEqual([end, 1]);
+    expect(move("Home")).toEqual([1, 1]);
+    expect(move("End", { shiftKey: true })).toEqual([1, end]);
+    expect(view.state.doc.eq(original)).toBe(true);
+  });
+});
+
 test("普通用户链接在段尾仍可编辑，只标记同名同址的真正提及", async () => {
   const canonical = "[@同名](" + role + ")";
   const ordinary = "[**@同名**](" + role + ")";

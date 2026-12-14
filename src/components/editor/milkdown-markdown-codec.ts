@@ -622,22 +622,26 @@ export function serializeEditorMarkdown(
 
 // 选中后删除独立撤销，连续退格仍按原规则分组。
 function prepareSelectionDeletion(view: EditorView) {
-  const { dom, state } = view;
-  if (!state.selection.empty) {
+  const { state } = view;
+  const selected = currentTextRange(view);
+  if (selected && !selected.empty && !selected.eq(state.selection)) {
+    view.dispatch(closeHistory(state.tr.setSelection(selected)));
+  } else if (!state.selection.empty) {
     view.dispatch(closeHistory(state.tr));
-    return;
   }
+}
 
-  // 快速 Shift 选字后，keydown 可能先于 selectionchange 到达。
+// 快速扩选、撤销后再全选时，keydown 可能先于 selectionchange 到达。
+// 即使上一次选区非空，也要核对编辑器内当前选中的范围。
+function currentTextRange(view: EditorView) {
+  const { dom, state } = view;
   const selection = dom.ownerDocument.getSelection();
   if (!selection || selection.isCollapsed) return;
   const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
   if (!anchorNode || !focusNode || !dom.contains(anchorNode) || !dom.contains(focusNode)) return;
   const anchor = view.posAtDOM(anchorNode, anchorOffset);
   const head = view.posAtDOM(focusNode, focusOffset);
-  if (anchor === head) return;
-  const range = TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head));
-  if (!range.empty) view.dispatch(closeHistory(state.tr.setSelection(range)));
+  if (anchor !== head) return TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head));
 }
 
 /**
