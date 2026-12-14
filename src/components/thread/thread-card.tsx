@@ -53,7 +53,7 @@ export function ThreadCard({ thread }: ThreadCardProps) {
     >
       <div className="flex gap-3.5">
         <div className={cn("min-w-0 flex-1", styles.content)}>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2", styles.metadata)}>
             <div className="flex min-w-0 flex-1 basis-56 items-center gap-2 font-utility text-xs text-muted-foreground">
               <UserAvatar
                 name={thread.owner.username}
@@ -61,22 +61,23 @@ export function ThreadCard({ thread }: ThreadCardProps) {
                 className="size-8 shrink-0"
                 textClassName="text-xs"
               />
-              <span className="truncate font-medium text-foreground">
+              <span className="truncate text-sm font-medium text-foreground">
                 {thread.owner.username}
               </span>
-              <LevelBadge level={thread.owner.level} className="shrink-0" />
-              <span aria-hidden="true">·</span>
+              <LevelBadge level={thread.owner.level} className="shrink-0 rounded-[var(--radius-compact)] px-1" />
               <WenyouTime value={thread.updatedAt} className="shrink-0" />
             </div>
 
-            <div className="relative z-10 flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
               <ThreadCategoryBadge
                 category={thread.category}
                 categoryInfo={thread.categoryInfo}
                 size="compact"
+                className="max-w-full truncate bg-transparent px-0 font-medium"
               />
               <Badge
                 tone={THREAD_STATUS_META[thread.status].badgeTone}
+                className="gap-1.5 bg-transparent px-0 font-medium before:size-1.5 before:rounded-full before:bg-current"
                 size="compact"
               >
                 {THREAD_STATUS_META[thread.status].label}
@@ -88,7 +89,8 @@ export function ThreadCard({ thread }: ThreadCardProps) {
                 </Badge>
               )}
               {thread.pinned && (
-                <Badge tone="brand" size="compact">
+                <Badge tone="brand" size="compact" className="gap-1 bg-transparent px-0 text-brand-strong">
+                  <WenyouIcon id="action.pin" />
                   置顶
                 </Badge>
               )}
@@ -111,20 +113,20 @@ export function ThreadCard({ thread }: ThreadCardProps) {
           <ThreadCover image={coverImage} media={thread.coverMedia} />
 
           {preview && (
-            <p className="mt-1.5 text-sm leading-6 text-muted-foreground line-clamp-2">
+            <p className="mt-3 text-sm leading-6 text-muted-foreground line-clamp-2">
               {preview}
             </p>
           )}
 
           {topicTags.length > 0 && (
-            <div data-slot="thread-card-tags" className="mt-2 flex flex-wrap gap-x-2 gap-y-0.5">
+            <div data-slot="thread-card-tags" className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
               {topicTags.map(({ tag }) => (
                 <TopicTagLink key={tag.id} tag={tag} className="relative z-10" />
               ))}
             </div>
           )}
 
-          <div data-slot="thread-card-metrics" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 font-utility text-xs tabular-nums text-muted-foreground">
+          <div data-slot="thread-card-metrics" className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-utility text-xs tabular-nums text-muted-foreground">
             <span className="flex items-center gap-1">
               <WenyouIcon id="metric.players" className="size-4" />
               <WenyouCount value={thread._count.players} label="玩家" />

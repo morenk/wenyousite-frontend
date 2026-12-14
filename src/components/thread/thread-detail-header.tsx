@@ -176,7 +176,7 @@ export function ThreadDetailHeader({
             className="px-5 py-4 sm:px-6 sm:py-5"
           >
             <div className="relative">
-              <h1 className="break-words px-10 text-center text-balance font-display text-[1.375rem] font-medium leading-8 tracking-[0.01em] text-foreground sm:text-2xl sm:leading-9">
+              <h1 className="break-words px-10 text-center text-balance font-display text-[1.375rem] font-medium leading-8 tracking-[0.01em] text-foreground sm:text-[1.75rem] sm:leading-10">
                 {thread.title}
               </h1>
 
@@ -209,7 +209,7 @@ export function ThreadDetailHeader({
               <div
                 data-slot="thread-detail-context"
                 aria-label="主题标签"
-                className="mt-0.5 flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-0.5 font-utility text-[11px] leading-5 text-muted-foreground sm:text-xs"
+                className="mt-1.5 flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-utility text-[11px] leading-5 text-muted-foreground sm:text-xs"
               >
                 {thread.topicTags.map(({ tag }) => (
                   <TopicTagLink key={tag.id} tag={tag} appearance="plain" />
@@ -219,7 +219,7 @@ export function ThreadDetailHeader({
           </div>
           <div
             data-slot="thread-detail-toolbar"
-            className="mx-5 py-1.5 sm:mx-6"
+            className="mx-5 border-b border-border/60 pb-4 sm:mx-6"
           >
             <div className="flex min-w-0 items-center gap-1.5">
               {onSubthreadChange ? (
