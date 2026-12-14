@@ -9,8 +9,11 @@ const hooks = vi.hoisted(() => ({
   createCategory: vi.fn(),
   updateCategory: vi.fn(),
   createTag: vi.fn(),
+  updateTag: vi.fn(),
+  confirm: vi.fn(),
 }));
 
+vi.mock("@/components/ui/confirm-provider", () => ({ useConfirm: () => hooks.confirm }));
 vi.mock("@/api/hooks/use-admin", () => ({
   useAdminTaxonomy: hooks.useAdminTaxonomy,
   useAdminTaxonomyActions: hooks.useAdminTaxonomyActions,
@@ -56,11 +59,52 @@ describe("TaxonomyPanel", () => {
       createCategory: mutation(hooks.createCategory),
       updateCategory: mutation(hooks.updateCategory),
       createTag: mutation(hooks.createTag),
-      updateTag: mutation(),
+      updateTag: mutation(hooks.updateTag),
     });
   });
 
   afterEach(() => cleanup());
+
+  it("编辑标签名称、排序、颜色和说明，冲突后可清空可选字段并重试", async () => {
+    hooks.useAdminTaxonomy.mockReturnValue({ data: { categories: [], tags: [{
+      id: "tag-1", name: "冒险", sortOrder: 6, description: "冒险主题", color: "#66aa77", isActive: true,
+    }] } });
+    hooks.updateTag.mockRejectedValueOnce(new Error("冲突")).mockResolvedValueOnce({});
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "编辑标签 冒险" }));
+    const dialog = screen.getByRole("dialog", { name: "编辑标签" });
+    const name = screen.getByDisplayValue("冒险");
+    const order = screen.getByLabelText("排序");
+    const color = screen.getByLabelText("颜色");
+    const details = screen.getByLabelText("标签说明");
+    const save = screen.getByText("保存标签");
+    expect(save).toBeDisabled();
+    fireEvent.change(name, { target: { value: "空 格" } });
+    fireEvent.change(order, { target: { value: "-5" } });
+    fireEvent.change(color, { target: { value: "evil()" } });
+    fireEvent.change(details, { target: { value: "言".repeat(201) } });
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => { for (const control of [name, color, order, details]) expect(control).toHaveAttribute("aria-invalid", "true"); });
+    expect(hooks.updateTag).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: " 共同冒险 " } });
+    fireEvent.change(order, { target: { value: "2" } });
+    fireEvent.change(color, { target: { value: "" } });
+    fireEvent.change(details, { target: { value: " " } });
+    fireEvent.click(save);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(name).toHaveValue(" 共同冒险 ");
+    expect(hooks.updateTag).toHaveBeenCalledWith(expect.objectContaining({ id: "tag-1", name: "共同冒险", sortOrder: 2, color: null, description: null }));
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("停用分类前给出明确目标，取消不提交", async () => {
+    hooks.confirm.mockResolvedValueOnce(false);
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "停用" }));
+    await waitFor(() => expect(hooks.confirm).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining("角色扮演") })));
+    expect(hooks.updateCategory).not.toHaveBeenCalled();
+  });
 
   it("编辑展示名称但保留不可变 slug", async () => {
     const user = userEvent.setup();

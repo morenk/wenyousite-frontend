@@ -23,10 +23,11 @@ export function useAdminTaxonomy() {
 
 export function useAdminTaxonomyActions() {
   const queryClient = useQueryClient();
-  const refreshCategories = () => Promise.all([
+  const refreshReferences = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKeys.admin.taxonomy }),
     queryClient.invalidateQueries({ queryKey: queryKeys.admin.dashboard }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.threadCategories }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.admin.contentRoot }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditsRoot }),
     queryClient.invalidateQueries({ queryKey: queryKeys.threads.all }),
     queryClient.invalidateQueries({ queryKey: queryKeys.threads.details }),
     queryClient.invalidateQueries({ queryKey: queryKeys.draftState }),
@@ -37,9 +38,14 @@ export function useAdminTaxonomyActions() {
     queryClient.invalidateQueries({ queryKey: queryKeys.search.all }),
     queryClient.invalidateQueries({ queryKey: queryKeys.invitePreviews }),
   ]);
-  const refreshTags = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.admin.taxonomy }),
+  const refreshCategories = () => Promise.all([
+    refreshReferences(),
+    queryClient.invalidateQueries({ queryKey: queryKeys.threadCategories }),
+  ]);
+  const refreshTags = (id?: string) => Promise.all([
+    refreshReferences(),
     queryClient.invalidateQueries({ queryKey: queryKeys.topicTagsRoot }),
+    id && queryClient.invalidateQueries({ queryKey: queryKeys.topicTag(id) }),
   ]);
   const createCategory = useMutation({
     mutationFn: async (body: components["schemas"]["CreateThreadCategoryDto"]) => {
@@ -66,7 +72,7 @@ export function useAdminTaxonomyActions() {
       if (error) throw error;
       return data;
     },
-    onSuccess: refreshTags,
+    onSuccess: () => refreshTags(),
   });
   const updateTag = useMutation({
     mutationFn: async ({ id, ...body }: components["schemas"]["UpdateManagedTagDto"] & { id: string }) => {
@@ -77,7 +83,7 @@ export function useAdminTaxonomyActions() {
       if (error) throw error;
       return data;
     },
-    onSuccess: refreshTags,
+    onSuccess: (_, { id }) => refreshTags(id),
   });
   return { createCategory, updateCategory, createTag, updateTag };
 }

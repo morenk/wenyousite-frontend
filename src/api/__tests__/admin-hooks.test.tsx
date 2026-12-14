@@ -146,6 +146,20 @@ describe("admin query hooks", () => {
     });
   });
 
+  it("标签更新同步标签详情、搜索、站务内容、公开主题和操作日志", async () => {
+    const client = new QueryClient();
+    const keys = [
+      queryKeys.topicTag("tag-1"), queryKeys.topicTags("冒险"), queryKeys.admin.taxonomy,
+      queryKeys.admin.contentDetail("thread", "thread-1"), queryKeys.threads.detail("thread-1"),
+      queryKeys.search.all, queryKeys.admin.auditsRoot,
+    ];
+    for (const key of keys) client.setQueryData(key, []);
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useAdminTaxonomyActions(), { wrapper });
+    await act(async () => { await result.current.updateTag.mutateAsync({ id: "tag-1", name: "古堡", color: null, description: null }); });
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   it("直接隐藏帖子使用站务接口并同步公开内容与审计缓存", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
