@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { EDITOR_TOOLBAR_STORAGE_KEY } from "@/lib/editor-toolbar-preference";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { MilkdownEditor } from "@/components/editor/milkdown-editor-core";
 
 vi.mock("@/lib/auth", () => ({
@@ -19,6 +19,11 @@ vi.mock("sonner", () => ({
 }));
 
 describe("MilkdownEditor 内联骰子", () => {
+  afterAll(async () => {
+    // Milkdown 7 初始化完成后仍有 3 秒计时器，等清理回调执行完再销毁 DOM。
+    await new Promise((resolve) => setTimeout(resolve, 3_100));
+  });
+
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
