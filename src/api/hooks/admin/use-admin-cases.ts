@@ -35,7 +35,11 @@ export function useAdminCases(filters: CaseFilters) {
       });
       if (error) throw error;
       const result = envelope<CaseSummary[]>(data);
-      return { items: result.data, meta: result.meta };
+      // 证据只在打开案件后读取，队列缓存不保留每份举报附带的私聊快照。
+      const items = result.data.map(item => ({
+        ...item, reports: item.reports.map(report => ({ ...report, targetSnapshot: null })),
+      }));
+      return { items, meta: result.meta };
     },
   });
 }
@@ -43,9 +47,10 @@ export function useAdminCases(filters: CaseFilters) {
 export function useAdminCase(id?: string) {
   return useQuery({
     queryKey: queryKeys.admin.case(id),
-    queryFn: async () => {
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
       const { data, error } = await apiClient.GET("/api/v1/admin/cases/{id}", {
-        params: { path: { id: id! } },
+        signal, params: { path: { id: id! } },
       });
       if (error) throw error;
       return envelope<ModerationCaseDetail>(data).data;
@@ -75,6 +80,7 @@ function refreshDecisions(client: ReturnType<typeof useQueryClient>) {
 export function useResolveAdminCase() {
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: async ({ id, ...body }: ResolveCaseInput) => {
       const { data, error } = await apiClient.POST("/api/v1/admin/cases/{id}/resolve", {
         params: { path: { id } },

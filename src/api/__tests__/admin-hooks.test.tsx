@@ -353,6 +353,25 @@ describe("admin query hooks", () => {
     expect(getAdminSessionSnapshot()).toMatchObject({ status: "unauthenticated", reason: "logout" });
   });
 
+  it("队列缓存不保留举报快照，离开案件后及时释放私聊证据", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const targetSnapshot = { directMessage: { content: "举报时的私聊内容" } };
+    const detail = { id: "case-1", targetType: "DIRECT_MESSAGE", reports: [{ reasonCode: "SPAM", targetSnapshot }] };
+    api.GET.mockImplementation(async (path: string) => ({ data: {
+      data: path.endsWith("/cases") ? [detail] : detail, meta: { cursor: null, hasMore: false },
+    } }));
+    const list = renderHook(() => useAdminCases({ status: "OPEN" }), { wrapper });
+    await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
+    expect(list.result.current.data?.items[0].reports[0]).toMatchObject({ reasonCode: "SPAM", targetSnapshot: null });
+    const active = renderHook(() => useAdminCase("case-1"), { wrapper });
+    await waitFor(() => expect(active.result.current.data).toEqual(detail));
+    active.unmount();
+    await waitFor(() => expect(JSON.stringify(client.getQueriesData({}))).not.toContain("举报时的私聊内容"));
+  });
+
   it("执行全部站务列表查询并解析统一 envelope", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => (

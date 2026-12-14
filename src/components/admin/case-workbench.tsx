@@ -24,7 +24,7 @@ import type {
   ReasonCode,
   TargetType,
 } from "@/api/admin-types";
-import { getApiErrorMessage } from "@/api/errors";
+import { getApiError } from "@/api/errors";
 import { useAdminCase, useAdminCases, useResolveAdminCase } from "@/api/hooks/use-admin";
 import {
   AdminFilterBar,
@@ -68,6 +68,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { WenyouTime } from "@/components/shared/wenyou-time";
 import { adminCaseFilterParsers, adminCaseUrlKeys } from "@/lib/admin-url-state";
 import { cn } from "@/lib/utils";
+import { ReportSnapshot } from "./report-snapshot";
 
 const targetLabels: Record<TargetType, string> = {
   USER: "用户",
@@ -406,12 +407,7 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                     <WenyouTime mode="exact" value={report.createdAt} className="text-xs text-muted-foreground" />
                   </div>
                   {report.details ? <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6">{report.details}</p> : null}
-                  <details className="mt-4 rounded-[var(--radius-control)] bg-muted px-4 py-3">
-                    <summary className="cursor-pointer text-xs font-bold text-muted-foreground">查看举报时快照</summary>
-                    <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground">
-                      {JSON.stringify(report.targetSnapshot, null, 2)}
-                    </pre>
-                  </details>
+                  <ReportSnapshot snapshot={report.targetSnapshot} type={detail.targetType} id={detail.targetId} />
                 </article>
               ))}
             </div>
@@ -464,7 +460,9 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                   });
                   toast.success(values.outcome === "RESOLVED" ? "案件已处置" : "案件已驳回");
                 } catch (error) {
-                  form.setError("root", { message: getApiErrorMessage(error, "结案失败，请刷新后重试") });
+                  const { code, message } = getApiError(error);
+                  const reason = code && code >= 40000 && code < 50000 ? message : undefined;
+                  form.setError("root", { message: reason || "结案失败，请稍后重试" });
                 }
               }))}
             >

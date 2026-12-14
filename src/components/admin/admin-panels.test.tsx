@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -403,6 +404,51 @@ describe("station panels", () => {
     fail(new Error("失败"));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(reason).toHaveValue("  任期结束 ");
+  });
+
+  it("私聊证据仅展开时呈现，结案失败可原地重试并且不泄露会话信息", async () => {
+    const when = "2026-08-14T08:00:00.000Z";
+    const targetSnapshot = {
+      snapshotVersion: 1, targetType: "DIRECT_MESSAGE", capturedAt: when,
+      directMessage: {
+        id: "message", content: "私聊证据正文", sender: { username: "发件人" }, conversationId: "不应展示会话编号",
+        recipientId: "不应展示收件编号", media: { id: "media", url: "https://invalid.example/secret" },
+      },
+    };
+    const resolve = mutation();
+    resolve.mutateAsync.mockRejectedValueOnce({ code: 50000, message: "internal-sensitive" }).mockResolvedValueOnce({});
+    hooks.useResolveAdminCase.mockReturnValue(resolve);
+    hooks.useAdminCase.mockReturnValue({ data: {
+      id: "private", status: "OPEN", targetType: "DIRECT_MESSAGE", targetId: "message", decisions: [], createdAt: when,
+      reports: [{ id: "report", createdAt: when, reasonCode: "SPAM", targetSnapshot }],
+    } });
+    renderWithUrl(<CaseWorkbench />, "?case=private");
+    const dialog = await screen.findByRole("dialog", { name: "私聊消息治理案件" });
+    expect(dialog.textContent).not.toContain("私聊证据正文");
+    fireEvent.click(within(dialog).getByText("查看举报时快照"));
+    await screen.findByText("私聊证据正文");
+    expect(dialog.textContent).not.toMatch(/不应展示|invalid.example|conversationId/);
+    expect(dialog.querySelector("img,video,audio")).toBeNull();
+    fireEvent.click(within(dialog).getByText("查看举报时快照"));
+    await waitFor(() => expect(dialog.textContent).not.toContain("私聊证据正文"));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "处置动作" }));
+    expect(screen.queryByRole("option", { name: "隐藏内容" })).toBeNull();
+    await user.click(await screen.findByRole("option", { name: "永久封禁" }));
+    expect(screen.getByRole("combobox", { name: "处置动作" })).toHaveTextContent("永久封禁");
+    hooks.confirm.mockResolvedValue(true);
+    fireEvent.change(screen.getByLabelText("公开说明"), { target: { value: "请遵守社区规范" } });
+    fireEvent.change(screen.getByLabelText("内部备注（可选）"), { target: { value: "复核备注" } });
+    const send = () => fireEvent.click(screen.getByRole("button", { name: "确认并结案" }));
+    send();
+    await waitFor(() => expect(hooks.confirm).toHaveBeenCalled());
+    await screen.findByText("结案失败，请稍后重试");
+    expect(dialog.textContent).not.toContain("internal-sensitive");
+    expect(screen.getByLabelText("公开说明")).toHaveValue("请遵守社区规范");
+    expect(screen.getByLabelText("内部备注（可选）")).toHaveValue("复核备注");
+    send();
+    await waitFor(() => expect(resolve.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(resolve.mutateAsync).toHaveBeenLastCalledWith(expect.objectContaining({ id: "private", action: "BAN_USER" }));
   });
 
   it("直接处置核对链接中的真实目标，取消不写入；服务拒绝时保留处置依据", async () => {
