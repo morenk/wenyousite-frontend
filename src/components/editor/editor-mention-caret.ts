@@ -52,6 +52,7 @@ function isProtectedMention(node: Node | null) {
 // 组词开始时 ProseMirror 会重建选区。用原文档和范围关联这轮输入。
 type MentionInput = { from: number; to: number; first: string; composition: number };
 const replacements = new WeakMap<Node, MentionInput>();
+const precedingBreak = new WeakMap<TextSelection, Node>();
 
 // Chromium 可能只改写选区前部，把不可编辑的提及及其右侧选中文字留在组词之后。
 // 只处理与原选区尾部逐节点相同、从完整提及开始的残留片段。
@@ -178,6 +179,14 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
           if (pos >= original.from && pos + node.nodeSize <= original.to && isProtectedMention(node)) selected = original;
         });
       }
+      const lineBreak = selected?.$from.nodeBefore;
+      if (selected && lineBreak?.type.name === "hardbreak" && isProtectedMention(selected.$from.nodeAfter)) {
+        // 组词前确认手动换行没有被选中，防止编辑器的旧选区覆盖浏览器的实际范围。
+        precedingBreak.delete(selected);
+        if (dom.contains(range.startContainer) && dom.contains(range.endContainer) &&
+            view.posAtDOM(range.startContainer, range.startOffset) === selected.from &&
+            view.posAtDOM(range.endContainer, range.endOffset) === selected.to) precedingBreak.set(selected, lineBreak);
+      }
       const anchor = selectedAnchor(range.startContainer, range.startOffset, true);
       if (!anchor || anchor.getAttribute("contenteditable") === "false" ||
         anchor !== selectedAnchor(range.endContainer, range.endOffset, false)) return;
@@ -203,6 +212,17 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
   props: {
     decorations: (state) => key.getState(state),
     handleTextInput: (view, from, to, text, insert) => {
+      // Firefox 组词替换行首提及时，原生范围可能向左多吞一个硬换行。
+      const { selection } = view.state;
+      const lineBreak = selection instanceof TextSelection && precedingBreak.get(selection);
+      if (lineBreak && selection.from === from + 1 && selection.to === to) {
+        const tr = insert();
+        if (tr.getMeta("composition") != null) {
+          tr.removeMark(from, from + text.length, view.state.schema.marks.link);
+          view.dispatch(tr.insert(from, lineBreak));
+          return true;
+        }
+      }
       if (crossesEditorLinks(view.state.doc, from, to)) {
         // 使用原生事务保留选词轮次和撤销边界，只去掉替换文字误继承的链接。
         const tr = insert();

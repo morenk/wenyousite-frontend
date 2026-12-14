@@ -100,6 +100,49 @@ test.each([
   }
 });
 
+test.each([
+  ["正选", 4, 3, true, "前面\n加"],
+  ["反选", 4, 3, false, "前面\n加"],
+  ["换行也在选区内", 3, 3, false, "前面加"],
+  ["原生范围正确", 4, 4, true, "前面\n加"],
+] as const)("提及前的硬换行按实际组词选区处理 %s", async (_, from, nativeFrom, forward, expected) => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const source = "前面\n" + mention + "后半段";
+  const crepe = new CrepeBuilder({ root, defaultValue: prepareEditorMarkdown(source) });
+  crepe.editor.config(configureEditorMarkdownSerializer).use(editorMentionCaretPlugin);
+  try {
+    await crepe.create();
+    const view = crepe.editor.action(ctx => ctx.get(editorViewCtx));
+    const initial = view.state.doc;
+    const to = initial.content.size - 1;
+    expect(initial.resolve(4).nodeBefore?.type.name).toBe("hardbreak");
+    view.dom.tabIndex = 0;
+    view.focus();
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(initial, forward ? from : to, forward ? to : from)));
+    const range = document.getSelection()!.getRangeAt(0);
+    expect(view.posAtDOM(range.startContainer, range.startOffset)).toBe(from);
+    view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    // Firefox 可能把选区外的前一个换行也算入实际替换范围。
+    const input = () => view.state.tr.insertText("加", nativeFrom, to).setMeta("composition", 1);
+    if (!view.someProp("handleTextInput", handler => handler(view, nativeFrom, to, "加", input))) view.dispatch(input());
+    const committed = new CompositionEvent("compositionend", { data: "加", bubbles: true });
+    if (committed.data !== "加") Object.defineProperty(committed, "data", { value: "加" });
+    view.dom.dispatchEvent(committed);
+    await Promise.resolve();
+    const read = () => crepe.editor.action(ctx => serializeEditorMarkdown(ctx, view.state.doc));
+    expect(read()).toBe(expected);
+    expect(view.state.selection.from).toBe(from + 1);
+    expect(undo(view.state, view.dispatch)).toBe(true);
+    expect(view.state.doc.eq(initial)).toBe(true);
+    expect(redo(view.state, view.dispatch)).toBe(true);
+    expect(read()).toBe(expected);
+  } finally {
+    await crepe.destroy();
+    root.remove();
+  }
+});
+
 for (const mode of ["输入", "粘贴"]) {
   test.each([
     ["独立链接开头", left, 1, 1, "新" + left],
