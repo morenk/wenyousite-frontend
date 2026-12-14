@@ -4,22 +4,46 @@ import type { Node } from "@milkdown/kit/prose/model";
 import { $prose } from "@milkdown/kit/utils";
 import { getMentionUserId } from "@/lib/mention";
 
-/** 段尾提及为不可编辑的 link mark，提供链接外光标位置；不向文档增加字符。 */
+function isMention(node: Node | null) {
+  return node?.isText && node.marks.some(mark =>
+    mark.type.name === "link" && !mark.attrs.sourceUserLink && getMentionUserId(mark.attrs.href, node.text),
+  );
+}
+
+// 移动光标时只查选区两端，避免重复遍历长文。
+const terminalCarets = new WeakMap<Node, DecorationSet>();
+
+function visibleCarets(state: EditorState) {
+  let terminal = terminalCarets.get(state.doc);
+  if (!terminal) {
+    terminal = mentionCaretDecorations(state.doc);
+    terminalCarets.set(state.doc, terminal);
+  }
+  const { $from, $to, empty } = state.selection;
+  const extra: Decoration[] = [];
+  for (const pos of empty ? [$from] : [$from, $to]) {
+    if (!pos.parentOffset && isMention(pos.nodeAfter)) extra.push(caretAt(pos.pos, 1));
+    else if (!pos.textOffset && pos.nodeAfter && isMention(pos.nodeBefore)) extra.push(caretAt(pos.pos));
+  }
+  return extra.length ? terminal.add(state.doc, extra) : terminal;
+}
+
+// 段首向右找落点，其他位置向左找。让光标始终落在不可编辑的提及外。
+function caretAt(position: number, side: 1 | -1 = -1) {
+  return Decoration.widget(position, () => {
+    const element = document.createElement("span");
+    element.dataset.editorMentionCaret = "true";
+    element.setAttribute("aria-hidden", "true");
+    return element;
+  }, { side, marks: [], key: "mention-caret:" + position + ":" + side });
+}
+
+/** 只缓存段尾。正文输入后立即撤下光标旁的占位，避免打断输入法组词。 */
 export function mentionCaretDecorations(doc: Node) {
   const decorations: Decoration[] = [];
   doc.descendants((node, position) => {
     if (!node.isTextblock) return true;
-    const last = node.lastChild;
-    const link = last?.marks.find((mark) => mark.type.name === "link");
-    if (last?.isText && link && !link.attrs.sourceUserLink && getMentionUserId(link.attrs.href, last.text)) {
-      const end = position + node.nodeSize - 1;
-      decorations.push(Decoration.widget(end, () => {
-        const element = document.createElement("span");
-        element.dataset.editorMentionCaret = "true";
-        element.setAttribute("aria-hidden", "true");
-        return element;
-      }, { side: 1, marks: [], key: "mention-caret:" + end }));
-    }
+    if (isMention(node.lastChild)) decorations.push(caretAt(position + node.nodeSize - 1));
     return false;
   });
   return DecorationSet.create(doc, decorations);
@@ -50,8 +74,8 @@ const key = new PluginKey<DecorationSet>("wenyou-mention-caret");
 export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
   key,
   state: {
-    init: (_, state) => mentionCaretDecorations(state.doc),
-    apply: (transaction, decorations) => transaction.docChanged ? mentionCaretDecorations(transaction.doc) : decorations,
+    init: (_, state) => visibleCarets(state),
+    apply: (tr, previous, _old, state) => tr.docChanged || tr.selectionSet ? visibleCarets(state) : previous,
   },
   appendTransaction: (_transactions, _previous, state) => {
     const { from, to } = state.selection;
@@ -68,6 +92,21 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
       const transaction = mentionBoundaryTextTransaction(view.state, from, to, text);
       if (!transaction) return false;
       view.dispatch(transaction);
+      return true;
+    },
+    // Firefox 在不可编辑提及前有时会停住。只处理紧邻实体的单步移动。
+    handleKeyDown: (view, event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return false;
+      if (!view.editable || event.defaultPrevented || view.composing || event.isComposing || event.keyCode === 229 ||
+          event.ctrlKey || event.metaKey || event.altKey) return false;
+      const selection = view.state.selection;
+      if (!(selection instanceof TextSelection) || (!selection.empty && !event.shiftKey)) return false;
+      const right = event.key === "ArrowRight";
+      const node = right ? selection.$head.nodeAfter : selection.$head.nodeBefore;
+      if (!node || !isMention(node)) return false;
+      const head = selection.head + (right ? node.nodeSize : -node.nodeSize);
+      const next = TextSelection.create(view.state.doc, event.shiftKey ? selection.anchor : head, head);
+      view.dispatch(view.state.tr.setSelection(next).scrollIntoView());
       return true;
     },
   },

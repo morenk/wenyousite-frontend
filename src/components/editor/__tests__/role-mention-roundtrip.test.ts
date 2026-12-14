@@ -129,6 +129,9 @@ test("段尾原子提及的光标装饰不进入正文，输入与组合输入�
       expect(view.state.doc.toJSON()).toEqual(before);
       expect(view.state.storedMarks).toEqual([]);
       const end = view.state.selection.from;
+      // 键盘或点击移到段尾时，ProseMirror 以负方向解析原生光标。
+      const point = view.domAtPos(end, -1);
+      expect(view.dom.querySelector("a")!.contains(point.node)).toBe(false);
       expect(view.someProp("handleTextInput", (handler) => handler(view, end, end, " 后续", () => view.state.tr))).toBe(true);
       expect(serializeEditorMarkdown(ctx, view.state.doc, { markdownContractVersion: 6 })).toBe(canonical + " 后续");
       expect(view.state.doc.firstChild?.lastChild?.marks).toEqual([]);
@@ -207,6 +210,42 @@ test("标签内格式取消后普通链接仍按字面 @ 保存，重做不变�
   });
 });
 
+test.each([role, account, legacy])("首字符是提及时，段首落点在链接外并保留原身份 %s", async (href) => {
+  const source = "[@同名](" + href + ")";
+  await withLinkEditor(source, (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
+    const start = view.state.selection.from;
+    expect(view.dom.querySelector("a")!.contains(view.domAtPos(start, 1).node)).toBe(false);
+    expect(view.someProp("handleTextInput", handler => handler(view, start, start, "前", () => view.state.tr))).toBe(true);
+    expect(serializeEditorMarkdown(ctx, view.state.doc, v6)).toBe("前" + source);
+  });
+});
+
+test.each([role, account, legacy])("左右方向键按整体移动或选中提及，普通同名链接可逐字编辑 %s", async (href) => {
+  await withLinkEditor("前[@同名](" + href + ")[**@同名**](" + href + ")后", (ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const original = view.state.doc;
+    const move = (key: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, ...init });
+      view.someProp("handleKeyDown", handler => handler(view, event));
+      const { anchor, head } = view.state.selection;
+      return [anchor, head];
+    };
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(original, 2)));
+    expect(move("ArrowRight", { isComposing: true })).toEqual([2, 2]);
+    expect(move("ArrowRight", { ctrlKey: true })).toEqual([2, 2]);
+    expect(move("ArrowRight")).toEqual([5, 5]);
+    expect(view.dom.querySelector("a")!.contains(view.domAtPos(5, -1).node)).toBe(false);
+    expect(move("ArrowRight")).toEqual([5, 5]);
+    expect(move("ArrowLeft", { shiftKey: true })).toEqual([5, 2]);
+    expect(move("ArrowRight", { shiftKey: true })).toEqual([5, 5]);
+    expect(move("ArrowLeft")).toEqual([2, 2]);
+    expect(move("ArrowRight", { shiftKey: true })).toEqual([2, 5]);
+    expect(view.state.doc.eq(original)).toBe(true);
+  });
+});
+
 test("普通用户链接在段尾仍可编辑，只标记同名同址的真正提及", async () => {
   const canonical = "[@同名](" + role + ")";
   const ordinary = "[**@同名**](" + role + ")";
@@ -216,11 +255,12 @@ test("普通用户链接在段尾仍可编辑，只标记同名同址的真正�
     const anchors = view.dom.querySelectorAll("a");
     expect(anchors[0]).toHaveAttribute("contenteditable", "false");
     expect(anchors[1]).not.toHaveAttribute("contenteditable");
-    expect(view.dom.querySelector("[data-editor-mention-caret]")).toBeNull();
+    expect(view.dom.querySelector("[data-editor-mention-caret]")?.nextSibling).toBe(anchors[0]);
     const saved = serializeEditorMarkdown(ctx, view.state.doc, v6);
     expect(parseInlineMentionNodes(saved)).toEqual(parseInlineMentionNodes(canonical));
     expect(saved).toContain(ordinary);
     view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    expect(view.dom.querySelector("[data-editor-mention-caret]")).toBeNull();
     view.dispatch(view.state.tr.insertText("续"));
     expect(view.dom.querySelectorAll("a")[1]).toHaveTextContent(/^@同名$/u);
     expect(view.state.doc.textContent.endsWith("同名续")).toBe(true);

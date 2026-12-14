@@ -10,7 +10,9 @@ import {
 import { linkSchema, paragraphAttr, textSchema } from "@milkdown/kit/preset/commonmark";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
-import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
+import { closeHistory } from "@milkdown/kit/prose/history";
+import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
 import { $node, $prose, $remark } from "@milkdown/kit/utils";
 import {
   findUnsupportedMarkdownFormats,
@@ -618,6 +620,26 @@ export function serializeEditorMarkdown(
   return markdown;
 }
 
+// 选中后删除独立撤销，连续退格仍按原规则分组。
+function prepareSelectionDeletion(view: EditorView) {
+  const { dom, state } = view;
+  if (!state.selection.empty) {
+    view.dispatch(closeHistory(state.tr));
+    return;
+  }
+
+  // 快速 Shift 选字后，keydown 可能先于 selectionchange 到达。
+  const selection = dom.ownerDocument.getSelection();
+  if (!selection || selection.isCollapsed) return;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  if (!anchorNode || !focusNode || !dom.contains(anchorNode) || !dom.contains(focusNode)) return;
+  const anchor = view.posAtDOM(anchorNode, anchorOffset);
+  const head = view.posAtDOM(focusNode, focusOffset);
+  if (anchor === head) return;
+  const range = TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head));
+  if (!range.empty) view.dispatch(closeHistory(state.tr.setSelection(range)));
+}
+
 /**
  * 唯一的文档变更出口：120ms 静默合并，连续输入最长 500ms；组合输入暂停。
  * 松键、失焦和显式 flush 均同步当前文档，保存入口不会读到父表单旧值。
@@ -665,6 +687,9 @@ export function createEditorMarkdownBridge({
           keydown: (view, event) => {
             if (event.isComposing || view.composing) return false;
             if (event.key === "Backspace" || event.key === "Delete") {
+              if (!event.defaultPrevented && !event.repeat && event.keyCode !== 229 && view.editable) {
+                prepareSelectionDeletion(view);
+              }
               deletionPending = true;
               repeatingDelete = event.repeat;
             } else {
