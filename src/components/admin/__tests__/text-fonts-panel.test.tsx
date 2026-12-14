@@ -37,3 +37,14 @@ test("展示顺序进入独立模式，不把搜索结果直接传作排序集�
   fireEvent.click(screen.getByRole("button", { name: "调整展示顺序" }));
   expect(screen.getByText("完整顺序模式")).toBeVisible(); expect(screen.queryByRole("textbox", { name: "名称搜索" })).not.toBeInTheDocument();
 });
+
+test("快速输入期间不展示旧字体列表，仅读取最终去空格的关键词", async () => {
+  render(<NuqsTestingAdapter searchParams="?search=原名" hasMemory><TextFontsPanel /></NuqsTestingAdapter>);
+  const search = screen.getByRole("textbox", { name: "名称搜索" });
+  fireEvent.change(search, { target: { value: "新" } });
+  fireEvent.change(search, { target: { value: "  新字体  " } });
+  expect(screen.queryByText("第1条字体")).toBeNull();
+  await waitFor(() => expect(env.read).toHaveBeenLastCalledWith(expect.objectContaining({ q: "新字体" })));
+  expect(env.read).not.toHaveBeenCalledWith(expect.objectContaining({ q: "新" }));
+  expect(screen.getByText("第1条字体")).toBeInTheDocument();
+});
