@@ -1279,6 +1279,33 @@ async function typeComposedLabel(page: Page, browserName: string, paragraph: Loc
   await expect(paragraph).toHaveText(before + "加" + after);
 }
 
+test("整条替换真实提及，确认选词后正文不继承身份，撤销恢复原提及", async ({ page, browserName }) => {
+  const source = "前[@同名](/users/user-peer)后";
+  const harness = await mockAlignmentWorkspace(page, source, 5);
+  await openFreshThreadDraft(page);
+  const paragraph = page.locator(".milkdown-editor .ProseMirror > p").first();
+  const link = paragraph.locator("a");
+  await expect(link).toHaveText("@同名");
+  await link.evaluate((anchor) => {
+    (anchor.closest(".ProseMirror") as HTMLElement).focus();
+    const range = document.createRange();
+    range.selectNode(anchor);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.getRangeAt(0).toString())).toBe("@同名");
+  await typeComposedLabel(page, browserName, paragraph, "前", "后");
+  await expect(link).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(link).toHaveText("@同名");
+  await expect(link).toHaveAttribute("href", "/users/user-peer");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(paragraph).toHaveText("前加后");
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe("前加后");
+});
+
 test("单条链接改显示文字，连续组词不留下拼音并保留原网址", async ({ page, browserName }) => {
   const url = "https://example.com/a";
   const harness = await mockAlignmentWorkspace(page, `前[甲乙丙丁](${url})后`, 5);

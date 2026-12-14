@@ -43,6 +43,58 @@ export function mentionBoundaryTextTransaction(state: EditorState, from: number,
   return transaction.setSelection(TextSelection.create(transaction.doc, from + text.length)).setStoredMarks(marks);
 }
 
+function isProtectedMention(node: Node | null) {
+  return node?.isText && node.marks.some(mark =>
+    mark.type.name === "link" && !mark.attrs.sourceUserLink && getMentionUserId(mark.attrs.href, node.text),
+  );
+}
+
+// 组词开始时 ProseMirror 会重建选区。用原文档和范围关联这轮输入。
+type MentionInput = { from: number; to: number; first: string; composition: number };
+const replacements = new WeakMap<Node, MentionInput>();
+
+// Chromium 可能只改写选区前部，把不可编辑的提及及其右侧选中文字留在组词之后。
+// 只处理与原选区尾部逐节点相同、从完整提及开始的残留片段。
+function replaceRetainedMention(previous: EditorState, state: EditorState, end: number, composition: number) {
+  const { selection } = previous;
+  const { from, to, $from, $to } = selection;
+  const cursor = state.selection.from;
+  const start = to - (end - cursor);
+  if (!(selection instanceof TextSelection) || selection.empty || !$from.sameParent($to) ||
+      !state.selection.empty || cursor <= from || start < from || start > to) return null;
+  if (start === to) {
+    // 选区已被原生输入完整替换。紧接提及时仍需跟踪浏览器是否重开组词。
+    if ($from.textOffset || !isProtectedMention($from.nodeBefore)) return null;
+  } else {
+    const pos = previous.doc.resolve(start);
+    const node = pos.nodeAfter;
+    if (pos.textOffset || !node || start + node.nodeSize > to || !isProtectedMention(node) ||
+        !previous.doc.slice(start, to).eq(state.doc.slice(cursor, end))) return null;
+  }
+  replacements.set(previous.doc, { from, to, first: state.doc.textBetween(from, cursor), composition });
+  if (start === to) return null;
+  return state.tr.removeMark(from, cursor, state.schema.marks.link).delete(cursor, end);
+}
+
+// 选区紧接提及时，浏览器偶尔会把第一个拼音字符留在候选词前面。
+// 等选词结束再处理，逐节点确认原选区外没有改动，和组词共用一次撤销。
+function finishMentionInput(state: EditorState, before: TextSelection, data: string, entry?: MentionInput) {
+  const { from, to, $from, anchor, head } = before;
+  const { doc, selection } = state;
+  const end = to + doc.content.size - $from.doc.content.size;
+  if (!selection.empty || end < from || end !== selection.from) return null;
+  if (entry && (entry.from !== from || entry.to !== to)) return null;
+  const first = entry?.first;
+  const repeated = first && end === from + first.length + data.length && doc.textBetween(from, end) === first + data;
+  if (!repeated && (data || end !== from)) return null;
+  const original = state.tr.replace(from, end, $from.doc.slice(from, to));
+  if (!original.doc.eq($from.doc)) return null;
+  const tr = data
+    ? state.tr.delete(from, end - data.length)
+    : original.setSelection(TextSelection.create(original.doc, anchor, head));
+  return entry ? tr.setMeta("composition", entry.composition) : tr;
+}
+
 const key = new PluginKey<DecorationSet>("wenyou-mention-caret");
 export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
   key,
@@ -51,11 +103,14 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
     apply: (transaction, decorations) => transaction.docChanged ? mentionCaretDecorations(transaction.doc) : decorations,
   },
   appendTransaction: (transactions, previous, state) => {
-    if (transactions.some(tr => tr.getMeta("composition") != null)) {
+    const composition = transactions.find(tr => tr.getMeta("composition") != null)?.getMeta("composition");
+    if (composition != null) {
       // Chromium 重读同地址链接时可能连同未选中的两端一起替换，
       // 让光标落到右侧链接末尾。只校正越界的光标，保留浏览器的组词状态。
       const { from, to } = previous.selection;
       const end = to + state.doc.content.size - previous.doc.content.size;
+      const retained = replaceRetainedMention(previous, state, end, composition);
+      if (retained) return retained;
       if (!state.selection.empty || end <= from || end >= state.selection.from ||
         !crossesEditorLinks(previous.doc, from, to) || !state.doc.resolve(end).parent.inlineContent) return null;
       return state.tr.setSelection(TextSelection.create(state.doc, end));
@@ -69,11 +124,26 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
   },
   // Chromium 在链接末尾连续组词时会把第二个字母移出 <a>，
   // 导致首字母残留。组合期间只暂停选中节点的导航，文档始终保留原 mark。
-  view({ dom }) {
+  view(view) {
+    const { dom } = view;
+    let selected: TextSelection | undefined;
     let restore: (() => void) | undefined;
-    const finish = () => {
+    const finish = (event?: Event) => {
       restore?.();
       restore = undefined;
+      const before = selected;
+      selected = undefined;
+      if (!before) return;
+      const entry = replacements.get(before.$from.doc);
+      replacements.delete(before.$from.doc);
+      if (event?.type !== "compositionend") return;
+      const { data } = event as CompositionEvent;
+      if (typeof data !== "string") return;
+      queueMicrotask(() => {
+        if (view.isDestroyed) return;
+        const tr = finishMentionInput(view.state, before, data, entry);
+        if (tr) view.dispatch(tr);
+      });
     };
     // 同一段选区可以落在链接内、父节点的偏移或相邻文字的首尾。
     // 向选区内取实际选中的两端，跨链接时不改任何节点。
@@ -95,10 +165,19 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
       return node?.parentElement?.closest("a[href]");
     }
     const start = () => {
-      finish();
       const selection = dom.ownerDocument.getSelection();
+      // Chromium 可能再次发出 compositionstart，并将光标收拢到首字母后。
+      if (selected && selection?.isCollapsed && replacements.has(selected.$from.doc)) return;
+      finish();
       if (!selection?.rangeCount || selection.isCollapsed) return;
       const range = selection.getRangeAt(0);
+      const original = view.state.selection;
+      if (original instanceof TextSelection && !original.empty && original.$from.sameParent(original.$to)) {
+        if (!original.$from.textOffset && isProtectedMention(original.$from.nodeBefore)) selected = original;
+        else original.$from.doc.nodesBetween(original.from, original.to, (node, pos) => {
+          if (pos >= original.from && pos + node.nodeSize <= original.to && isProtectedMention(node)) selected = original;
+        });
+      }
       const anchor = selectedAnchor(range.startContainer, range.startOffset, true);
       if (!anchor || anchor.getAttribute("contenteditable") === "false" ||
         anchor !== selectedAnchor(range.endContainer, range.endOffset, false)) return;
