@@ -22,8 +22,9 @@ function visibleCarets(state: EditorState) {
   const { $from, $to, empty } = state.selection;
   const extra: Decoration[] = [];
   for (const pos of empty ? [$from] : [$from, $to]) {
-    if (!pos.parentOffset && isMention(pos.nodeAfter)) extra.push(caretAt(pos.pos, 1));
-    else if (!pos.textOffset && pos.nodeAfter && isMention(pos.nodeBefore)) extra.push(caretAt(pos.pos));
+    if (!pos.textOffset && (!pos.parentOffset || pos.nodeBefore?.type.name === "hardbreak") && isMention(pos.nodeAfter)) {
+      extra.push(caretAt(pos.pos, 1));
+    } else if (!pos.textOffset && pos.nodeAfter && isMention(pos.nodeBefore)) extra.push(caretAt(pos.pos));
   }
   return extra.length ? terminal.add(state.doc, extra) : terminal;
 }
@@ -103,9 +104,16 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
         const end = event.key === "End";
         const edge = end ? TextSelection.atEnd(doc) : TextSelection.atStart(doc);
         if (!(edge instanceof TextSelection) || !isMention(end ? edge.$head.nodeBefore : edge.$head.nodeAfter)) return false;
+        // 连按跳转时，原生光标可能已移到普通文字中，selectionchange 还没到达。
+        const live = view.hasFocus() && view.dom.ownerDocument.getSelection();
+        const position = event.shiftKey && live && live.anchorNode && view.dom.contains(live.anchorNode)
+          ? view.posAtDOM(live.anchorNode, live.anchorOffset) : -1;
+        const anchor = position >= 0 && doc.resolve(position).parent.inlineContent ? position : selection.anchor;
         const next = event.shiftKey && selection instanceof TextSelection
-          ? TextSelection.create(doc, selection.anchor, edge.head) : edge;
+          ? TextSelection.create(doc, anchor, edge.head) : edge;
         view.dispatch(view.state.tr.setSelection(next).scrollIntoView());
+        // 目标与旧选区相同时，ProseMirror 默认不重绘已经移开的原生光标。
+        if (live && next.eq(selection)) view.focus();
         return true;
       }
       // Firefox 在不可编辑提及前有时会停住。只处理紧邻实体的单步移动。
@@ -118,6 +126,30 @@ export const editorMentionCaretPlugin = $prose(() => new Plugin<DecorationSet>({
       const next = TextSelection.create(view.state.doc, event.shiftKey ? selection.anchor : head, head);
       view.dispatch(view.state.tr.setSelection(next).scrollIntoView());
       return true;
+    },
+    handleDOMEvents: {
+      beforeinput: (view, event) => {
+        // 原生替换行首提及时，WebKit 可能在段尾补换行，浏览器也可能多删前一个换行。
+        const { data } = event;
+        if (event.defaultPrevented || !event.cancelable || event.inputType !== "insertText" ||
+            !data || /[\r\n]/u.test(data) || event.isComposing || view.composing || !view.editable || !view.hasFocus()) return false;
+        const { selection, schema } = view.state;
+        if (!(selection instanceof TextSelection) || selection.empty || !selection.$from.sameParent(selection.$to) ||
+            (selection.$from.parentOffset !== 0 && selection.$from.nodeBefore?.type.name !== "hardbreak")) return false;
+        const { from, to, $from } = selection;
+        const first = $from.nodeAfter;
+        if (!first || !isMention(first) || from + first.nodeSize > to) return false;
+        // 只在浏览器选区与编辑器一致时处理，保留选区外的内容、格式和换行。
+        const live = view.dom.ownerDocument.getSelection();
+        if (!live?.rangeCount || live.isCollapsed) return false;
+        const range = live.getRangeAt(0);
+        if (!view.dom.contains(range.startContainer) || !view.dom.contains(range.endContainer) ||
+            view.posAtDOM(range.startContainer, range.startOffset) !== from ||
+            view.posAtDOM(range.endContainer, range.endOffset) !== to) return false;
+        event.preventDefault();
+        view.dispatch(view.state.tr.insertText(data, from, to).removeMark(from, from + data.length, schema.marks.link).scrollIntoView());
+        return true;
+      },
     },
   },
 }));
