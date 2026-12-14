@@ -26,7 +26,7 @@ export const tagSchema = z.object({
 
 const editSchema = tagSchema.extend({
   description: z.string().trim().refine((value) => Array.from(value).length <= 200, "说明最多 200 个字符"),
-  color: z.string().trim().regex(/^(?:#[0-9a-fA-F]{6})?$/, "请输入六位十六进制色值，如 #336699"),
+  color: z.string().trim().regex(/^(?:#[0-9a-fA-F]{6})?$/, "请使用六位十六进制色值"),
   sortOrder: z.number({ error: "请填写排序" }).int("排序必须是整数").min(0, "排序不能小于 0").max(2147483647, "排序数值过大"),
 });
 
@@ -75,7 +75,7 @@ export function TagEditDialog({ tag, close }: { tag: Tag; close: () => void }) {
                 {props => <Input {...props} type="number" min={0} readOnly={pending} {...form.register("sortOrder", { valueAsNumber: true })} />}
               </FormField>
               <FormField id="edit-tag-color" label="颜色" error={errors.color?.message} className="col-span-full">
-                {props => <Input {...props} placeholder="#336699" readOnly={pending} {...form.register("color")} />}
+                {props => <Input {...props} placeholder="#RRGGBB" readOnly={pending} {...form.register("color")} />}
               </FormField>
               <FormField id="edit-tag-description" label="标签说明" error={errors.description?.message} className="col-span-full">
                 {props => <Textarea {...props} rows={3} readOnly={pending} {...form.register("description")} />}

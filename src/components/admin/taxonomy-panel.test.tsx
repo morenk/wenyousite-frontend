@@ -1,3 +1,4 @@
+import { THEME_PALETTES } from "@wenyousite/foundation/theme";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
@@ -67,7 +68,7 @@ describe("TaxonomyPanel", () => {
 
   it("编辑标签名称、排序、颜色和说明，冲突后可清空可选字段并重试", async () => {
     hooks.useAdminTaxonomy.mockReturnValue({ data: { categories: [], tags: [{
-      id: "tag-1", name: "冒险", sortOrder: 6, description: "冒险主题", color: "#66aa77", isActive: true,
+      id: "tag-1", name: "冒险", sortOrder: 6, description: "冒险主题", color: THEME_PALETTES.light.brandStrong, isActive: true,
     }] } });
     hooks.updateTag.mockRejectedValueOnce(new Error("冲突")).mockResolvedValueOnce({});
     renderPanel();
