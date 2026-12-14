@@ -23,17 +23,19 @@ export function useCursorPagination(scope: string, retentionKey?: string) {
 
   const next = useCallback((nextCursor: string) => {
     setState((current) => {
-      const cursors = current.scope === scope ? current.cursors : [undefined];
-      return { scope, cursors: [...cursors, nextCursor] };
+      // 事件必须来自仍在显示的页，重复响应的游标不能再次入栈。
+      if (current.scope !== scope || current.cursors.at(-1) !== cursor ||
+        !nextCursor || current.cursors.includes(nextCursor)) return current;
+      return { scope, cursors: [...current.cursors, nextCursor] };
     });
-  }, [scope]);
+  }, [scope, cursor]);
 
   const previous = useCallback(() => {
     setState((current) => {
-      const cursors = current.scope === scope ? current.cursors : [undefined];
-      return { scope, cursors: cursors.length > 1 ? cursors.slice(0, -1) : cursors };
+      if (current.scope !== scope || current.cursors.at(-1) !== cursor || current.cursors.length < 2) return current;
+      return { scope, cursors: current.cursors.slice(0, -1) };
     });
-  }, [scope]);
+  }, [scope, cursor]);
 
   return {
     cursor,
