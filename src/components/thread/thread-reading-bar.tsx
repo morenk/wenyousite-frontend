@@ -79,75 +79,77 @@ export function ThreadReadingBar({
                 className="min-w-0 flex-1"
               />
             ) : (
-              <span className="min-w-0 flex-1 truncate px-1 text-sm text-muted-foreground">
+              <span data-slot="thread-reading-title" className="min-w-0 flex-1 truncate px-1 text-sm text-muted-foreground">
                 {subthreads[0]?.title ?? "主帖"}
               </span>
             )}
             {positionControl}
-            {onJumpToLatest ? (
-              <Tooltip
-                content={
-                  latestPending
-                    ? "正在定位最新发言"
-                    : latestAvailable
-                      ? "跳到最新发言"
-                      : "暂无楼层或回复"
-                }
-              >
+            <div data-slot="thread-reading-actions" className="contents">
+              {onJumpToLatest ? (
+                <Tooltip
+                  content={
+                    latestPending
+                      ? "正在定位最新发言"
+                      : latestAvailable
+                        ? "跳到最新发言"
+                        : "暂无楼层或回复"
+                  }
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="跳到最新发言"
+                    aria-busy={latestPending}
+                    disabled={!latestAvailable}
+                    pending={latestPending}
+                    pendingLabel={
+                      <span className="sr-only">正在定位最新发言</span>
+                    }
+                    onClick={onJumpToLatest}
+                    className="rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground"
+                  >
+                    <WenyouIcon id="navigation.explore" className="size-4" />
+                  </Button>
+                </Tooltip>
+              ) : null}
+              <Tooltip content={isSearchOpen ? "关闭本帖搜索" : "搜索本帖"}>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="跳到最新发言"
-                  aria-busy={latestPending}
-                  disabled={!latestAvailable}
-                  pending={latestPending}
-                  pendingLabel={
-                    <span className="sr-only">正在定位最新发言</span>
-                  }
-                  onClick={onJumpToLatest}
-                  className="rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground"
+                  aria-label={isSearchOpen ? "关闭本帖搜索" : "搜索本帖"}
+                  aria-expanded={isSearchOpen}
+                  onClick={onSearch}
+                  className={cn(
+                    "rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground",
+                    isSearchOpen && "bg-accent text-foreground",
+                  )}
                 >
-                  <WenyouIcon id="navigation.explore" className="size-4" />
+                  <Search className="size-4" aria-hidden="true" />
                 </Button>
               </Tooltip>
-            ) : null}
-            <Tooltip content={isSearchOpen ? "关闭本帖搜索" : "搜索本帖"}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={isSearchOpen ? "关闭本帖搜索" : "搜索本帖"}
-                aria-expanded={isSearchOpen}
-                onClick={onSearch}
-                className={cn(
-                  "rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground",
-                  isSearchOpen && "bg-accent text-foreground",
-                )}
-              >
-                <Search className="size-4" aria-hidden="true" />
-              </Button>
-            </Tooltip>
-            <Tooltip content="回到主题帖开头">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="回到主题帖开头"
-                onClick={() => {
-                  const reduceMotion = window.matchMedia?.(
-                    "(prefers-reduced-motion: reduce)",
-                  ).matches;
-                  window.scrollTo({
-                    top: 0,
-                    behavior: reduceMotion ? "auto" : "smooth",
-                  });
-                }}
-                className="rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground"
-              >
-                <ArrowUp className="size-4" aria-hidden="true" />
-              </Button>
-            </Tooltip>
+              <Tooltip content="回到主题帖开头">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="回到主题帖开头"
+                  onClick={() => {
+                    const reduceMotion = window.matchMedia?.(
+                      "(prefers-reduced-motion: reduce)",
+                    ).matches;
+                    window.scrollTo({
+                      top: 0,
+                      behavior: reduceMotion ? "auto" : "smooth",
+                    });
+                  }}
+                  className="rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground"
+                >
+                  <ArrowUp className="size-4" aria-hidden="true" />
+                </Button>
+              </Tooltip>
+            </div>
           </motion.nav>
         ) : null}
       </AnimatePresence>

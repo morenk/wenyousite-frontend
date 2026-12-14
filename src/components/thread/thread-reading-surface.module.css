@@ -32,8 +32,44 @@
     flex-basis: 100%;
   }
 
+  .surface [data-slot="thread-reading-bar"] {
+    justify-content: space-around;
+    gap: 0.25rem;
+    padding: 0.25rem;
+  }
+
+  .surface [data-slot="thread-reading-title"] {
+    flex-basis: 2.5rem;
+  }
+
+  .surface [data-slot="thread-reading-bar"] > [data-slot="subthread-switcher"] {
+    flex-basis: 7rem;
+  }
+
+  /* 最新、搜索和回顶一起换行，窄栏里不单独留一个图标。 */
+  .surface [data-slot="thread-reading-actions"] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-around;
+    gap: 0.25rem;
+  }
+
   .surface [aria-label="楼层列表筛选与排序"] [data-slot="select-trigger"] {
     width: 100%;
     min-width: 0;
+  }
+}
+
+/* 放大字号后整排图标放不下时，让返回按钮一起参与换行。 */
+@container (max-width: 7.5rem) {
+  .surface [data-slot="thread-reading-title"] {
+    flex-basis: 100%;
+    text-align: center;
+  }
+
+  .surface [data-slot="thread-reading-actions"] {
+    display: contents;
   }
 }
