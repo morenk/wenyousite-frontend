@@ -21,8 +21,19 @@ async function edit(page: Page, title: string, content: string, audience: string
 }
 
 async function preview(dialog: Locator, threadTitle: string, path: string) {
+  const page = dialog.page();
+  const result = page.waitForResponse(response => response.request().method() === "POST" &&
+    ["/api/v1/admin/notification-campaigns/preview", "/api/v1/admin/notifications/system/preview"].includes(new URL(response.url()).pathname));
   await dialog.getByRole("button", { name: "预览通知" }).click();
-  await expect(dialog.getByRole("link", { name: threadTitle })).toHaveAttribute("href", path);
+  const received = await result;
+  expect(received.ok()).toBe(true);
+  const { data } = await received.json();
+  expect(data.recipientCount).toBeGreaterThan(0);
+  expect(data.thread?.title).toBe(threadTitle);
+  expect("/threads/" + data.thread?.id).toBe(path);
+  const review = page.getByRole("dialog", { name: "核对通知" });
+  await expect(review.getByRole("link", { name: threadTitle })).toHaveAttribute("href", path);
+  return review;
 }
 
 async function openInbox(page: Page) {
@@ -76,9 +87,14 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       await direct.getByLabel("收件人").fill(run.credentials.E2E_USERNAME);
       await direct.getByRole("button", { name: `添加 ${run.credentials.E2E_USERNAME}`, exact: true }).click();
     } catch { throw new Error("隔离收件人检索失败，敏感诊断已隐藏"); }
-    await preview(direct, topic, path);
-    await expect(direct.getByText("预计 1 人")).toBeVisible();
-    await direct.getByRole("button", { name: "确认发送" }).click();
+    const capture = (item: Locator, label: string) => item.screenshot({
+      path: `.artifacts/admin/evidence/${run.manifest.runId}/${label}.png`, animations: "disabled",
+    });
+    const directReview = await preview(direct, topic, path);
+    // 截取纯虚构内容区域，不记录登录资料、收件账号或完整页面。
+    await capture(directReview.getByRole("article"), "direct-review");
+    await expect(directReview.getByText("预计 1 人")).toBeVisible();
+    await directReview.getByRole("button", { name: "确认发送" }).click();
     const receipt = admin.getByRole("row").filter({ hasText: title });
     await expect(receipt.getByText("未读", { exact: true })).toBeVisible();
 
@@ -89,6 +105,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     await expect(link.getByText("查看主题帖")).toBeVisible();
     await expect(link.getByText(content)).toBeVisible();
     await expect(link).toHaveAttribute("href", path);
+    await capture(link, "inbox-link");
     const read = page.waitForResponse(response =>
       new URL(response.url()).pathname === "/api/v1/notifications/" + received[0].id &&
       response.request().method() === "PATCH" && response.ok());
@@ -98,6 +115,8 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     await expect(page).toHaveURL(url => url.pathname === path);
     await expect(page.getByText(topic, { exact: true }).first()).toBeVisible();
     await expect(page.getByText(body, { exact: true }).first()).toBeVisible();
+    await capture(page.getByText(topic, { exact: true }).first(), "opened-title");
+    await capture(page.getByText(body, { exact: true }).first(), "opened-content");
     await page.goBack();
     await expect(page).toHaveURL(/\/notifications$/);
     expect((await openInbox(page)).find(item => item.id === received[0].id)?.isRead).toBe(true);
@@ -108,7 +127,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     await selectOption(admin, "发送方式", "定时发送");
     await canceled.getByLabel("发送时间").fill("2050-03-02T12:00");
     await canceled.getByRole("button", { name: "预览通知" }).click();
-    await canceled.getByRole("button", { name: "确认定时发送" }).click();
+    await admin.getByRole("dialog", { name: "核对通知" }).getByRole("button", { name: "确认定时发送" }).click();
     const cancelRow = admin.getByRole("row").filter({ hasText: canceledTitle });
     await cancelRow.getByRole("button", { name: "取消", exact: true }).click();
     await admin.getByRole("alertdialog").getByRole("button", { name: "确认取消" }).click();
@@ -119,8 +138,9 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const option = group.getByRole("button").filter({ hasText: topic });
     await option.focus();
     await admin.keyboard.press("Enter");
-    await preview(group, topic, path);
-    await group.getByRole("button", { name: "确认发送" }).click();
+    const groupReview = await preview(group, topic, path);
+    await capture(groupReview.getByRole("article"), "role-review");
+    await groupReview.getByRole("button", { name: "确认发送" }).click();
     const roleRow = admin.getByRole("row").filter({ hasText: roleTitle });
     await expect(roleRow).toBeVisible();
     await expect.poll(async () => {
