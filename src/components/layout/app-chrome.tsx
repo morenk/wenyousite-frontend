@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 
+import { MaintenanceNotice } from "@/components/layout/maintenance-notice";
 import { NavBar } from "@/components/layout/nav-bar";
 import { AppContextRail } from "@/components/layout/app-context-rail";
 import { useDirectUnreadCount } from "@/api/hooks/use-direct-conversations";
@@ -87,7 +88,10 @@ function AppChromeFrame({
       className="mx-auto grid min-h-screen w-full max-w-chrome-workspace grid-cols-[3rem_minmax(0,1fr)_3rem] items-start gap-1 px-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_4rem] sm:gap-2 sm:px-3 lg:grid-cols-[4.5rem_minmax(0,1fr)_14rem] xl:grid-cols-[4.5rem_minmax(0,1fr)_17rem]"
     >
       <NavBar compact />
-      <main className="min-w-0">{children}</main>
+      <main className="min-w-0">
+        {mode === "community" ? <MaintenanceNotice /> : null}
+        {children}
+      </main>
       <AppContextRail />
       </div>
       </div>

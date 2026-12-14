@@ -190,7 +190,11 @@ export function useUpdateAdminSettings() {
       if (error) throw error;
       return envelope<OperationalSettings>(data).data;
     },
-    onSuccess: (settings) => queryClient.setQueryData(queryKeys.admin.settings, settings),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(queryKeys.admin.settings, settings);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditsRoot });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meta });
+    },
   });
 }
 

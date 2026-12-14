@@ -6,11 +6,12 @@ import {
   readAdminFixtures,
   requireIsolationRunner,
 } from "../../scripts/e2e-isolation-gate.mjs";
-export async function loginIsolatedAdmin(page: Page, path: string) {
+type AdminRole = "ADMIN" | "SUPER_ADMIN";
+export async function loginIsolatedAdmin(page: Page, path: string, role: AdminRole = "ADMIN") {
   const run = await requireIsolationRunner(),
     fixture = readAdminFixtures(run),
     account = fixture.accounts.find(
-      (item: { role: string }) => item.role === "ADMIN",
+      (item: { role: string }) => item.role === role,
     )!;
   const before = new Set(readdirSync(fixture.mailboxPath));
   try {
@@ -43,11 +44,11 @@ async function readCode(mailbox: string, email: string, before: Set<string>) {
     .toBe(true);
   return code!;
 }
-export async function elevateIsolatedAdmin(page: Page) {
+export async function elevateIsolatedAdmin(page: Page, role: AdminRole = "ADMIN") {
   const run = await requireIsolationRunner(),
     fixture = readAdminFixtures(run),
     account = fixture.accounts.find(
-      (item: { role: string }) => item.role === "ADMIN",
+      (item: { role: string }) => item.role === role,
     )!,
     before = new Set(readdirSync(fixture.mailboxPath));
   if (

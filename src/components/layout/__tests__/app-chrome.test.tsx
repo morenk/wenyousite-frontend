@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { AppChrome, getAppChromeMode } from "@/components/layout/app-chrome";
 
@@ -27,7 +27,8 @@ describe("AppChrome 路由模式", () => {
 });
 
 
-const { mockPathname, mockAuth } = vi.hoisted(() => ({ mockPathname: vi.fn(), mockAuth: vi.fn() }));
+const { mockPathname, mockAuth, mockMeta } = vi.hoisted(() => ({ mockPathname: vi.fn(), mockAuth: vi.fn(), mockMeta: vi.fn() }));
+vi.mock("@/api/hooks/use-api-meta", () => ({ useApiMeta: mockMeta }));
 vi.mock("next/navigation", () => ({ usePathname: () => mockPathname() }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => mockAuth() }));
 vi.mock("@/api/hooks/use-unread-count", () => ({ useUnreadCount: () => ({ data: 0 }) }));
@@ -36,7 +37,7 @@ vi.mock("@/components/layout/nav-bar", () => ({ NavBar: () => <aside aria-label=
 vi.mock("@/components/layout/app-context-rail", () => ({ AppContextRail: () => <aside aria-label="快捷信息" /> }));
 vi.mock("@/components/layout/theme-menu", () => ({ ThemeMenu: () => <button aria-label="外观" /> }));
 
-beforeEach(() => { vi.clearAllMocks(); mockAuth.mockReturnValue({ user: null }); });
+beforeEach(() => { vi.clearAllMocks(); mockMeta.mockReturnValue({}); mockAuth.mockReturnValue({ user: null }); });
 afterEach(cleanup);
 
 test("社区与工作区切换持续保留同一右栏与网格", () => {
@@ -57,4 +58,61 @@ test.each(["/login", "/station", "/tools/embed", "/tools/embed/vertical"])("%s �
   render(<AppChrome>内容</AppChrome>);
   expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   expect(mockAuth).not.toHaveBeenCalled();
+  expect(mockMeta).not.toHaveBeenCalled();
+});
+
+const data = {
+  title: "临时维护", content: "暂时只读，稍后恢复。",
+  startsAt: "2026-11-01T12:00:00.000Z", endsAt: "2026-11-01T13:00:00.000Z",
+};
+
+describe("社区维护公告", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-01T12:59:58Z"));
+    mockPathname.mockReturnValue("/");
+    sessionStorage.clear();
+  });
+  afterEach(() => { vi.useRealTimers(); sessionStorage.clear(); });
+
+  test("仅社区展示。仅按需展开正文，到期自动消失", () => {
+    mockMeta.mockReturnValue({ data: { maintenanceNotice: data } });
+    const view = render(<AppChrome>内容</AppChrome>);
+    expect(screen.getByText(data.title)).toBeVisible();
+    expect(screen.queryByText(data.content)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: data.title }));
+    expect(screen.getByText(data.content)).toBeVisible();
+    mockPathname.mockReturnValue("/threads/create");
+    view.rerender(<AppChrome>内容</AppChrome>);
+    expect(screen.queryByText(data.title)).toBeNull();
+    mockPathname.mockReturnValue("/moments");
+    view.rerender(<AppChrome>内容</AppChrome>);
+    expect(screen.getByText(data.title)).toBeVisible();
+    act(() => vi.advanceTimersByTime(2004));
+    expect(screen.queryByText(data.title)).toBeNull();
+  });
+
+  test("关闭后本次访问不重复提示，正文变化后重新出现，纯文本不会执行", () => {
+    mockMeta.mockReturnValue({ data: { maintenanceNotice: data } });
+    const first = render(<AppChrome>内容</AppChrome>);
+    fireEvent.click(screen.getByRole("button", { name: "关闭维护公告" }));
+    expect(screen.queryByText(data.title)).toBeNull();
+    first.unmount();
+    const next = render(<AppChrome>内容</AppChrome>);
+    expect(screen.queryByText(data.title)).toBeNull();
+    const content = "<img src=x onerror=alert(1)>";
+    mockMeta.mockReturnValue({ data: { maintenanceNotice: { ...data, content } } });
+    next.rerender(<AppChrome>内容</AppChrome>);
+    fireEvent.click(screen.getByRole("button", { name: data.title }));
+    expect(screen.getByText(content)).toBeInTheDocument();
+    expect(next.container.querySelector("img")).toBeNull();
+  });
+
+  test.each([undefined, {}, { content: " " }, { title: {} }, { endsAt: "not-a-date" }, { startsAt: "2026-12-12T00:00:00Z" }])("缺失或无效公告不干扰社区屏幕 %#", change => {
+    const notice = change === undefined ? undefined : Object.keys(change).length ? { ...data, ...change } : {};
+    mockMeta.mockReturnValue({ data: { maintenanceNotice: notice } });
+    render(<AppChrome>内容</AppChrome>);
+    expect(screen.queryByRole("region", { name: "维护公告" })).toBeNull();
+    expect(screen.getByText("内容")).toBeVisible();
+  });
 });

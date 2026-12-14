@@ -134,6 +134,11 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     await expect(page).toHaveURL(url => url.pathname === path);
     await expect(page.getByText(body, { exact: true }).first()).toBeVisible();
 
+    await admin.goto("/station/operations");
+    await expect(admin.getByRole("heading", { name: "新用户注册" })).toBeVisible();
+    await expect(admin.getByRole("button", { name: "保存运行设置" })).toHaveCount(0);
+    await expect(admin.getByRole("button", { name: "发送邮箱验证码" })).toHaveCount(0);
+
     // 超级管理员既不是指定用户也不属于 USER，普通站点登录与后台 Cookie 相互独立。
     const outside = await context.newPage();
     const account = readAdminFixtures(run).accounts.find((item: { role: string }) => item.role === "SUPER_ADMIN");
