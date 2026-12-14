@@ -405,6 +405,32 @@ describe("station panels", () => {
     expect(reason).toHaveValue("  任期结束 ");
   });
 
+  it("直接处置核对链接中的真实目标，取消不写入；服务拒绝时保留处置依据", async () => {
+    const hide = mutation();
+    const id = "cm0123456789abcdefghijkl";
+    const url = "https://wenyou.site/threads/" + id;
+    hide.mutateAsync.mockRejectedValueOnce({ message: "内容已变化" }).mockResolvedValueOnce({});
+    hooks.confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
+    hooks.useAdminContentActions.mockReturnValue({ hide, restore: mutation() });
+    renderWithUrl(<ContentModerationPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "直接处置内容" }));
+    fireEvent.change(screen.getByLabelText("内容链接或编号"), { target: { value: url } });
+    fireEvent.change(screen.getByLabelText("处置理由"), { target: { value: "待复核依据" } });
+    const send = () => fireEvent.click(screen.getByRole("button", { name: "确认隐藏" }));
+    send();
+    await waitFor(() => expect(hooks.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      description: expect.stringContaining(id), title: expect.stringContaining("主题帖"),
+    })));
+    expect(hide.mutateAsync).not.toHaveBeenCalled();
+    send();
+    await screen.findByText("内容已变化");
+    expect(screen.getByLabelText("处置理由")).toHaveValue("待复核依据");
+    send();
+    await waitFor(() => expect(hide.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(hide.mutateAsync).toHaveBeenLastCalledWith({ type: "thread", id, reason: "待复核依据" });
+    await screen.findByRole("link", { name: "查看审计记录" });
+  });
+
   it("页头创建动作也通过弹窗完成", () => {
     const announcements = renderWithUrl(<AnnouncementsPanel />);
     fireEvent.click(within(announcements.container).getByRole("button", { name: "新建通知" }));
