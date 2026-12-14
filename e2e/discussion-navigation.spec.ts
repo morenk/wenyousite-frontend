@@ -209,6 +209,13 @@ test.describe("真实隔离长讨论窗口", () => {
       await page.getByRole("button", { name: "回到刚才", exact: true }).first().click();
       await unavailableReturn.catch((error) => { throw new Error(`${error.message}; 返回请求 ${JSON.stringify(returnResponses)}`); });
       await expect.poll(() => page.locator("[data-discussion-item]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-discussion-item")))).toEqual(beforeReturn);
+      // 等返回失败的提示真正进入视口，确认仍能直接使用吸顶栏。保留真实鼠标命中检查。
+      const failure = page.locator('[data-sonner-toast][data-type="error"]');
+      await expect(failure).toBeInViewport({ ratio: 0.95 });
+      await expect.poll(() => failure.evaluate((notice) => {
+        const bar = document.querySelector('[data-slot="thread-reading-bar"], [data-slot="discussion-position-bar"]');
+        return !!bar && notice.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom;
+      })).toBe(true);
       await openJumpPanel(page, subject);
       await page.getByRole("textbox", { name: `${subject}编号` }).fill("3");
       await page.getByRole("button", { name: "前往", exact: true }).click();
