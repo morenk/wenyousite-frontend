@@ -452,6 +452,12 @@ test.describe("编辑器对齐真实浏览器兼容性", () => {
     await expect(linkInput).toBeVisible();
     await linkInput.fill("https://example.com/alignment-compatibility");
     await linkInput.press("Enter");
+    const linkLabel = page.getByRole("dialog", { name: "插入链接" }).getByLabel("显示文字");
+    await expect(linkLabel).toBeFocused();
+    await expect(linkLabel).toHaveValue("链接文本");
+    await expect(center.locator("a")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(center.locator("a")).toHaveText("链接文本");
     await expect(center.locator("a")).toHaveAttribute(
       "href",
       "https://example.com/alignment-compatibility",
@@ -1390,7 +1396,12 @@ test("自定义链接只替换选区，支持撤销重做、草稿重开和移�
   await expect(insert.getByLabel("链接地址")).toBeFocused();
   await expect(insert.getByLabel("显示文字")).toHaveValue("旧名");
   await insert.getByLabel("链接地址").fill(address);
-  await insert.getByLabel("显示文字").fill("新名字");
+  await page.keyboard.press("Enter");
+  const label = insert.getByLabel("显示文字");
+  await expect(label).toBeFocused();
+  await expect(paragraph).toHaveText("前旧名后");
+  await page.keyboard.insertText("新名字");
+  await expect(label).toHaveValue("新名字");
   await insert.getByLabel("显示文字").press("Enter");
   await expect(paragraph).toHaveText("前新名字后");
   await expect(editor).toBeFocused();

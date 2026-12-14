@@ -26,7 +26,7 @@ export function EditorLinkDialog({ target, onApply, onCancel }: {
 }) {
   const id = useId();
   const [composing, setComposing] = useState(false);
-  const { register, control, handleSubmit, setValue, formState: { errors, isSubmitting } } = useForm<LinkFields>({
+  const { register, control, handleSubmit, setFocus, setValue, getValues, formState: { errors, isSubmitting } } = useForm<LinkFields>({
     resolver: zodResolver(schema.superRefine(({ address, label }, ctx) => {
       const { error, reference } = resolveEditorLinkInput(address);
       if (error) ctx.addIssue({ code: "custom", path: ["address"], message: error });
@@ -66,8 +66,15 @@ export function EditorLinkDialog({ target, onApply, onCancel }: {
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => setComposing(false)}
               onKeyDown={event => {
-                if (event.key === "Enter" && (composing || event.nativeEvent.isComposing || event.keyCode === 229)) {
+                if (event.key !== "Enter") return;
+                if (disabled || event.repeat || event.nativeEvent.isComposing || event.keyCode === 229) {
                   event.preventDefault();
+                  return;
+                }
+                if (event.target === event.currentTarget.elements.namedItem("address")) {
+                  event.preventDefault();
+                  // 回头修正地址时，保留已经改过的名称和光标。
+                  setFocus("label", { shouldSelect: !!target.label && getValues("label") === target.label });
                 }
               }}
               onSubmit={event => {
@@ -83,13 +90,13 @@ export function EditorLinkDialog({ target, onApply, onCancel }: {
                 error={errors.address?.message}
                 description={extracted && <span className="break-all" role="status">将使用链接：{url}</span>}>
                 {props => (
-                  <Input {...props} {...register("address")} autoComplete="off" inputMode="url"
+                  <Input {...props} {...register("address")} autoComplete="off" inputMode="url" enterKeyHint="next"
                     autoCapitalize="none" spellCheck={false} placeholder="粘贴链接…"
                     onPaste={event => pasteSingleLine("address", event)} />
                 )}
               </FormField>
               <FormField id={id + "-label"} label="显示文字" error={errors.label?.message} errorRole="alert">
-                {props => <Input {...props} {...register("label")} autoComplete="off" placeholder={placeholder}
+                {props => <Input {...props} {...register("label")} autoComplete="off" enterKeyHint="done" placeholder={placeholder}
                   onPaste={event => pasteSingleLine("label", event)} />}
               </FormField>
               <DialogFooter
