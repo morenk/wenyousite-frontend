@@ -3,6 +3,7 @@
 "use client";
 
 import Link from "next/link";
+import { MarkSystemMessageRead, SystemMessage } from "./system-message";
 import {
   MessageSquare,
   AtSign,
@@ -32,7 +33,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
   const { markRead, remove } = useNotificationActions();
 
   const Icon = typeIconMap[notification.type] ?? MessageSquare;
-  const displayContent = sanitizeNotificationContent(notification);
+  const displayContent = notification.type === "system" ? "" : sanitizeNotificationContent(notification);
   const structuredContent = getStructuredNotificationContent(notification);
   const unavailableHint = getUnavailableHint(notification);
   const targetActive = notification.target.state === "ACTIVE";
@@ -48,7 +49,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
         postId: notification.target.postId,
         parentPostId: notification.post?.parentPostId,
       })
-    : notification.target.kind === "thread" && notification.target.threadId
+    : notification.target.kind === "thread" && notification.target.threadId && /^[\w-]+$/.test(notification.target.threadId)
       ? `/threads/${notification.target.threadId}`
     : notification.target.kind === "moment" && targetMomentId
       ? getMomentNotificationHref(
@@ -115,8 +116,18 @@ export function NotificationItem({ notification }: NotificationItemProps) {
         {unavailableHint && (
           <p className="mt-1 text-xs font-medium text-destructive">{unavailableHint}</p>
         )}
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
           <WenyouTime value={notification.createdAt} />
+          {notification.type === "system" && href && notification.target.kind === "thread" && (
+            <span className="font-bold text-brand-strong">查看主题帖</span>
+          )}
+          {notification.type === "system" && !effectivelyRead && notification.target.state === "NO_TARGET" && (
+            <MarkSystemMessageRead
+              pending={markRead.isPending}
+              disabled={remove.isPending}
+              onRead={() => markRead.mutateAsync(notification.id)}
+            />
+          )}
         </p>
       </div>
       {!effectivelyRead && (
@@ -152,6 +163,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
         effectivelyRead
           ? "border-border bg-card"
           : "border-brand-strong/35 bg-primary/[0.08]",
+        notification.type === "system" && "pr-10",
       )}
     >
       {content}
@@ -171,6 +183,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
 function getUnavailableHint(notification: NotificationItemData): string | null {
   if (notification.target.state === "USER_DEACTIVATED") return "该用户已注销";
   if (notification.target.state !== "CONTENT_DELETED") return null;
+  if (notification.type === "system") return "该主题帖已删除或不可访问";
   if (notification.momentComment || notification.momentCommentId) return "该评论已删除";
   if (notification.moment || notification.momentId) return "该动态已删除";
   if (notification.post || notification.postId) return "该内容已删除";
@@ -205,6 +218,9 @@ function sanitizeNotificationContent(notification: NotificationItemData): string
 /** 结构化通知优先使用 payload，content 仅作为旧数据和未知类型的降级字段。 */
 function getStructuredNotificationContent(notification: NotificationItemData): React.ReactNode | null {
   const payload = notification.payload;
+  if (notification.type === "system") {
+    return <SystemMessage title={payload?.title} content={notification.content} />;
+  }
   const actorName = typeof payload?.actorName === "string" ? payload.actorName.trim() : "";
   const rpValue = payload?.rpIdentity;
   const rpName = rpValue && typeof rpValue === "object" && "nickname" in rpValue && typeof rpValue.nickname === "string" ? rpValue.nickname : "";
