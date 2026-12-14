@@ -69,9 +69,12 @@ test.each([
     if (target === mention) {
       range.selectNode(view.dom.querySelectorAll("a")[1]!);
     } else {
-      const node = view.dom.querySelector("a")!.nextSibling!;
-      range.setStart(node, 0);
-      range.setEnd(node, 3);
+      // 提及和正文之间可能有光标占位，按实际选区映射到文字。
+      const start = view.domAtPos(view.state.selection.from, 1);
+      const end = view.domAtPos(view.state.selection.to, -1);
+      range.setStart(start.node, start.offset);
+      range.setEnd(end.node, end.offset);
+      expect(range.toString()).toBe(target);
     }
     const selection = document.getSelection()!;
     selection.removeAllRanges();
