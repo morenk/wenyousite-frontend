@@ -102,7 +102,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject({ content, isRead: false, target: { state: "ACTIVE", kind: "thread", threadId } });
     const link = page.getByRole("link").filter({ hasText: title });
-    await expect(link.getByText("查看主题帖")).toBeVisible();
+    await expect(link.getByText("查看主题帖", { exact: true })).toBeVisible();
     await expect(link.getByText(content)).toBeVisible();
     await expect(link).toHaveAttribute("href", path);
     await capture(link, "inbox-link");
