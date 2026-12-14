@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beginAdminSessionChange, getAdminCsrfToken } from "@/lib/admin-session-store";
+import { beginAdminSessionChange, getAdminCsrfToken, getAdminSessionSnapshot } from "@/lib/admin-session-store";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -322,6 +322,21 @@ describe("admin query hooks", () => {
 
     expect(getAdminCsrfToken()).toBeNull();
     expect(api.POST).toHaveBeenCalledWith("/api/v1/admin/auth/logout", { headers: { "X-CSRF-Token": "csrf-1" } });
+  });
+
+  it("用户检索支持一个字，拒绝空白和过长，移交后本地站务会话失效", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    api.GET.mockResolvedValue({ data: { data: { data: [] } } });
+    api.POST.mockResolvedValue({ data: { data: {} } });
+    const { result } = renderHook(() => ({
+      empty: useAdminUserSearch("   "), oversized: useAdminUserSearch("名".repeat(255)),
+      one: useAdminUserSearch("  温  "), actions: useAdminAccountActions(),
+    }), { wrapper });
+    await waitFor(() => expect(result.current.one.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledExactlyOnceWith("/api/v1/admin/users/search", { params: { query: { q: "温" } } });
+    await act(async () => { await result.current.actions.transfer.mutateAsync({ userId: "admin", reason: "每年轮值" }); });
+    expect(getAdminSessionSnapshot()).toMatchObject({ status: "unauthenticated", reason: "logout" });
   });
 
   it("执行全部站务列表查询并解析统一 envelope", async () => {

@@ -67,6 +67,7 @@ function renderWithUrl(panel: React.ReactNode, searchParams = "") {
 
 describe("station panels", () => {
   beforeEach(() => {
+    hooks.confirm.mockReset();
     hooks.useAdminAppeals.mockReturnValue({ data: { items: [], meta: { cursor: null, hasMore: false } }, isLoading: false, isFetching: false });
     hooks.useResolveAdminAppeal.mockReturnValue(mutation());
     hooks.useAdminAuditLogs.mockReturnValue({ data: { items: [], meta: { cursor: null, hasMore: false } }, isLoading: false, isFetching: false });
@@ -348,6 +349,60 @@ describe("station panels", () => {
     expect(panel.getByText("普通用户")).toBeInTheDocument();
     expect(panel.getByRole("link", { name: "查看" })).toHaveAttribute("href", expect.stringContaining("/station/users/user-1?returnTo="));
 
+  });
+
+  it("邀请检索跳过已有身份与待处理邀请，新词不展示旧结果", async () => {
+    const invited = { id: "user-2", email: "only@example.test", username: "已邀用户", role: "USER" };
+    const member = { ...invited, id: "user-1", username: "小温" };
+    const invite = { id: "invitation", user: invited, expiresAt: "2050-01-01" };
+    hooks.useAdminAccounts.mockReturnValue({ data: { accounts: [], invites: [invite] } });
+    const refetch = vi.fn();
+    hooks.useAdminUserSearch.mockImplementation((keyword: string) => ({
+      data: keyword === "温" ? [member] : [invited, { ...member, role: "ADMIN" }],
+      isError: keyword === "错误", refetch,
+    }));
+    renderWithUrl(<AdminAccountsPanel />);
+    fireEvent.click(screen.getByText("邀请站务"));
+    const input = screen.getByLabelText("查找受邀用户");
+    fireEvent.change(input, { target: { value: "  温  " } });
+    expect(await screen.findByText("发送邀请")).toBeEnabled();
+    expect(hooks.useAdminUserSearch).toHaveBeenLastCalledWith("温");
+    fireEvent.change(input, { target: { value: "已邀" } });
+    expect(screen.queryByText("发送邀请")).toBeNull();
+    expect(await screen.findByText("没有可邀请的用户")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "错误" } });
+    expect(await screen.findByText("查找用户失败")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("重试"));
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.queryByText("发送邀请")).toBeNull();
+  });
+
+  it("取消邀请必须确认，撤权与移交互斥，失败保留理由", async () => {
+    const member = { id: "user-1", email: "reader@example.test", username: "小河", role: "ADMIN", adminSessions: [] };
+    const invite = { id: "invitation", user: { ...member, id: "user-2", username: "山川" }, expiresAt: "2050-01-01" };
+    hooks.useAdminAccounts.mockReturnValue({ data: { accounts: [member], invites: [invite] } });
+    const actions = { invite: mutation(), cancelInvite: mutation(), revoke: mutation(), transfer: mutation() };
+    hooks.useAdminAccountActions.mockReturnValue(actions);
+    hooks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderWithUrl(<AdminAccountsPanel />);
+    fireEvent.click(screen.getByText("取消邀请"));
+    await waitFor(() => expect(hooks.confirm).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining("山川") })));
+    expect(actions.cancelInvite.mutateAsync).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "操作" }));
+    const reason = screen.getByLabelText("操作理由");
+    fireEvent.click(screen.getByText("撤销身份"));
+    expect(await screen.findByText("请填写操作理由")).toBeInTheDocument();
+    expect(actions.revoke.mutateAsync).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: "  任期结束 " } });
+    let fail!: (error: Error) => void;
+    actions.revoke.mutateAsync.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    fireEvent.click(screen.getByText("撤销身份"));
+    await waitFor(() => expect(actions.revoke.mutateAsync).toHaveBeenCalledWith({ id: member.id, reason: "任期结束" }));
+    expect(screen.getByText("移交席位")).toBeDisabled();
+    expect(screen.getByLabelText("关闭站务账号操作")).toBeDisabled();
+    fail(new Error("失败"));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(reason).toHaveValue("  任期结束 ");
   });
 
   it("页头创建动作也通过弹窗完成", () => {

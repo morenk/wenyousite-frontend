@@ -1,6 +1,13 @@
 "use client";
 
-import { AdminListError } from "./admin-list-controls";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { useDebounce } from "use-debounce";
+import { z } from "zod";
+import { useBoundaryTime } from "@/hooks/use-boundary-time";
+import { useSubmissionLock } from "@/hooks/use-submission-lock";
+import { FormField } from "@/components/ui/form-field";
+import { Textarea } from "@/components/ui/textarea";
 
 import {
   type ColumnDef,
@@ -10,7 +17,6 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { Search, Send, ShieldCheck, UserMinus } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useQueryStates } from "nuqs";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -43,7 +49,7 @@ import {
   adminAccountUrlKeys,
   boundedAdminPageIndex,
 } from "@/lib/admin-url-state";
-import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
+import { AdminListError, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import {
   AdminTable,
   AdminTableActionCell,
@@ -56,17 +62,56 @@ import {
   AdminTableRow,
 } from "./admin-table";
 
+const reasonSchema = z.object({
+  reason: z.string().trim().min(1, "请填写操作理由").refine((value) => Array.from(value).length <= 500, "最多 500 个字符"),
+});
+
 export function AdminAccountsPanel() {
-  const router = useRouter();
+  const submission = useSubmissionLock();
+  const form = useForm<z.infer<typeof reasonSchema>>({ resolver: zodResolver(reasonSchema), defaultValues: { reason: "" } });
   const confirm = useConfirm();
   const session = useAdminSession();
-  const accounts = useAdminAccounts(session.data?.user.role === "SUPER_ADMIN");
+  const canManage = session.data?.user.role === "SUPER_ADMIN" && !session.isError;
+  const accounts = useAdminAccounts(canManage);
   const actions = useAdminAccountActions();
   const [inviteQuery, setInviteQuery] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [selectedAccount, setSelectedAccount] = useState<AdminAccount>();
-  const [referenceTime] = useState(() => Date.now());
-  const search = useAdminUserSearch(inviteQuery);
+  const [selectedId, setSelectedId] = useState<string>();
+  const selectedAccount = accounts.data?.accounts.find((account) => account.id === selectedId && account.role === "ADMIN");
+  const referenceTime = useBoundaryTime([
+    ...accounts.data?.invites.map(({ expiresAt }) => expiresAt) ?? [],
+    ...accounts.data?.accounts.flatMap((account) => account.adminSessions.map(({ expiresAt }) => expiresAt)) ?? [],
+  ]);
+  const keyword = inviteOpen ? inviteQuery.trim() : "";
+  const [debounced] = useDebounce(keyword, 250);
+  const ready = canManage && keyword.length > 0 && keyword === debounced;
+  const search = useAdminUserSearch(ready ? keyword : "");
+  const eligible = ready && !search.isError && !search.isFetching ? search.data?.filter((user) =>
+    user.role === "USER" && !accounts.data?.accounts.some((account) => account.id === user.id) &&
+      !accounts.data?.invites.some((invite) => invite.user.id === user.id),
+  ) : undefined;
+  const pending = submission.pending || form.formState.isSubmitting || Object.values(actions).some(({ isPending }) => isPending);
+  const changeRole = (transfer: boolean) => form.handleSubmit(submission.guard(async ({ reason }) => {
+    if (!selectedAccount || !canManage) return;
+    const { id, username } = selectedAccount;
+    const confirmed = await confirm({
+      title: transfer ? "移交超级管理员？" : "撤销管理员身份？",
+      description: transfer
+        ? `移交给「${username}」后，双方需重新登录。`
+        : `「${username}」的普通登录和站务会话都将退出。`,
+      confirmLabel: transfer ? "确认移交" : "确认撤销",
+      destructive: true,
+    });
+    if (!confirmed) return;
+    try {
+      if (transfer) await actions.transfer.mutateAsync({ userId: id, reason });
+      else await actions.revoke.mutateAsync({ id, reason });
+      toast.success(transfer ? "超级管理员已移交" : "管理员身份已撤销");
+      setSelectedId(undefined);
+    } catch (error) {
+      form.setError("root", { message: getApiErrorMessage(error, transfer ? "移交失败" : "撤销失败") });
+    }
+  }));
   const [{
     accountQuery,
     role,
@@ -82,14 +127,18 @@ export function AdminAccountsPanel() {
 
   const filteredAccounts = useMemo(() => {
     const keyword = accountQuery.trim().toLocaleLowerCase();
-    return (accounts.data?.accounts ?? []).filter((account) => {
+    return (accounts.data?.accounts ?? []).map(account => ({
+      ...account,
+      adminSessions: account.adminSessions.filter(({ expiresAt }) => Date.parse(expiresAt) > referenceTime)
+        .sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt)),
+    })).filter((account) => {
       if (keyword && !`${account.username} ${account.email}`.toLocaleLowerCase().includes(keyword)) return false;
       if (role && account.role !== role) return false;
       if (sessionState === "ACTIVE" && account.adminSessions.length === 0) return false;
       if (sessionState === "OFFLINE" && account.adminSessions.length > 0) return false;
       return true;
     });
-  }, [accountQuery, accounts.data?.accounts, role, sessionState]);
+  }, [accountQuery, accounts.data?.accounts, role, sessionState, referenceTime]);
   const filteredInvites = useMemo(() => {
     const keyword = pendingQuery.trim().toLocaleLowerCase();
     return (accounts.data?.invites ?? []).filter((invite) => {
@@ -139,12 +188,12 @@ export function AdminAccountsPanel() {
           const account = row.original;
           if (account.role === "SUPER_ADMIN") return <span className="text-xs text-muted-foreground">唯一席位</span>;
           return (
-            <Button type="button" size="compact" variant="ghost" onClick={() => setSelectedAccount(account)}>操作</Button>
+            <Button type="button" size="compact" variant="ghost" disabled={pending} onClick={() => { form.reset(); setSelectedId(account.id); }}>操作</Button>
           );
         },
       },
     ],
-    [],
+    [pending, form],
   );
   // TanStack Table intentionally exposes mutable table methods; React Compiler skips this component.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -175,6 +224,7 @@ export function AdminAccountsPanel() {
     autoResetPageIndex: false,
   });
 
+  if (!canManage) return <p role="alert" className="text-sm text-muted-foreground">仅超级管理员可管理站务账号</p>;
   if (accounts.isLoading) return <p className="text-sm text-muted-foreground">正在读取站务账号…</p>;
   if (accounts.isError || !accounts.data) return <AdminListError message="站务账号加载失败" busy={accounts.isFetching} retry={accounts.refetch} />;
 
@@ -187,7 +237,7 @@ export function AdminAccountsPanel() {
             </div>
             <div className="flex items-center gap-3">
               <Badge tone="neutral">{filteredAccounts.length} / {accounts.data.accounts.length} 人</Badge>
-              <Button type="button" onClick={() => setInviteOpen(true)}><Send />邀请站务</Button>
+              <Button type="button" disabled={pending} onClick={() => setInviteOpen(true)}><Send />邀请站务</Button>
             </div>
           </div>
           <AdminFilterBar
@@ -312,14 +362,19 @@ export function AdminAccountsPanel() {
                     <Button
                       size="compact"
                       variant="ghost"
-                      onClick={async () => {
+                      disabled={pending}
+                      onClick={submission.guard(async () => {
+                        if (!await confirm({
+                          title: "取消邀请？", description: `「${invite.user.username}」将无法再使用此邀请。`,
+                          confirmLabel: "确认取消", cancelLabel: "保留邀请", destructive: true,
+                        })) return;
                         try {
                           await actions.cancelInvite.mutateAsync({ id: invite.id, reason: "邀请不再需要" });
                           toast.success("邀请已取消");
                         } catch (error) {
                           toast.error(getApiErrorMessage(error, "取消失败"));
                         }
-                      }}
+                      })}
                     >
                       取消邀请
                     </Button>
@@ -341,7 +396,7 @@ export function AdminAccountsPanel() {
         </section>
 
       <Dialog open={inviteOpen} onOpenChange={(open) => {
-        if (!actions.invite.isPending) {
+        if (!pending) {
           setInviteOpen(open);
           if (!open) setInviteQuery("");
         }
@@ -355,15 +410,17 @@ export function AdminAccountsPanel() {
                   <DialogTitle>邀请现有用户</DialogTitle>
 
                 </div>
-                <DialogCloseButton type="button" label="关闭邀请站务" disabled={actions.invite.isPending} />
+                <DialogCloseButton type="button" label="关闭邀请站务" disabled={pending} />
               </div>
               <div className="px-4 py-4">
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-3.5 left-3.5 size-4 text-muted-foreground" />
-                  <Input value={inviteQuery} onChange={(event) => setInviteQuery(event.target.value)} placeholder="用户名或邮箱" className="pl-10" />
+                  <Input type="search" aria-label="查找受邀用户" autoComplete="off" maxLength={254} readOnly={pending} value={inviteQuery} onChange={(event) => setInviteQuery(event.target.value)} placeholder="用户名、邮箱或用户编号" className="pl-10" />
                 </div>
                 <div className="mt-3 space-y-2">
-                  {search.data?.filter((user) => user.role === "USER").map((user) => (
+                  {keyword && (!ready || search.isFetching || search.isLoading) ? <p role="status" className="text-sm text-muted-foreground">正在查找…</p> : null}
+                  {ready && search.isError ? <AdminListError message="查找用户失败" busy={search.isFetching} retry={search.refetch} /> : null}
+                  {eligible?.map((user) => (
                     <div key={user.id} className="flex items-center justify-between rounded-[var(--radius-card)] border border-border p-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold">{user.username}</p>
@@ -371,8 +428,8 @@ export function AdminAccountsPanel() {
                       </div>
                       <Button
                         size="compact"
-                        disabled={actions.invite.isPending}
-                        onClick={async () => {
+                        disabled={pending}
+                        onClick={submission.guard(async () => {
                           try {
                             await actions.invite.mutateAsync(user.id);
                             toast.success("管理员邀请已发送");
@@ -381,13 +438,13 @@ export function AdminAccountsPanel() {
                           } catch (error) {
                             toast.error(getApiErrorMessage(error, "邀请失败"));
                           }
-                        }}
+                        })}
                       >
                         <Send />发送邀请
                       </Button>
                     </div>
                   ))}
-                  {inviteQuery.length >= 2 && !search.isLoading && search.data?.length === 0 ? <p className="py-4 text-center text-xs text-muted-foreground">没有匹配用户</p> : null}
+                  {eligible?.length === 0 ? <p className="py-4 text-center text-xs text-muted-foreground">没有可邀请的用户</p> : null}
                 </div>
               </div>
             </DialogPopup>
@@ -399,7 +456,7 @@ export function AdminAccountsPanel() {
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open && !actions.transfer.isPending && !actions.revoke.isPending) setSelectedAccount(undefined);
+            if (!open && !pending) setSelectedId(undefined);
           }}
         >
           <DialogPortal>
@@ -414,65 +471,19 @@ export function AdminAccountsPanel() {
                   <DialogCloseButton
                     type="button"
                     label="关闭站务账号操作"
-                    disabled={actions.transfer.isPending || actions.revoke.isPending}
+                    disabled={pending}
                   />
                 </div>
-                <div className="space-y-3 px-4 py-4">
-                  <div className="flex items-center justify-between gap-5 rounded-[var(--radius-card)] border border-border p-4">
-                    <div>
-                      <p className="text-sm font-bold">移交超级管理员席位</p>
-                      <p className="mt-1 text-xs leading-5 text-muted-foreground">移交后双方站务会话都会退出。</p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={actions.transfer.isPending}
-                      onClick={async () => {
-                        const accepted = await confirm({
-                          title: "移交超级管理员？",
-                          description: `移交给 ${selectedAccount.username} 后，双方站务会话都会退出。`,
-                          confirmLabel: "确认移交",
-                        });
-                        if (!accepted) return;
-                        try {
-                          await actions.transfer.mutateAsync({ userId: selectedAccount.id, reason: "超级管理员主动移交" });
-                          toast.success("超级管理员已移交");
-                          setSelectedAccount(undefined);
-                          router.replace("/station");
-                        } catch (error) {
-                          toast.error(getApiErrorMessage(error, "移交失败"));
-                        }
-                      }}
-                    >移交席位</Button>
+                <form className="space-y-4 p-4" onSubmit={(event) => event.preventDefault()}>
+                  <FormField id="account-reason" label="操作理由" error={form.formState.errors.reason?.message}>
+                    {(props) => <Textarea {...props} rows={3} readOnly={pending} {...form.register("reason")} />}
+                  </FormField>
+                  {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
+                  <div className="flex flex-wrap justify-end gap-3">
+                    <Button type="button" variant="outline" disabled={pending} onClick={changeRole(true)}>移交席位</Button>
+                    <Button type="button" variant="destructive" disabled={pending} onClick={changeRole(false)}><UserMinus />撤销身份</Button>
                   </div>
-                  <div className="flex items-center justify-between gap-5 rounded-[var(--radius-card)] border border-destructive/25 bg-destructive-soft/40 p-4">
-                    <div>
-                      <p className="text-sm font-bold">撤销管理员身份</p>
-                      <p className="mt-1 text-xs leading-5 text-muted-foreground">普通登录和站务会话都会立即退出。</p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      disabled={actions.revoke.isPending}
-                      onClick={async () => {
-                        const accepted = await confirm({
-                          title: "撤销管理员身份？",
-                          description: `${selectedAccount.username} 的普通登录和站务会话都会立即退出。`,
-                          confirmLabel: "撤销身份",
-                          destructive: true,
-                        });
-                        if (!accepted) return;
-                        try {
-                          await actions.revoke.mutateAsync({ id: selectedAccount.id, reason: "超级管理员撤销站务权限" });
-                          toast.success("管理员身份已撤销");
-                          setSelectedAccount(undefined);
-                        } catch (error) {
-                          toast.error(getApiErrorMessage(error, "撤销失败"));
-                        }
-                      }}
-                    ><UserMinus />撤权</Button>
-                  </div>
-                </div>
+                </form>
               </DialogPopup>
             </DialogViewport>
           </DialogPortal>

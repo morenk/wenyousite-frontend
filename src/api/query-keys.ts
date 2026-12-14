@@ -233,6 +233,7 @@ export const queryKeys = {
     content: (params: object) => ["admin", "content", "list", params] as const,
     contentDetail: (type: string, id: string) => ["admin", "content", "detail", type, id] as const,
     users: (params: object) => ["admin", "users", params] as const,
+    userSearchRoot: ["admin", "user-search"] as const,
     userSearch: (query: string) => ["admin", "user-search", query] as const,
     hiddenContentRoot: ["admin", "hidden-content"] as const,
     hiddenContent: (params: object) => ["admin", "hidden-content", params] as const,
