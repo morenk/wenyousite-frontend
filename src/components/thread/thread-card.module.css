@@ -36,6 +36,12 @@
   }
 }
 
+@container (max-width: 10rem) {
+  .content > [data-slot="thread-card-metrics"] {
+    column-gap: 0.75rem;
+  }
+}
+
 @container (max-width: 18rem) {
   .content > :first-child > :first-child {
     display: grid;
