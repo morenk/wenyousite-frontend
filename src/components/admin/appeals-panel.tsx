@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import type { DecisionAction, TargetType } from "@/api/admin-types";
 import { getApiErrorMessage } from "@/api/errors";
 import { useAdminAppeals, useResolveAdminAppeal } from "@/api/hooks/use-admin";
-import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
+import { AdminListError, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import {
   AdminTable,
   AdminTableActionCell,
@@ -83,7 +83,8 @@ export function AppealsPanel() {
   const [selectedId, setSelectedId] = useState<string>();
   const [note, setNote] = useState("");
 
-  const selected = appeals.data?.items.find((appeal) => appeal.id === selectedId);
+  const records = appeals.isError ? undefined : appeals.data;
+  const selected = records?.items.find((appeal) => appeal.id === selectedId);
   const activeCount = (status === "PENDING" ? 0 : 1) + (targetType ? 1 : 0) + (action ? 1 : 0);
 
   return (
@@ -135,8 +136,8 @@ export function AppealsPanel() {
             </AdminTableHead>
             <AdminTableBody>
           {appeals.isLoading ? <AdminTableEmpty colSpan={5}>正在读取申诉…</AdminTableEmpty> : null}
-          {appeals.isError ? <AdminTableEmpty colSpan={5}><span className="text-destructive">申诉列表加载失败</span></AdminTableEmpty> : null}
-          {appeals.data?.items.map((appeal) => (
+          {appeals.isError ? <AdminTableEmpty colSpan={5}><AdminListError message="申诉列表加载失败" busy={appeals.isFetching} retry={appeals.refetch} /></AdminTableEmpty> : null}
+          {records?.items.map((appeal) => (
             <AdminTableRow key={appeal.id} data-selected={selectedId === appeal.id}>
               <AdminTableCell><Badge tone={statusTone(appeal.status)}>{statusLabels[appeal.status]}</Badge></AdminTableCell>
               <AdminTableCell className="max-w-56">
@@ -155,7 +156,7 @@ export function AppealsPanel() {
               </AdminTableActionCell>
             </AdminTableRow>
           ))}
-          {!appeals.isLoading && appeals.data?.items.length === 0 ? (
+          {!appeals.isLoading && records?.items.length === 0 ? (
             <AdminTableEmpty colSpan={5}>当前筛选下没有申诉</AdminTableEmpty>
           ) : null}
             </AdminTableBody>
@@ -164,12 +165,12 @@ export function AppealsPanel() {
         <AdminPagination
           page={pagination.page}
           pageSize={20}
-          visibleCount={appeals.data?.items.length ?? 0}
+          visibleCount={records?.items.length ?? 0}
           hasPrevious={pagination.hasPrevious}
-          hasNext={Boolean(appeals.data?.meta?.hasMore && appeals.data.meta.cursor)}
+          hasNext={Boolean(records?.meta?.hasMore && records.meta.cursor)}
           onPrevious={pagination.previous}
           onNext={() => {
-            if (appeals.data?.meta?.cursor) pagination.next(appeals.data.meta.cursor);
+            if (records?.meta?.cursor) pagination.next(records.meta.cursor);
           }}
           busy={appeals.isFetching}
           className="px-4"

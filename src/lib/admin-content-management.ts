@@ -7,11 +7,7 @@ export const adminContentLabels: Record<AdminContentType, string> = {
   thread: "主题帖", post: "楼层与回复", moment: "动态", moment_comment: "动态评论",
 };
 
-export function adminBeijingDate(value: string, end = false) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
-  const date = new Date(value + (end ? "T23:59:59.999+08:00" : "T00:00:00+08:00"));
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-}
+export { adminBeijingDate } from "./admin-time";
 
 export const adminThreadTaxonomySchema = z.object({
   category: z.string().min(1, "请选择分类"),

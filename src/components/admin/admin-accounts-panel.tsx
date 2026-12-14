@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminListError } from "./admin-list-controls";
+
 import {
   type ColumnDef,
   flexRender,
@@ -174,7 +176,7 @@ export function AdminAccountsPanel() {
   });
 
   if (accounts.isLoading) return <p className="text-sm text-muted-foreground">正在读取站务账号…</p>;
-  if (accounts.isError || !accounts.data) return <p className="text-sm text-destructive">站务账号加载失败</p>;
+  if (accounts.isError || !accounts.data) return <AdminListError message="站务账号加载失败" busy={accounts.isFetching} retry={accounts.refetch} />;
 
   return (
     <div data-slot="admin-accounts-workspace" data-layout="full-table" className="w-full space-y-4">

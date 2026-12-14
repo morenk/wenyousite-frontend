@@ -1,5 +1,6 @@
 "use client";
 
+import { dateRangeIssue } from "@/lib/admin-time";
 import Link from "next/link";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -26,15 +27,17 @@ export function AdminDashboardPanel() {
   const [trend, setTrend] = useState("users");
   const dashboard = useAdminDashboard(range);
   const health = useAdminHealth();
-  const value = dashboard.data;
+  const value = dashboard.isError ? undefined : dashboard.data;
+  const issue = dateRangeIssue(draft.from, draft.to, 366);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center gap-2">
       {[7, 30].map((days) => <Button key={days} size="compact" variant="outline" onClick={() => { const next = dateRange(days); setRange(next); setDraft(next); }}>近 {days} 天</Button>)}
       <Input aria-label="开始日期" type="date" value={draft.from} className="h-8 w-40" onChange={(event) => setDraft({ ...draft, from: event.target.value })} />
       <span>至</span>
       <Input aria-label="结束日期" type="date" value={draft.to} className="h-8 w-40" onChange={(event) => setDraft({ ...draft, to: event.target.value })} />
-      <Button size="compact" disabled={!draft.from || !draft.to || draft.from > draft.to || dashboard.isFetching} onClick={() => setRange(draft)}>查询</Button>
+      <Button size="compact" disabled={!draft.from || !draft.to || Boolean(issue) || dashboard.isFetching} onClick={() => { if (range.from === draft.from && range.to === draft.to) void dashboard.refetch(); else setRange(draft); }}>查询</Button>
     </div>
+    {issue && <p role="alert" className="text-sm text-destructive">{issue}</p>}
     {dashboard.isLoading ? <p role="status" className="text-sm text-muted-foreground">正在读取统计…</p> : null}
     {dashboard.isError ? <p role="alert" className="text-sm text-destructive">统计加载失败 <Button size="compact" variant="ghost" onClick={() => void dashboard.refetch()}>重试</Button></p> : null}
     {value ? <>

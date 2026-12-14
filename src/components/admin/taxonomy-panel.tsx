@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminListError } from "./admin-list-controls";
+
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { getCoreRowModel, getPaginationRowModel, useReactTable } from "@tanstack/react-table";
@@ -133,7 +135,7 @@ export function TaxonomyPanel() {
   });
 
   if (taxonomy.isLoading) return <p className="text-sm text-muted-foreground">正在读取分类与标签…</p>;
-  if (taxonomy.isError || !taxonomy.data) return <p className="text-sm text-destructive">分类与标签加载失败，请刷新后重试。</p>;
+  if (taxonomy.isError || !taxonomy.data) return <AdminListError message="分类与标签加载失败" busy={taxonomy.isFetching} retry={taxonomy.refetch} />;
 
   return (
     <>

@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
@@ -11,8 +11,9 @@ export type AdminContent = components["schemas"]["AdminContentResponseDto"];
 export type AdminContentDetail = components["schemas"]["AdminContentDetailResponseDto"];
 export type AdminContentFilters = NonNullable<operations["adminContentList"]["parameters"]["query"]>;
 
-export function useAdminContent(filters: AdminContentFilters) {
+export function useAdminContent(filters: AdminContentFilters, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.admin.content(filters),
     queryFn: async () => {
       const { data, error } = await apiClient.GET("/api/v1/admin/content", { params: { query: filters } });
@@ -20,7 +21,6 @@ export function useAdminContent(filters: AdminContentFilters) {
       const result = envelope<AdminContent[]>(data);
       return { items: result.data, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminListError } from "./admin-list-controls";
+
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { addHours, format } from "date-fns";
@@ -64,7 +66,7 @@ export function OperationsSettingsPanel() {
   }, [form, settings.data]);
 
   if (settings.isLoading) return <p className="text-sm text-muted-foreground">正在读取运行设置…</p>;
-  if (settings.isError) return <p className="text-sm text-destructive">运行设置加载失败</p>;
+  if (settings.isError) return <AdminListError message="运行设置加载失败" busy={settings.isFetching} retry={settings.refetch} />;
 
   const registrationPaused = Boolean(
     settings.data?.registrationPausedUntil && new Date(settings.data.registrationPausedUntil) > new Date(),

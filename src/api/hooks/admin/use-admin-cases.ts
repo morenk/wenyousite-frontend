@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
@@ -36,7 +36,6 @@ export function useAdminCases(filters: CaseFilters) {
       const result = envelope<CaseSummary[]>(data);
       return { items: result.data, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -193,7 +192,6 @@ export function useAdminAppeals(filters: AdminAppealFilters) {
       const result = envelope<ModerationAppeal[]>(data);
       return { items: result.data, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }
 

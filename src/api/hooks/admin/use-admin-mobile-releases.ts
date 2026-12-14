@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
@@ -16,7 +16,6 @@ export function useAdminMobileReleases(filters: AdminMobileReleaseFilters) {
       if (error) throw error;
       return { items: data.data, meta: data.meta };
     },
-    placeholderData: keepPreviousData,
     retry: false,
   });
 }

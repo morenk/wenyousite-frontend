@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -25,6 +26,7 @@ import { getApiErrorMessage } from "@/api/errors";
 import { useAdminCase, useAdminCases, useResolveAdminCase } from "@/api/hooks/use-admin";
 import {
   AdminFilterBar,
+  AdminListError,
   AdminFilterField,
   AdminPagination,
 } from "@/components/admin/admin-list-controls";
@@ -197,7 +199,7 @@ export function CaseWorkbench() {
   // TanStack Table intentionally exposes mutable table methods; React Compiler skips this component.
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
-    data: cases.data?.items ?? emptyCases,
+    data: cases.isError ? emptyCases : cases.data?.items ?? emptyCases,
     columns,
     getCoreRowModel: getCoreRowModel(),
   });
@@ -269,7 +271,7 @@ export function CaseWorkbench() {
             </AdminTableHead>
             <AdminTableBody>
               {cases.isLoading ? <AdminTableEmpty colSpan={5}>正在读取案件…</AdminTableEmpty> : null}
-              {cases.isError ? <AdminTableEmpty colSpan={5}><span className="text-destructive">案件队列加载失败</span></AdminTableEmpty> : null}
+              {cases.isError ? <AdminTableEmpty colSpan={5}><AdminListError message="案件队列加载失败" busy={cases.isFetching} retry={cases.refetch} /></AdminTableEmpty> : null}
               {table.getRowModel().rows.map((row) => (
                 <AdminTableRow key={row.id} data-selected={selectedId === row.original.id}>
                   {row.getVisibleCells().map((cell) => cell.column.id === "actions" ? (
@@ -290,9 +292,9 @@ export function CaseWorkbench() {
         <AdminPagination
           page={pagination.page}
           pageSize={20}
-          visibleCount={cases.data?.items.length ?? 0}
+          visibleCount={cases.isError ? 0 : cases.data?.items.length ?? 0}
           hasPrevious={pagination.hasPrevious}
-          hasNext={Boolean(cases.data?.meta?.hasMore && cases.data.meta.cursor)}
+          hasNext={!cases.isError && Boolean(cases.data?.meta?.hasMore && cases.data.meta.cursor)}
           onPrevious={pagination.previous}
           onNext={() => {
             if (cases.data?.meta?.cursor) pagination.next(cases.data.meta.cursor);
@@ -328,7 +330,7 @@ export function CaseWorkbench() {
                       </div>
                       <DialogCloseButton type="button" label="关闭案件操作" />
                     </div>
-                    <p className="px-7 py-10 text-sm text-destructive">案件详情加载失败，请关闭后重试。</p>
+                    <div className="px-7 py-10"><AdminListError message="案件详情加载失败" retry={detail.refetch} busy={detail.isFetching} /></div>
                   </>
                 ) : (
                   <CaseDetail key={detail.data.id} detail={detail.data} submission={submission} />

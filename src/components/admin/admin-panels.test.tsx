@@ -194,7 +194,7 @@ describe("station panels", () => {
     renderWithUrl(<UsersPanel />);
 
     expect(hooks.useAdminAppeals).toHaveBeenCalledWith(expect.objectContaining({ status: "PENDING", limit: 20 }));
-    expect(hooks.useAdminAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ limit: 20 }));
+    expect(hooks.useAdminAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ limit: 20 }), true);
     expect(hooks.useNotificationCampaigns).toHaveBeenCalledWith(expect.objectContaining({ limit: 20 }));
     expect(hooks.useAdminUsers).toHaveBeenCalledWith(expect.objectContaining({ limit: 20 }));
   });
@@ -256,6 +256,71 @@ describe("station panels", () => {
     expect(time).toHaveAttribute("datetime", createdAt);
     expect(time).toHaveAttribute("title", "2026-08-17 11:59");
     view.unmount();
+  });
+
+  it.each([
+    { panel: <CaseWorkbench />, hook: hooks.useAdminCases },
+    { panel: <AppealsPanel />, hook: hooks.useAdminAppeals },
+    { panel: <UsersPanel />, hook: hooks.useAdminUsers },
+    { panel: <AuditPanel />, hook: hooks.useAdminAuditLogs },
+    { panel: <TaxonomyPanel />, hook: hooks.useAdminTaxonomy },
+    { panel: <AdminAccountsPanel />, hook: hooks.useAdminAccounts },
+    { panel: <OperationsSettingsPanel />, hook: hooks.useAdminSettings },
+  ])("读取失败可在原处重试且不与空状态并列 %#", ({ panel, hook }) => {
+    const refetch = vi.fn();
+    hook.mockReturnValue({ isError: true, isFetching: false, refetch });
+    const view = renderWithUrl(panel);
+    fireEvent.click(within(view.container).getByRole("button", { name: "重试" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(within(view.container).queryByText(/当前筛选下没有/)).toBeNull();
+  });
+
+  it("输入新用户检索词时立即收起旧结果，禁止以旧列表跳转", () => {
+    hooks.useAdminUsers.mockReturnValue({
+      data: { items: [{ id: "old", username: "旧记录", role: "USER", moderationStatus: "ACTIVE", createdAt: "2026-03-01T10:00:00Z" }], meta: { hasMore: true, cursor: "next" } },
+    });
+    renderWithUrl(<UsersPanel />);
+    expect(screen.getByText("旧记录")).toBeVisible();
+    fireEvent.change(screen.getByPlaceholderText("用户名或邮箱"), { target: { value: "新检索" } });
+    expect(screen.queryByText("旧记录")).toBeNull();
+    expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
+  });
+
+  it.each(["?from=2026-02-30&to=2026-03-04", "?from=2026-03-01&to=2026-02-01"])(
+    "审计日期无效时不查询也不降级为无筛选导出 %s", search => {
+      renderWithUrl(<AuditPanel />, search);
+      expect(screen.getByRole("alert")).toHaveTextContent(/日期/);
+      expect(screen.queryByRole("link", { name: "导出当前结果" })).toBeNull();
+      expect(screen.getByRole("button", { name: "导出当前结果" })).toBeDisabled();
+      expect(hooks.useAdminAuditLogs).toHaveBeenLastCalledWith(expect.anything(), false);
+    },
+  );
+
+  it("审计导出与查询使用同一组北京时间边界，且不携带翻页参数", () => {
+    renderWithUrl(<AuditPanel />, "?from=2026-03-01&to=2026-03-02&target=THREAD&id=thread-1");
+    const params = { createdAfter: "2026-02-28T16:00:00.000Z", createdBefore: "2026-03-02T15:59:59.999Z", targetType: "THREAD", targetId: "thread-1" };
+    const query = hooks.useAdminAuditLogs.mock.calls.at(-1)?.[0];
+    expect(query).toMatchObject(params);
+    const link = screen.getByRole("link", { name: "导出当前结果" });
+    expect(Object.fromEntries(new URL(link.getAttribute("href")!, "https://wenyou.site").searchParams)).toEqual(params);
+  });
+
+  it("内容日期畸形时不将查询放宽至全部，也不误报为空", () => {
+    renderWithUrl(<ContentModerationPanel />, "?from=2026-02-30");
+    expect(screen.getByRole("alert")).toHaveTextContent(/日期/);
+    expect(hooks.useAdminContent).toHaveBeenLastCalledWith(expect.anything(), false);
+    expect(screen.queryByText("当前筛选下没有内容")).toBeNull();
+  });
+
+  it("统计区间不超过 366 天，错误提示与查询按钮同步", () => {
+    renderWithUrl(<AdminDashboardPanel />);
+    fireEvent.change(screen.getByLabelText("开始日期"), { target: { value: "2024-01-01" } });
+    fireEvent.change(screen.getByLabelText("结束日期"), { target: { value: "2025-01-01" } });
+    expect(screen.getByRole("button", { name: "查询" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("366");
+    fireEvent.change(screen.getByLabelText("结束日期"), { target: { value: "2024-12-31" } });
+    expect(screen.getByRole("button", { name: "查询" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("用户表格用中文列展示记录并提供明确管理入口", () => {

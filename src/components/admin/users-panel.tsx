@@ -6,7 +6,7 @@ import { useQueryStates } from "nuqs";
 import { useMemo } from "react";
 import { useDebounce } from "use-debounce";
 import { type AdminUser, useAdminUsers } from "@/api/hooks/use-admin";
-import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
+import { AdminListError, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import {
   AdminTable,
   AdminTableActionCell,
@@ -41,17 +41,19 @@ export function UsersPanel() {
     shallow: true,
     urlKeys: adminUserUrlKeys,
   });
-  const [debounced] = useDebounce(query, 250);
+  const [debounced] = useDebounce(query.trim(), 250);
+  const searching = query.trim() !== debounced;
   const pagination = useCursorPagination(`${id}:${debounced}:${role ?? "ALL"}:${status ?? "ALL"}`, "admin-users");
   const users = useAdminUsers({
-    id: id || undefined,
+    id: id.trim() || undefined,
     q: debounced || undefined,
     role: role ?? undefined,
     status: status ?? undefined,
     cursor: pagination.cursor,
     limit: 20,
   });
-  useAdminListReturn(Boolean(users.data));
+  const records = searching || users.isError ? undefined : users.data;
+  useAdminListReturn(Boolean(records));
   const columns = useMemo<ColumnDef<AdminUser>[]>(() => [
     { header: "用户", cell: ({ row }) => <div><p className="font-bold">{row.original.username}</p><p className="text-xs text-muted-foreground">{row.original.email}</p></div> },
     { header: "角色", cell: ({ row }) => row.original.role === "USER" ? "普通用户" : row.original.role === "ADMIN" ? "管理员" : "超级管理员" },
@@ -69,7 +71,7 @@ export function UsersPanel() {
   ], []);
   // TanStack Table intentionally exposes mutable table methods; React Compiler skips this component.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({ data: users.data?.items ?? emptyUsers, columns, getCoreRowModel: getCoreRowModel() });
+  const table = useReactTable({ data: records?.items ?? emptyUsers, columns, getCoreRowModel: getCoreRowModel() });
   const activeCount = (id ? 1 : 0) + (query.trim() ? 1 : 0) + (role ? 1 : 0) + (status ? 1 : 0);
 
   return (
@@ -83,7 +85,7 @@ export function UsersPanel() {
           <AdminFilterField label="关键词" className="w-64">
             <span className="relative block">
               <Search className="pointer-events-none absolute top-2.5 left-3.5 size-4 text-muted-foreground" />
-              <Input value={query} onChange={(event) => void setFilters({ query: event.target.value })} className="pl-10" placeholder="用户名或邮箱" />
+              <Input aria-label="关键词" value={query} onChange={(event) => void setFilters({ query: event.target.value })} className="pl-10" placeholder="用户名或邮箱" />
             </span>
           </AdminFilterField>
           <AdminFilterField label="账号角色" className="w-40">
@@ -126,8 +128,8 @@ export function UsersPanel() {
             ))}
           </AdminTableHead>
           <AdminTableBody>
-            {users.isLoading ? <AdminTableEmpty colSpan={5}>正在读取用户…</AdminTableEmpty> : null}
-            {users.isError ? <AdminTableEmpty colSpan={5}><span className="text-destructive">用户列表加载失败</span></AdminTableEmpty> : null}
+            {searching || users.isLoading ? <AdminTableEmpty colSpan={5}>正在读取用户…</AdminTableEmpty> : null}
+            {!searching && users.isError ? <AdminTableEmpty colSpan={5}><AdminListError message="用户列表加载失败" busy={users.isFetching} retry={users.refetch} /></AdminTableEmpty> : null}
             {table.getRowModel().rows.map((row) => (
               <AdminTableRow key={row.id}>
                 {row.getVisibleCells().map((cell) => cell.column.id === "actions" ? (
@@ -141,20 +143,20 @@ export function UsersPanel() {
                 ))}
               </AdminTableRow>
             ))}
-            {!users.isLoading && !users.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有用户</AdminTableEmpty> : null}
+            {!searching && !users.isLoading && !users.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有用户</AdminTableEmpty> : null}
           </AdminTableBody>
         </AdminTable>
         <AdminPagination
           page={pagination.page}
           pageSize={20}
-          visibleCount={users.data?.items.length ?? 0}
+          visibleCount={records?.items.length ?? 0}
           hasPrevious={pagination.hasPrevious}
-          hasNext={Boolean(users.data?.meta?.hasMore && users.data.meta.cursor)}
+          hasNext={Boolean(records?.meta?.hasMore && records.meta.cursor)}
           onPrevious={pagination.previous}
           onNext={() => {
-            if (users.data?.meta?.cursor) pagination.next(users.data.meta.cursor);
+            if (records?.meta?.cursor) pagination.next(records.meta.cursor);
           }}
-          busy={users.isFetching}
+          busy={searching || users.isFetching}
         />
       </section>
 
