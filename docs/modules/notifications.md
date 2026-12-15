@@ -43,7 +43,7 @@
 
 > `NotificationType`：reply / mention / new_post / thread_created / follow / like / tip / level_up / system。旧类型 `new_floor` / `subthread_created` 后端自动映射为 `new_post`。
 
-通知筛选分组由 [`foundation.lock.json`](../../foundation.lock.json) 固定的 Foundation v6.6.1 契约中 `experiences.notifications` 定义，Web 直接消费生成产物，不在业务组件复制名称和成员：
+通知筛选分组由 [`foundation.lock.json`](../../foundation.lock.json) 固定的 Foundation 契约中 `experiences.notifications` 定义，Web 直接消费生成产物，不在业务组件复制名称和成员：
 
 | 分组 | 类型 |
 |------|------|
@@ -104,6 +104,8 @@
 | 通知列表 | `GET /notifications` | TanStack Query `useInfiniteQuery`（`queryKeys.notifications.list(type, userId)`，按用户隔离） |
 | 未读数 | `GET /notifications/unread` | `AppChrome` 中的 `useQuery`（`queryKeys.notifications.unread(userId)`，按用户隔离，`refetchInterval: 30s`），通过 `unread-counts-context` 供列表和导航复用 |
 | 标记已读/删除/全部已读 | 各 mutation | 乐观更新当前用户的列表与未读数；失败时回滚，再后台校验 |
+
+未读数沿用全局 30 秒检查。停留在收件箱时，未读增加只标记本人列表过期；首屏顶部按原筛选补读一次，已向下滚动时等回到顶部再读。已翻页时保留位置和旧页，等重新聚焦或回访，不为新消息自动遍历所有游标。已读或删除进行时不抢先刷新。刷新失败保留已显示的通知，可就地重试。
 
 > **缓存按用户隔离**：未读数与列表 key 均由 `queryKeys` 工厂生成并包含 `userId`。登录切换账号时还会重建 QueryClient，从 key 与容器两层避免私有通知串号。
 

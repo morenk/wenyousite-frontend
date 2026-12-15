@@ -147,6 +147,8 @@ export const queryKeys = {
     all: ["notifications"] as const,
     list: (type: string | undefined, userId: string | undefined) =>
       ["notifications", type, userId] as const,
+    actions: (userId: string | undefined) =>
+      ["notifications", "actions", userId] as const,
     unread: (userId: string | undefined) =>
       ["notifications", "unread", userId] as const,
   },

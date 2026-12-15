@@ -2,7 +2,6 @@
 
 "use client";
 
-import { useEffect } from "react";
 import { Loader2, CheckCheck, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { useNotifications } from "@/api/hooks/use-notifications";
@@ -24,6 +23,7 @@ interface NotificationListProps {
 
 export function NotificationList({ type, onTypeChange }: NotificationListProps) {
   const { user } = useAuth();
+  const { notificationCount } = useUnreadCounts();
   const {
     data,
     fetchNextPage,
@@ -33,13 +33,14 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
     isLoading,
     isError,
     refetch,
-  } = useNotifications({ type, userId: user?.id });
-  const { notificationCount } = useUnreadCounts();
+    isFetching,
+  } = useNotifications({ type, userId: user?.id, unreadCount: notificationCount });
   const { markAllRead } = useNotificationActions();
   const loadMoreFailed = Boolean(isFetchNextPageError);
+  const refreshFailed = isError && data && !loadMoreFailed;
 
   const sentinelRef = useInfiniteScroll({
-    hasNextPage: !!hasNextPage && !loadMoreFailed,
+    hasNextPage: !!hasNextPage && !isFetching && !loadMoreFailed && !refreshFailed,
     isFetchingNextPage,
     onLoadMore: fetchNextPage,
   });
@@ -47,12 +48,6 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
   const notifications = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
   const hasUnread = notificationCount > 0;
   const showFooter = hasNextPage || isFetchingNextPage || loadMoreFailed || (data?.pages.length ?? 0) > 1;
-
-  useEffect(() => {
-    const refresh = () => refetch();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, [refetch]);
 
   const handleMarkAllRead = async () => {
     try {
@@ -94,9 +89,13 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
         )}
       </div>
 
+      {refreshFailed && (
+        <Button type="button" variant="outline" size="sm" className="self-center text-xs"
+          disabled={isFetching} onClick={() => void refetch()}>更新失败，重试</Button>
+      )}
       {isLoading ? (
         <LoadingState label="" className="min-h-0 py-16" />
-      ) : isError ? (
+      ) : isError && !data ? (
         <LoadError title="通知加载失败" onRetry={() => void refetch()} className="py-16" />
       ) : notifications.length === 0 ? (
         <EmptyState title="暂无通知" />
@@ -110,7 +109,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
             {isFetchingNextPage && (
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             )}
-            {hasNextPage && !isFetchingNextPage && !loadMoreFailed && (
+            {hasNextPage && !isFetchingNextPage && !loadMoreFailed && !refreshFailed && (
               <Button
                 variant="ghost"
                 size="sm"

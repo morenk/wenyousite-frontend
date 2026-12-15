@@ -1,0 +1,150 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryKeys } from "@/api/query-keys";
+import { useNotificationActions } from "@/api/hooks/use-notification-actions";
+import { UnreadCountsProvider } from "@/components/layout/unread-counts-context";
+import { NotificationList } from "../notification-list";
+
+const api = vi.hoisted(() => ({ user: "u1", GET: vi.fn(), PATCH: vi.fn(), POST: vi.fn(), DELETE: vi.fn() }));
+vi.mock("@/api/client", () => ({ apiClient: api }));
+vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: api.user } }) }));
+vi.mock("@/hooks/use-infinite-scroll", () => ({ useInfiniteScroll: () => null }));
+vi.mock("@/components/notification/notification-item", () => ({
+  NotificationItem: ({ notification }: { notification: { content: string; isRead: boolean } }) =>
+    <p>{notification.content}{notification.isRead ? "（已读）" : ""}</p>,
+}));
+
+const system = "tip,level_up,system";
+function records(content?: string, cursor: string | null = null) {
+  const data = content ? [{ id: content, content, isRead: false }] : [];
+  return { data: { code: 0, data, meta: { cursor, hasMore: Boolean(cursor) } } };
+}
+
+function inbox(notificationCount: number, type?: string) {
+  return <UnreadCountsProvider notificationCount={notificationCount} directMessageCount={0}>
+    <NotificationList type={type} onTypeChange={vi.fn()} />
+  </UnreadCountsProvider>;
+}
+
+let client: QueryClient;
+function Wrapper({ children }: { children: React.ReactNode }) {
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+describe("停留在收件箱时收到新通知", () => {
+  beforeEach(() => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.resetAllMocks();
+    api.user = "u1";
+  });
+  afterEach(() => {
+    cleanup();
+    client.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("共用未读数增加时刷新空列表一次，降回或相等不再请求", async () => {
+    api.GET.mockResolvedValueOnce(records()).mockResolvedValue(records("新通知"));
+    const view = render(inbox(0), { wrapper: Wrapper });
+    expect(await screen.findByText("暂无通知")).toBeVisible();
+    view.rerender(inbox(1));
+    expect(await screen.findByText("新通知")).toBeVisible();
+    view.rerender(inbox(1));
+    view.rerender(inbox(0));
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it("保留当前筛选，只令同账号其它分类缓存过期", async () => {
+    const current = queryKeys.notifications.list(undefined, "u1");
+    const other = queryKeys.notifications.list(undefined, "u2");
+    for (const key of [current, other]) {
+      client.setQueryData(key, { pages: [records().data], pageParams: [undefined] });
+    }
+    api.GET.mockResolvedValueOnce(records()).mockResolvedValue(records("系统公告"));
+    const view = render(inbox(0, system), { wrapper: Wrapper });
+    await screen.findByText("暂无通知");
+    view.rerender(inbox(1, system));
+    expect(await screen.findByText("系统公告")).toBeVisible();
+    expect(api.GET).toHaveBeenLastCalledWith("/api/v1/notifications", { params: { query: { limit: "20", type: system } } });
+    expect(client.getQueryState(current)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it("首屏正在向下阅读时等回到顶部再刷新一次", async () => {
+    api.GET.mockResolvedValueOnce(records("阅读中")).mockResolvedValue(records("新活动"));
+    const view = render(inbox(1), { wrapper: Wrapper });
+    await screen.findByText("阅读中");
+    vi.stubGlobal("scrollY", 180);
+    view.rerender(inbox(2));
+    fireEvent.scroll(window);
+    expect(api.GET).toHaveBeenCalledOnce();
+    vi.stubGlobal("scrollY", 0);
+    fireEvent.scroll(window);
+    fireEvent.scroll(window);
+    expect(await screen.findByText("新活动")).toBeVisible();
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it("滚动等待期间切换账号和分类会取消旧刷新", async () => {
+    api.GET.mockResolvedValueOnce(records("旧账号")).mockResolvedValue(records("新账号"));
+    const view = render(inbox(1), { wrapper: Wrapper });
+    await screen.findByText("旧账号");
+    vi.stubGlobal("scrollY", 180);
+    view.rerender(inbox(2));
+    api.user = "u2";
+    view.rerender(inbox(3, system));
+    expect(await screen.findByText("新账号")).toBeVisible();
+    vi.stubGlobal("scrollY", 0);
+    fireEvent.scroll(window);
+    expect(screen.queryByText("旧账号")).toBeNull();
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it("已翻页时未读增加不能抢占位置或重新遍历所有旧页", async () => {
+    api.GET.mockResolvedValueOnce(records("第一条", "next")).mockResolvedValue(records("更早一条"));
+    const view = render(inbox(2), { wrapper: Wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "加载更多" }));
+    await screen.findByText("更早一条");
+    view.rerender(inbox(3));
+    fireEvent.scroll(window);
+    expect(screen.getByText("第一条")).toBeVisible();
+    expect(screen.getByText("更早一条")).toBeVisible();
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["PATCH", "DELETE", "POST"] as const)("%s 未完成时不能被聚焦或未读增量覆盖", async method => {
+    let finish!: () => void;
+    api[method].mockReturnValue(new Promise(resolve => { finish = () => resolve({ data: { code: 0 } }); }));
+    api.GET.mockResolvedValueOnce(records("待操作")).mockResolvedValue(records("完成后更新"));
+    const view = render(inbox(1), { wrapper: Wrapper });
+    await screen.findByText("待操作");
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    act(() => {
+      if (method === "PATCH") result.current.markRead.mutate("待操作");
+      else if (method === "DELETE") result.current.remove.mutate("待操作");
+      else result.current.markAllRead.mutate();
+    });
+    await waitFor(() => expect(api[method]).toHaveBeenCalledOnce());
+    view.rerender(inbox(2));
+    fireEvent.focus(window);
+    expect(api.GET).toHaveBeenCalledOnce();
+    expect(screen.getByText(method === "DELETE" ? "待操作" : "待操作（已读）")).toBeVisible();
+    finish();
+    expect(await screen.findByText("完成后更新")).toBeVisible();
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it("更新失败保留已有内容，可原地重试", async () => {
+    api.GET.mockResolvedValueOnce(records("原通知")).mockResolvedValueOnce({ error: { code: 50000 } })
+      .mockResolvedValue(records("重新载入"));
+    const view = render(inbox(1), { wrapper: Wrapper });
+    await screen.findByText("原通知");
+    view.rerender(inbox(2));
+    const retry = await screen.findByRole("button", { name: "更新失败，重试" });
+    expect(screen.getByText("原通知")).toBeVisible();
+    fireEvent.click(retry);
+    expect(await screen.findByText("重新载入")).toBeVisible();
+  });
+});

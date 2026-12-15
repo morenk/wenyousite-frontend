@@ -1,6 +1,7 @@
 /** 通知列表 API hook（GET /notifications，cursor 分页，可选 type 过滤，按用户隔离缓存） */
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
@@ -49,11 +50,14 @@ export type NotificationsResponse =
 interface UseNotificationsParams {
   type?: string;
   userId?: string;
+  unreadCount?: number;
 }
 
-export function useNotifications({ type, userId }: UseNotificationsParams = {}) {
+export function useNotifications({ type, userId, unreadCount }: UseNotificationsParams = {}) {
+  const client = useQueryClient();
+  const previous = useRef({ type, userId, unreadCount });
   const enabled = !!userId;
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey: queryKeys.notifications.list(type, userId),
     queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
       const queryParams: Record<string, string> = { limit: "20" };
@@ -83,4 +87,46 @@ export function useNotifications({ type, userId }: UseNotificationsParams = {}) 
     enabled,
     staleTime: 10 * 1000,
   });
+
+  const { data, refetch, isFetching, isError, isFetchNextPageError } = query;
+  const refresh = useCallback(() => {
+    if (!userId || isFetching || isFetchNextPageError ||
+      client.isMutating({ mutationKey: queryKeys.notifications.actions(userId) })) return;
+    void refetch({ cancelRefetch: false });
+  }, [client, userId, isFetching, isFetchNextPageError, refetch]);
+
+  useEffect(() => {
+    if (!userId) return;
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [userId, refresh]);
+
+  useEffect(() => {
+    const last = previous.current;
+    previous.current = { type, userId, unreadCount };
+    if (!userId || last.userId !== userId || last.type !== type || unreadCount === undefined ||
+      last.unreadCount === undefined || unreadCount <= last.unreadCount ||
+      client.isMutating({ mutationKey: queryKeys.notifications.actions(userId) })) return;
+
+    // 只让本人的列表过期，未读数仍由 AppChrome 订阅。用户已翻页时不遍历旧游标。
+    void client.invalidateQueries({
+      queryKey: queryKeys.notifications.all,
+      predicate: entry => entry.queryKey[2] === userId && entry.queryKey[1] !== "unread",
+      refetchType: "none",
+    });
+    if (!data || data.pages.length !== 1 || isError || isFetching) return;
+    if (data.pages[0].data.filter(item => !item.isRead).length >= unreadCount) return;
+
+    // 离开顶部后保留阅读位置，回顶才更新。切换用户、筛选或收到更新时撤销旧等待。
+    if (window.scrollY <= 0) return refresh();
+    const atTop = () => {
+      if (window.scrollY > 0) return;
+      window.removeEventListener("scroll", atTop);
+      refresh();
+    };
+    window.addEventListener("scroll", atTop, { passive: true });
+    return () => window.removeEventListener("scroll", atTop);
+  }, [client, type, userId, unreadCount, data, isError, isFetching, refresh]);
+
+  return query;
 }

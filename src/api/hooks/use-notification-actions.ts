@@ -48,6 +48,7 @@ export function useNotificationActions() {
   };
 
   const markRead = useMutation({
+    mutationKey: queryKeys.notifications.actions(user?.id),
     mutationFn: async (id: string) => {
       const { error } = await apiClient.PATCH("/api/v1/notifications/{id}", {
         params: { path: { id } },
@@ -70,6 +71,7 @@ export function useNotificationActions() {
   });
 
   const remove = useMutation({
+    mutationKey: queryKeys.notifications.actions(user?.id),
     mutationFn: async (id: string) => {
       const { error } = await apiClient.DELETE("/api/v1/notifications/{id}", {
         params: { path: { id } },
@@ -80,6 +82,7 @@ export function useNotificationActions() {
   });
 
   const markAllRead = useMutation({
+    mutationKey: queryKeys.notifications.actions(user?.id),
     mutationFn: async () => {
       const { error } = await apiClient.POST("/api/v1/notifications/read-all");
       if (error) throw error;

@@ -281,7 +281,7 @@ describe("NotificationList", () => {
       isFetchingNextPage: false,
       isFetchNextPageError: true,
       isLoading: false,
-      isError: false,
+      isError: true,
       error: undefined,
       refetch,
     });

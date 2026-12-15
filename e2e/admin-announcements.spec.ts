@@ -57,14 +57,19 @@ async function directAuditRows(page: Page) {
   return rows;
 }
 
-async function openInbox(page: Page) {
-  const loaded = page.waitForResponse(response =>
-    new URL(response.url()).pathname === "/api/v1/notifications" && response.request().method() === "GET" && response.ok());
-  await page.goto("/notifications");
-  return (await (await loaded).json()).data as {
+async function nextInbox(page: Page, timeout = 30_000) {
+  const response = await page.waitForResponse(result =>
+    new URL(result.url()).pathname === "/api/v1/notifications" && result.request().method() === "GET" && result.ok(), { timeout });
+  return (await response.json()).data as {
     id: string; content: string | null; payload?: { title?: string }; isRead: boolean;
     target: { state: string; kind: string; threadId: string | null };
   }[];
+}
+
+async function openInbox(page: Page) {
+  const loaded = nextInbox(page);
+  await page.goto("/notifications");
+  return loaded;
 }
 
 test("真实站内通知从后台指定、定时取消和角色发送到收件箱，关联主题帖可达", async ({
@@ -117,11 +122,19 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     // 截取纯虚构内容区域，不记录登录资料、收件账号或完整页面。
     await capture(directReview.getByRole("article"), "direct-review");
     await expect(directReview.getByText("预计 1 人")).toBeVisible();
-    await directReview.getByRole("button", { name: "确认发送" }).click();
+    // 先打开收件箱，之后不切页、不聚焦、不重载。等待现有 30 秒未读轮询触发列表同步。
+    const unread = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/api/v1/notifications/unread" && response.ok());
+    const [initial] = await Promise.all([openInbox(page), unread]);
+    expect(initial.some(record => record.payload?.title === title)).toBe(false);
     const receipt = admin.getByRole("row").filter({ hasText: title });
-    await expect(receipt.getByText("未读", { exact: true })).toBeVisible();
+    const [incoming] = await Promise.all([
+      nextInbox(page, 70_000),
+      directReview.getByRole("button", { name: "确认发送" }).click(),
+      expect(receipt.getByText("未读", { exact: true })).toBeVisible(),
+    ]);
 
-    const received = (await openInbox(page)).filter(item => item.payload?.title === title);
+    const received = incoming.filter(item => item.payload?.title === title);
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject({ content, isRead: false, target: { state: "ACTIVE", kind: "thread", threadId } });
     const link = page.getByRole("link").filter({ hasText: title });
