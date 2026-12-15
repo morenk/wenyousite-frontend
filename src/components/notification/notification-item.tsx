@@ -7,6 +7,7 @@ import { MarkSystemMessageRead, messagePreview, readNotification, SystemMessage 
 import {
   MessageSquare,
   AtSign,
+  ArrowRight,
   PenLine,
   FilePlus,
   UserPlus,
@@ -50,7 +51,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
         postId: notification.target.postId,
         parentPostId: notification.post?.parentPostId,
       })
-    : notification.target.kind === "thread" && notification.target.threadId && /^[\w-]+$/.test(notification.target.threadId)
+    : notification.target.kind === "thread" && typeof notification.target.threadId === "string" && /^[\w-]{1,200}$/.test(notification.target.threadId)
       ? `/threads/${notification.target.threadId}`
     : notification.target.kind === "moment" && targetMomentId
       ? getMomentNotificationHref(
@@ -120,13 +121,13 @@ export function NotificationItem({ notification }: NotificationItemProps) {
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
           <WenyouTime value={notification.createdAt} />
           {notification.type === "system" && href && preview ? (
-            <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center font-bold text-brand-strong hover:underline">
-              {notification.target.kind === "thread" ? "查看主题帖" : "查看详情"}
+            <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center gap-1 font-semibold text-brand-strong hover:underline">
+              {notification.target.kind === "thread" ? "查看主题帖" : "查看详情"}<ArrowRight aria-hidden className="size-3.5" />
             </Link>
           ) : notification.type === "system" && href && notification.target.kind === "thread" ? (
-            <span className="font-bold text-brand-strong">查看主题帖</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-brand-strong">查看主题帖<ArrowRight aria-hidden className="size-3.5" /></span>
           ) : null}
-          {notification.type === "system" && !effectivelyRead && notification.target.state === "NO_TARGET" && (
+          {notification.type === "system" && !effectivelyRead && !href && (
             <MarkSystemMessageRead
               pending={markRead.isPending}
               disabled={remove.isPending}

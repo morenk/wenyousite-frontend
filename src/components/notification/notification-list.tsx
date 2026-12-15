@@ -46,6 +46,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
 
   const notifications = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
   const hasUnread = notificationCount > 0;
+  const showFooter = hasNextPage || isFetchingNextPage || loadMoreFailed || (data?.pages.length ?? 0) > 1;
 
   useEffect(() => {
     const refresh = () => refetch();
@@ -69,6 +70,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
           {NOTIFICATION_FILTERS.map((filter) => (
             <Button
               key={filter.id}
+              aria-pressed={type === filter.value}
               variant={type === filter.value ? "secondary" : "ghost"}
               size="sm"
               className="h-7 px-2 text-xs"
@@ -104,7 +106,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
             <NotificationItem key={notification.id} notification={notification} />
           ))}
 
-          <div ref={sentinelRef} className="flex items-center justify-center py-2">
+          {showFooter && <div ref={sentinelRef} className="flex items-center justify-center py-2">
             {isFetchingNextPage && (
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             )}
@@ -129,10 +131,10 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
                 加载失败，重试
               </Button>
             )}
-            {!hasNextPage && !loadMoreFailed && (
+            {!hasNextPage && !loadMoreFailed && !isFetchingNextPage && (
               <span className="text-xs text-muted-foreground">没有更多了</span>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>

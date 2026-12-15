@@ -2,6 +2,7 @@
 
 "use client";
 
+import { NAVIGATION_LABELS } from "@wenyousite/foundation/navigation";
 import { Suspense, useCallback } from "react";
 import { useQueryState } from "nuqs";
 import { NotificationList } from "@/components/notification/notification-list";
@@ -26,9 +27,9 @@ function NotificationsPageInner() {
 
   return (
     <PageShell width="feed">
-      <PageHeader purpose="functional" title="通知" />
+      <PageHeader purpose="functional" title={NAVIGATION_LABELS.messages} />
       <MessageCenterTabs />
-      <div className="mt-5">
+      <div className="mt-3">
         <NotificationList type={type ?? undefined} onTypeChange={handleTypeChange} />
       </div>
     </PageShell>

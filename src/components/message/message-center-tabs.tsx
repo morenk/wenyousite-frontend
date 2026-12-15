@@ -26,11 +26,12 @@ export function MessageCenterTabs() {
   ];
 
   return (
-    <div className="flex gap-1 border-b border-border" aria-label="消息中心分类">
+    <nav className="flex gap-1 border-b border-border" aria-label="消息中心分类">
       {tabs.map((tab) => (
         <Link
           key={tab.href}
           href={tab.href}
+          aria-current={tab.active ? "page" : undefined}
           className={cn(
             "flex h-10 items-center gap-1.5 border-b-[3px] px-4 text-sm font-semibold transition-colors",
             tab.active
@@ -42,6 +43,6 @@ export function MessageCenterTabs() {
           <UnreadCountBadge count={tab.count} />
         </Link>
       ))}
-    </div>
+    </nav>
   );
 }

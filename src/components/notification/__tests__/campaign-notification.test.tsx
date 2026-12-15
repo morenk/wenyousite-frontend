@@ -123,6 +123,18 @@ describe("后台通知在用户收件箱的呈现", () => {
     expect(state.mutateAsync).toHaveBeenCalledTimes(2);
   });
 
+  it.each([null, "", "bad?id", "../other", "x".repeat(201)])("活动状态的损坏目标 %s 不生成链接，仍可单独已读", async threadId => {
+    const notification = announcement({
+      target: { kind: "thread", state: "ACTIVE", threadId, postId: null, userId: null },
+    });
+    const view = render(<NotificationItem notification={notification} />);
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "标为已读" }));
+    await waitFor(() => expect(state.mutateAsync).toHaveBeenCalledWith(notification.id));
+    view.rerender(<NotificationItem notification={{ ...notification, isRead: true }} />);
+    expect(screen.queryByRole("button", { name: "标为已读" })).toBeNull();
+  });
+
   it("有目标时标题和正文共用原链接，目标失效也保留可读内容", async () => {
     const target = { kind: "thread", state: "ACTIVE", threadId: "t1", postId: null, userId: null } as const;
     const view = render(<NotificationItem notification={announcement({ target })} />);
