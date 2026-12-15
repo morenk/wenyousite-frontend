@@ -41,7 +41,7 @@
 
 > `NotificationType`：reply / mention / new_post / thread_created / follow / like / tip / level_up / system。旧类型 `new_floor` / `subthread_created` 后端自动映射为 `new_post`。
 
-通知筛选分组由 [`foundation.lock.json`](../../foundation.lock.json) 固定的 Foundation v6.6.1 契约中 `experiences.notifications` 定义，Web 直接消费生成产物，不在业务组件复制名称和成员：
+通知筛选分组由 [`foundation.lock.json`](../../foundation.lock.json) 固定的 Foundation 契约中 `experiences.notifications` 定义，Web 直接消费生成产物，不在业务组件复制名称和成员：
 
 | 分组 | 类型 |
 |------|------|
@@ -101,7 +101,8 @@
 |------|------|----------|
 | 通知列表 | `GET /notifications` | TanStack Query `useInfiniteQuery`（`queryKeys.notifications.list(type, userId)`，按用户隔离） |
 | 未读数 | `GET /notifications/unread` | `AppChrome` 中的 `useQuery`（`queryKeys.notifications.unread(userId)`，按用户隔离，`refetchInterval: 30s`），通过 `unread-counts-context` 供列表和导航复用 |
-| 标记已读/删除/全部已读 | 各 mutation | 乐观更新当前用户的列表与未读数；失败时回滚，再后台校验 |
+| 单条已读、全部已读 | 各 mutation | 乐观更新当前用户的列表与未读数，失败时回滚，再后台校验 |
+| 删除 | `remove` mutation | 确认后提交，成功时使列表与未读数缓存失效，失败保留原通知 |
 
 > **缓存按用户隔离**：未读数与列表 key 均由 `queryKeys` 工厂生成并包含 `userId`。登录切换账号时还会重建 QueryClient，从 key 与容器两层避免私有通知串号。
 
@@ -123,12 +124,13 @@
 - 详情页读取 `post` 参数后通过 `GET /posts/:id` 查询目标上下文。主题、父楼和精确回复在每次挂载时都强制复核，期间只显示稳定骨架与“正在定位目标楼层”，不展示缓存正文；403/404 会关闭编辑器、清除主题/楼层/回复缓存并显示统一不可访问态，绝不回落到仍可回复的父楼页面。复核成功后挂载完整讨论，在不透明遮罩下按 cursor 加载到真实目标；目标稳定对齐后才揭开，详情响应不会注入分页列表。
 - 动态详情及 `reply ?? comment` 上下文同样在挂载时复核。目标不在已加载分页时直接注入并去重；目标 403/404 时丢弃缓存上下文和回复编辑目标，只保留重新验证后的动态与普通评论并提示“目标回复不存在或不可见”。
 - 点击通知（有跳转目标）：若未读，立即乐观标记为已读并异步提交，不阻塞跳转
-- 删除按钮：硬删除 + 失效列表/未读数
+- 删除按钮与通知正文独立。选择「删除通知」后用共享确认框提示不可恢复。取消或按 Esc 回到触发按钮，原通知的已读状态和导航位置不变。
+- 只有确认「删除」才发送一次 DELETE。等待期间同一条通知不能重复删除或打开。切换账号、替换条目或离开列表后，未完成的确认失效。失败时提示并允许重新确认。
 - 类型图标：reply/mention/new_post/thread_created → MessageSquare/AtSign/PenLine/FilePlus；follow → UserPlus；like → Heart；tip → Fuel；level_up → TrendingUp；system → Megaphone
 - 有操作者（`fromUser`）时左侧显示接口返回的头像母版（无则首字符占位）；系统通知无操作者时保留类型图标
-- 未读：左侧圆点 + 背景高亮；点击后即时置为已读样式
+- 未读圆点位于头像或类型图标右上角，同时保留背景高亮和读屏标识。窄栏将正文排到图标下方，避免与删除按钮重叠。
 - 类型筛选由 URL `?type=` 驱动；nuqs 将历史组合归并为 Foundation 当前分组，切换时把规范组合写入浏览历史；非法值回退「全部」，点击导航栏「通知」入口回到 `/notifications`（无参数）即重置为「全部」
-- 类型筛选栏在任何状态下（加载中/出错/空数据）都保持渲染，空类型时不会丢失导航栏；「全部已读」只看 `/notifications/unread` 的全局计数，当前筛选为空或未读项尚未分页加载时仍可操作
+- 类型筛选栏在任何状态下（加载中/出错/空数据）都保持渲染，空类型时不会丢失导航栏；「全部已读」只看 `/notifications/unread` 的全局计数，当前筛选为空或未读项尚未分页加载时仍可操作。窄栏优先排下四个筛选按钮，「全部已读」可独立换行。
 - 历史通知展示时移除残留图片 Markdown；仅当结构化 `payload.preview` 明确等于 `1.00` 时移除尾部比例 alt，避免误删正常数字正文
 - 展示时顺带还原 Milkdown 序列化残留的反斜杠转义（`\<`/`\>` → `<`/`>`）及硬换行反斜杠（`\`+换行 → 换行），兼容已入库的旧通知，避免预览出现孤立 `\`
 
@@ -155,7 +157,7 @@
 - `/notifications` 列表展示通知（图标 + 文案 + 时间 + 未读高亮）
 - 未读通知有醒目标识；点击已读并跳转
 - 「全部已读」一键清零未读
-- 单条删除
+- 单条删除覆盖取消、Esc 返回焦点、连点、失败重试和过期确认。
 - 无限滚动加载更多；下一页失败时暂停自动触发并只重试下一页
 - 导航栏「通知」显示未读徽标，读数随操作更新
 - 未登录跳 /login

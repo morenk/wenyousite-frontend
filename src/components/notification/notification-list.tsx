@@ -49,14 +49,14 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
 
   return (
     <div className="flex w-full flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1">
+      <div className="@container flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="flex flex-wrap gap-1 @max-[14rem]:w-full">
           {NOTIFICATION_FILTERS.map((filter) => (
             <Button
               key={filter.id}
               variant={type === filter.value ? "secondary" : "ghost"}
               size="sm"
-              className="h-7 px-2 text-xs"
+              className="h-7 px-2 text-xs @max-[14rem]:flex-1 @max-[14rem]:px-0"
               onClick={() => onTypeChange(filter.value)}
             >
               {filter.label}
@@ -69,7 +69,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
             size="sm"
             onClick={handleMarkAllRead}
             disabled={markAllRead.isPending}
-            className="shrink-0 text-xs"
+            className="ml-auto shrink-0 text-xs"
           >
             <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
             全部已读

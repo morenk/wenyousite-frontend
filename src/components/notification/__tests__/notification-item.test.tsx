@@ -1,13 +1,16 @@
 /** NotificationItem 组件测试：类型图标/未读高亮/跳转/标记已读/删除 */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const { mockUseNotificationActions } = vi.hoisted(() => ({
+const { mockUseNotificationActions, auth } = vi.hoisted(() => ({
+  auth: { user: { id: "u1" } },
   mockUseNotificationActions: vi.fn(),
 }));
+
+vi.mock("@/lib/auth", () => ({ useAuth: () => auth }));
 
 vi.mock("@/api/hooks/use-notification-actions", () => ({
   useNotificationActions: () => mockUseNotificationActions(),
@@ -31,12 +34,18 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
+import { toast } from "sonner";
+import { ConfirmProvider } from "@/components/ui/confirm-provider";
 import { NotificationItem } from "@/components/notification/notification-item";
 import type { NotificationItem as NotificationItemData } from "@/api/hooks/use-notifications";
 
 function renderWithQC(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={qc}><ConfirmProvider>{children}</ConfirmProvider></QueryClientProvider>
+    ),
+  });
 }
 
 function baseNotification(
@@ -63,6 +72,7 @@ function baseNotification(
 describe("NotificationItem", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.user.id = "u1";
     mockUseNotificationActions.mockReturnValue({
       markRead: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn().mockResolvedValue(undefined) },
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn().mockResolvedValue(undefined) },
@@ -451,7 +461,6 @@ describe("NotificationItem", () => {
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
       markAllRead: { mutate: vi.fn(), isPending: false },
     });
-    const { toast } = await import("sonner");
 
     renderWithQC(
       <NotificationItem
@@ -510,18 +519,87 @@ describe("NotificationItem", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
-  test("删除按钮触发删除", async () => {
+  test.each(["取消", "Escape"])("%s 关闭删除确认，返回删除按钮，仍可打开原通知", async mode => {
     const user = userEvent.setup();
-    const removeMutate = vi.fn().mockResolvedValue(undefined);
-    mockUseNotificationActions.mockReturnValue({
-      markRead: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
-      remove: { mutate: removeMutate, isPending: false, mutateAsync: removeMutate },
-      markAllRead: { mutate: vi.fn(), isPending: false },
-    });
-
+    const { remove, markRead } = mockUseNotificationActions();
     renderWithQC(<NotificationItem notification={baseNotification()} />);
-    await user.click(screen.getByTitle("删除通知"));
+    const button = screen.getByRole("button", { name: "删除通知" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(remove.mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "删除这条通知？" })).toHaveTextContent("删除后无法恢复。");
+    if (mode === "Escape") await user.keyboard("{Escape}");
+    else await user.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(remove.mutateAsync).not.toHaveBeenCalled();
+    expect(markRead.mutate).not.toHaveBeenCalled();
+    expect(screen.getByText("未读")).toBeInTheDocument();
 
-    expect(removeMutate).toHaveBeenCalledWith("n1");
+    await user.click(screen.getByRole("link"));
+    expect(markRead.mutate).toHaveBeenCalledWith("n1");
+  });
+
+  test("连续点删除只出现一次确认，等待期间不重复删除或打开", async () => {
+    const user = userEvent.setup();
+    const { remove, markRead } = mockUseNotificationActions();
+    let finish!: () => void;
+    const request = new Promise<void>(resolve => { finish = resolve; });
+    remove.mutateAsync.mockReturnValueOnce(request);
+    renderWithQC(<NotificationItem notification={baseNotification()} />);
+    const button = screen.getByRole("button", { name: "删除通知" });
+    const link = screen.getByRole("link");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(remove.mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(remove.mutateAsync).toHaveBeenCalledWith("n1");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(fireEvent.click(link)).toBe(false);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(markRead.mutate).not.toHaveBeenCalled();
+    expect(remove.mutateAsync).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); await request; });
+  });
+
+  test("无跳转目标的通知删除失败后提示并可重新确认", async () => {
+    const user = userEvent.setup();
+    const { remove } = mockUseNotificationActions();
+    remove.mutateAsync.mockRejectedValueOnce({ message: "删除失败，请重试" });
+    renderWithQC(<NotificationItem notification={baseNotification({
+      type: "system", fromUser: null, target: { kind: "none", state: "NO_TARGET", threadId: null, postId: null, userId: null },
+    })} />);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "删除通知" });
+    await user.click(button);
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(toast.error).toHaveBeenCalledWith("删除失败，请重试");
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(toast.success).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(remove.mutateAsync).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(remove.mutateAsync).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(["切换账号", "替换通知"])("%s 后，旧确认不能删除任何通知", async mode => {
+    const user = userEvent.setup();
+    const { remove } = mockUseNotificationActions();
+    const { rerender } = renderWithQC(<NotificationItem notification={baseNotification()} />);
+    await user.click(screen.getByRole("button", { name: "删除通知" }));
+    const confirm = screen.getByRole("button", { name: "删除" });
+    if (mode === "切换账号") auth.user.id = "u3";
+    const id = mode === "替换通知" ? "n2" : "n1";
+    rerender(<NotificationItem notification={baseNotification({ id })} />);
+    await user.click(confirm);
+    expect(remove.mutateAsync).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "删除通知" }));
+    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(remove.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(remove.mutateAsync).toHaveBeenCalledWith(id);
   });
 });
