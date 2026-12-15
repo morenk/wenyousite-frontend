@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useAdminDashboard, useAdminHealth } from "@/api/hooks/use-admin";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,6 +13,16 @@ import { dateRangeIssue } from "@/lib/admin-time";
 const metricLabels = {
   publishedThreads: "主题帖", newPosts: "楼层与回复", newMoments: "动态", newMomentComments: "动态评论",
 } as const;
+const userSeries = [
+  { key: "dau", name: "活跃用户", color: "var(--brand-strong)" },
+  { key: "newUsers", name: "新增用户", color: "var(--info)" },
+];
+const contentSeries = [
+  { key: "publishedThreads", name: metricLabels.publishedThreads, color: "var(--brand-strong)" },
+  { key: "newPosts", name: metricLabels.newPosts, color: "var(--info)" },
+  { key: "newMoments", name: metricLabels.newMoments, color: "var(--success)" },
+  { key: "newMomentComments", name: metricLabels.newMomentComments, color: "var(--warning)" },
+];
 const serviceLabels: Record<string, string> = { database: "数据库", redis: "缓存", storage: "文件存储", queue: "任务队列" };
 function dateRange(days: number) {
   const end = new Date(Date.now() + 8 * 3600_000);
@@ -29,6 +39,9 @@ export function AdminDashboardPanel() {
   const dashboard = useAdminDashboard(range);
   const health = useAdminHealth();
   const value = dashboard.isError ? undefined : dashboard.data;
+  const series = trend === "users" ? userSeries : contentSeries;
+  // 长区间并排柱宽会小于一个像素，改用折线保留每一天的读数。
+  const useLines = (value?.timeseries.items.length ?? 0) * series.length > 120;
   const issue = dateRangeIssue(draft.from, draft.to, 366);
   const rangeChanged = value && (value.overview.range.from !== draft.from || value.overview.range.to !== draft.to);
   return <div className="space-y-4">
@@ -70,22 +83,18 @@ export function AdminDashboardPanel() {
         </div>
         <div className="mt-3 h-56 min-[1500px]:h-64" role="img" aria-label={trend === "users" ? "用户活动趋势" : "内容发布趋势"}>
           {value.timeseries.items.length ? <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={value.timeseries.items} accessibilityLayer margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+            <ComposedChart data={value.timeseries.items} accessibilityLayer margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="date" tickFormatter={(date: string) => date.slice(5)} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} />
+              <XAxis dataKey="date" interval="preserveStartEnd" tickFormatter={(date: string) => date.slice(5)} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} />
               <YAxis allowDecimals={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} />
               <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", color: "var(--foreground)" }} />
               <Legend />
-              {trend === "users" ? <>
-                <Bar isAnimationActive={false} dataKey="dau" name="活跃用户" fill="var(--brand-strong)" />
-                <Bar isAnimationActive={false} dataKey="newUsers" name="新增用户" fill="var(--info)" />
-              </> : <>
-                <Bar isAnimationActive={false} dataKey="publishedThreads" name="主题帖" fill="var(--brand-strong)" />
-                <Bar isAnimationActive={false} dataKey="newPosts" name="楼层与回复" fill="var(--info)" />
-                <Bar isAnimationActive={false} dataKey="newMoments" name="动态" fill="var(--success)" />
-                <Bar isAnimationActive={false} dataKey="newMomentComments" name="动态评论" fill="var(--warning)" />
-              </>}
-            </BarChart>
+              {series.map(({ key, name, color }) => useLines ? (
+                <Line key={key} dataKey={key} name={name} stroke={color} strokeWidth={1.75} dot={false} isAnimationActive={false} />
+              ) : (
+                <Bar key={key} dataKey={key} name={name} fill={color} isAnimationActive={false} />
+              ))}
+            </ComposedChart>
           </ResponsiveContainer> : <p className="py-16 text-center text-sm text-muted-foreground">暂无数据</p>}
         </div>
         <div className="mt-3 flex flex-wrap gap-6 border-t border-border pt-3">
