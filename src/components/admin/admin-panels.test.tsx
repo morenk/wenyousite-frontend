@@ -302,6 +302,27 @@ describe("station panels", () => {
     },
   );
 
+  it("通知审计按实际人数显示，不泄露内部字段或把预估人数当作送达", () => {
+    const sent = { action: "SYSTEM_NOTIFICATION_SENT", targetType: "SYSTEM_NOTIFICATION", createdAt: "2026-10-01T12:00:00Z" };
+    const extra = { conditions: { email: "sample@example.invalid" }, note: "内部详情" };
+    hooks.useAdminAuditLogs.mockReturnValue({
+      data: {
+        items: [
+          { ...sent, id: "sent", metadata: { ...extra, recipientCount: 2, estimatedCount: 2 } },
+          { ...sent, id: "partial", metadata: { recipientCount: 1, estimatedCount: 3 } },
+          { ...sent, id: "missing", metadata: { estimatedCount: 4 } },
+          { ...sent, id: "invalid", metadata: { recipientCount: "内部详情" } },
+          { ...sent, id: "unrelated", action: "USER_BANNED", targetType: "USER", metadata: { recipientCount: 5 }, reason: "处理用户举报" },
+        ], meta: { cursor: null, hasMore: false },
+      },
+    });
+    renderWithUrl(<AuditPanel />);
+    expect(screen.getByText("已发给 2 人")).toBeVisible();
+    expect(screen.getByText("已发给 1 人，预计 3 人")).toBeVisible();
+    expect(screen.getByText("处理用户举报")).toBeVisible();
+    expect(screen.queryByText(/内部详情|sample@example|已发给 [45] 人/)).toBeNull();
+  });
+
   it("审计导出与查询使用同一组北京时间边界，且不携带翻页参数", () => {
     renderWithUrl(<AuditPanel />, "?from=2026-03-01&to=2026-03-02&target=THREAD&id=thread-1");
     const params = { createdAfter: "2026-02-28T16:00:00.000Z", createdBefore: "2026-03-02T15:59:59.999Z", targetType: "THREAD", targetId: "thread-1" };

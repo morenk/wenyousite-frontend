@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 import { useQueryStates } from "nuqs";
 import {
   type AdminAuditFilters,
+  type AdminAuditLog,
   useAdminAuditLogs,
 } from "@/api/hooks/use-admin";
 import { AdminListError, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
@@ -91,6 +92,17 @@ const targetLabels = {
   TEXT_FONT: "正文字体",
 } satisfies Record<NonNullable<AdminAuditFilters["targetType"]>, string>;
 
+function auditDetail(log: AdminAuditLog) {
+  if (log.reason?.trim()) return log.reason;
+  if (log.action !== "SYSTEM_NOTIFICATION_SENT" || log.targetType !== "SYSTEM_NOTIFICATION") return null;
+  const sent = log.metadata?.recipientCount;
+  const estimated = log.metadata?.estimatedCount;
+  if (typeof sent !== "number" || !Number.isSafeInteger(sent) || sent < 0) return null;
+  return typeof estimated === "number" && Number.isSafeInteger(estimated) && estimated >= 0 && estimated !== sent
+    ? `已发给 ${sent} 人，预计 ${estimated} 人`
+    : `已发给 ${sent} 人`;
+}
+
 export function AuditPanel() {
   const [{ action, targetType, targetId, dateFrom, dateTo }, setFilters] = useQueryStates(adminAuditFilterParsers, {
     shallow: true,
@@ -167,7 +179,7 @@ export function AuditPanel() {
             <AdminTableHeader>发生时间</AdminTableHeader>
             <AdminTableHeader>动作</AdminTableHeader>
             <AdminTableHeader>业务目标</AdminTableHeader>
-            <AdminTableHeader>操作理由</AdminTableHeader>
+            <AdminTableHeader>操作详情</AdminTableHeader>
             <AdminTableHeader className="text-right">操作人</AdminTableHeader>
           </tr>
         </AdminTableHead>
@@ -181,9 +193,9 @@ export function AuditPanel() {
             <AdminTableCell><Badge tone="neutral">{actionLabels[log.action]}</Badge></AdminTableCell>
             <AdminTableCell>
               <p className="font-semibold">{targetLabels[log.targetType]}</p>
-              <p className="mt-0.5 max-w-64 truncate font-mono text-[0.6875rem] text-muted-foreground" title={log.targetId ?? undefined}>{log.targetId || "—"}</p>
+              {log.targetId && <p className="mt-0.5 max-w-64 truncate font-mono text-[0.6875rem] text-muted-foreground" title={log.targetId}>{log.targetId}</p>}
             </AdminTableCell>
-            <AdminTableCell className="max-w-md text-sm leading-6">{log.reason || <span className="text-muted-foreground">未填写</span>}</AdminTableCell>
+            <AdminTableCell className="max-w-md text-sm leading-6">{auditDetail(log) ?? <span className="text-muted-foreground">—</span>}</AdminTableCell>
             <AdminTableCell className="text-right font-bold whitespace-nowrap">{log.actor?.username ?? "系统"}</AdminTableCell>
           </AdminTableRow>
         ))}
