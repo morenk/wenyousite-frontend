@@ -20,6 +20,13 @@ async function edit(page: Page, title: string, content: string, audience: string
   return dialog;
 }
 
+async function addRecipient(dialog: Locator, username: string) {
+  try {
+    await dialog.getByLabel("收件人").fill(username);
+    await dialog.getByRole("button", { name: `添加 ${username}`, exact: true }).click();
+  } catch { throw new Error("隔离收件人检索失败，敏感诊断已隐藏"); }
+}
+
 async function preview(dialog: Locator, threadTitle: string, path: string) {
   const page = dialog.page();
   const result = page.waitForResponse(response => response.request().method() === "POST" &&
@@ -34,6 +41,20 @@ async function preview(dialog: Locator, threadTitle: string, path: string) {
   const review = page.getByRole("dialog", { name: "核对通知" });
   await expect(review.getByRole("link", { name: threadTitle })).toHaveAttribute("href", path);
   return review;
+}
+
+async function directAuditRows(page: Page) {
+  const loaded = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/v1/admin/audit-logs" && url.searchParams.get("action") === "SYSTEM_NOTIFICATION_SENT" &&
+      url.searchParams.get("targetType") === "SYSTEM_NOTIFICATION" && response.ok();
+  });
+  await page.goto("/station/audit?action=SYSTEM_NOTIFICATION_SENT&target=SYSTEM_NOTIFICATION");
+  const { data, meta } = await (await loaded).json();
+  expect(meta?.hasMore).not.toBe(true);
+  const rows = page.getByRole("table", { name: "操作日志" }).getByRole("row").filter({ hasText: "发送系统通知" });
+  await expect(rows).toHaveCount(data.length);
+  return rows;
 }
 
 async function openInbox(page: Page) {
@@ -53,6 +74,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
   const run = await requireIsolationRunner();
   const context = await browser.newContext({
     baseURL: process.env.E2E_BASE_URL, proxy: { server: isolationNetwork.origin }, serviceWorkers: "block",
+    timezoneId: "America/New_York",
   });
   const admin = await context.newPage();
   const errors: string[] = [];
@@ -64,7 +86,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
   }
 
   try {
-    const suffix = Date.now();
+    const suffix = `第 ${Date.now() % 9000 + 1000} 期`;
     const topic = "读书会报名 " + suffix;
     const body = "活动时间及规则见本帖。";
     const title = "开放报名 " + suffix;
@@ -72,6 +94,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const roleContent = "![方案](/plan.png)\n归档位置 C:\\方案\\一";
     const roleTitle = "普通用户邀请 " + suffix;
     const canceledTitle = "活动预告 " + suffix;
+    const closingTitle = "读书会安排变更 " + suffix;
     await loginAsE2eUser(page);
     await openFreshThreadDraft(page);
     await page.getByLabel("主题帖标题").fill(topic);
@@ -82,12 +105,11 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const threadId = path.split("/").at(-1);
 
     await loginIsolatedAdmin(admin, "/station/announcements");
+    const auditBefore = await (await directAuditRows(admin)).count();
+    await admin.goto("/station/announcements");
     const direct = await edit(admin, title, content, "指定用户");
     await direct.getByLabel("关联主题帖").fill(`https://wenyou.site${path}`);
-    try {
-      await direct.getByLabel("收件人").fill(run.credentials.E2E_USERNAME);
-      await direct.getByRole("button", { name: `添加 ${run.credentials.E2E_USERNAME}`, exact: true }).click();
-    } catch { throw new Error("隔离收件人检索失败，敏感诊断已隐藏"); }
+    await addRecipient(direct, run.credentials.E2E_USERNAME);
     const capture = (item: Locator, label: string) => item.screenshot({
       path: `.artifacts/admin/evidence/${run.manifest.runId}/${label}.png`, animations: "disabled",
     });
@@ -126,10 +148,20 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
 
     const canceled = await edit(admin, canceledTitle, content, "普通用户");
     await selectOption(admin, "发送方式", "定时发送");
-    await canceled.getByLabel("发送时间").fill("2050-03-02T12:00");
+    // 当地夏令时跳过 02:00–02:59，不能提交被 Date 静默调整过的输入。
+    await canceled.getByLabel("发送时间").fill("2050-03-13T02:30");
     await canceled.getByRole("button", { name: "预览通知" }).click();
-    await admin.getByRole("dialog", { name: "核对通知" }).getByRole("button", { name: "确认定时发送" }).click();
+    await expect(canceled.getByLabel("发送时间")).toHaveAttribute("aria-invalid", "true");
+    await canceled.getByLabel("发送时间").fill("2050-07-11T19:45");
+    await canceled.getByRole("button", { name: "预览通知" }).click();
+    const scheduled = admin.getByRole("dialog", { name: "核对通知" });
+    await expect(scheduled.getByText("2050-07-11 19:45")).toBeVisible();
+    const created = admin.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/v1/admin/notification-campaigns" && response.ok());
+    await scheduled.getByRole("button", { name: "确认定时发送" }).click();
+    expect((await created).request().postDataJSON().scheduledAt).toBe("2050-07-11T23:45:00.000Z");
     const cancelRow = admin.getByRole("row").filter({ hasText: canceledTitle });
+    await expect(cancelRow.getByText("2050-07-11 19:45")).toBeVisible();
     await cancelRow.getByRole("button", { name: "取消", exact: true }).click();
     await admin.getByRole("alertdialog").getByRole("button", { name: "确认取消" }).click();
     await expect(cancelRow.getByText("已取消")).toBeVisible();
@@ -154,9 +186,91 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const roleLink = page.getByRole("link").filter({ hasText: roleTitle });
     await expect(roleLink.getByText(roleContent, { exact: true })).toBeVisible();
     await expect(roleLink.locator("img")).toHaveCount(0);
+    const roleRead = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/api/v1/notifications/" + inbox.find(item => item.payload?.title === roleTitle)!.id &&
+      response.request().method() === "PATCH" && response.ok());
     await roleLink.click();
+    await roleRead;
     await expect(page).toHaveURL(url => url.pathname === path);
     await expect(page.getByText(body, { exact: true }).first()).toBeVisible();
+
+    await test.step("主题在预览后失效时拒发，收件人和原稿可继续编辑", async () => {
+      const message = [
+        "本周读书会改为线上进行。",
+        "周六 20:00 开始，建议提前十分钟入场。",
+        "请准备《边城》的前五章。",
+        "可以分享一段自己喜欢的文字。",
+        "如果临时有事，可在下次活动再参加。",
+        "阅读笔记请自行留存，感谢理解。",
+      ].join("\n");
+      const draft = await edit(admin, closingTitle, message, "指定用户");
+      await addRecipient(draft, run.credentials.E2E_USERNAME);
+      await draft.getByLabel("关联主题帖").fill(path);
+      const review = await preview(draft, topic, path);
+
+      // 只操作当前隔离账号刚刚发布并成功访问的主题，删除前核对路由、标题与所有者入口。
+      await expect(page).toHaveURL(url => url.pathname === path);
+      await page.goto(path + "/edit");
+      await expect(page.getByLabel("主题帖标题")).toHaveValue(topic);
+      await page.getByRole("button", { name: "删除主题帖", exact: true }).click();
+      const dialog = page.getByRole("alertdialog", { name: `删除「${topic}」` });
+      const removed = page.waitForResponse(response => response.request().method() === "DELETE" &&
+        new URL(response.url()).pathname === "/api/v1" + path);
+      await dialog.getByRole("button", { name: "删除主题帖", exact: true }).click();
+      expect((await removed).ok()).toBe(true);
+      await expect(page).toHaveURL(url => url.pathname === "/");
+
+      const rejected = admin.waitForResponse(response => response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/v1/admin/notifications/system");
+      await review.getByRole("button", { name: "确认发送" }).click();
+      const response = await rejected;
+      expect(response.ok()).toBe(false);
+      expect((await response.json()).code).toBe(40402);
+      await expect(draft.getByLabel("关联主题帖")).toHaveAccessibleDescription(/主题帖不可用/);
+      await expect(draft.getByLabel("标题", { exact: true })).toHaveValue(closingTitle);
+      await expect(draft.getByLabel("正文", { exact: true })).toHaveValue(message);
+      await expect(draft.getByRole("list", { name: "已选收件人" }).getByRole("listitem")).toHaveCount(1);
+      const expired = await openInbox(page);
+      expect(expired.some(item => item.payload?.title === closingTitle)).toBe(false);
+      for (const prior of [title, roleTitle]) {
+        expect(expired.find(item => item.payload?.title === prior)?.target).toMatchObject({
+          kind: "none", state: "CONTENT_DELETED", threadId: null,
+        });
+        const old = page.getByText(prior, { exact: true }).locator("xpath=ancestor::div[1]");
+        await expect(old.getByText("主题帖不可用", { exact: true })).toBeVisible();
+        await expect(old.getByRole("link")).toHaveCount(0);
+        await expect(old.getByText("标为已读", { exact: true })).toHaveCount(0);
+      }
+      await capture(page.getByText(title, { exact: true }).locator("xpath=ancestor::div[1]"), "unavailable");
+
+      await draft.getByRole("button", { name: "清除关联主题帖" }).click();
+      await draft.getByRole("button", { name: "预览通知" }).click();
+      await expect(review.getByRole("link")).toHaveCount(0);
+      await expect(review.getByText("预计 1 人")).toBeVisible();
+      await review.getByRole("button", { name: "确认发送" }).click();
+      await expect(admin.getByRole("row").filter({ hasText: closingTitle }).getByText("未读", { exact: true })).toBeVisible();
+      const posted = (await openInbox(page)).filter(item => item.payload?.title === closingTitle);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({ content: message, isRead: false, target: { state: "NO_TARGET", kind: "none" } });
+      const item = page.getByText(closingTitle, { exact: true }).locator("xpath=ancestor::div[1]");
+      await expect(item.getByRole("link")).toHaveCount(0);
+      await item.getByRole("button", { name: "展开全文" }).press("Enter");
+      await expect(item.getByText(message, { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/notifications$/);
+      await capture(item, "expanded-no-target");
+      await item.getByRole("button", { name: "收起全文" }).click();
+      const readReceipt = page.waitForResponse(result => result.request().method() === "PATCH" &&
+        new URL(result.url()).pathname === "/api/v1/notifications/" + posted[0].id);
+      await item.getByRole("button", { name: "标为已读" }).click();
+      expect((await readReceipt).ok()).toBe(true);
+      expect((await openInbox(page)).find(record => record.id === posted[0].id)?.isRead).toBe(true);
+      await expect(item.getByRole("button", { name: "标为已读" })).toHaveCount(0);
+    });
+
+    // 新增两次成功的指定发送，拒发和计划均不应额外记为直接投递。
+    const directAudits = await directAuditRows(admin);
+    await expect(directAudits).toHaveCount(auditBefore + 2);
+    for (const i of [0, 1]) await expect(directAudits.nth(i).getByText("已发给 1 人", { exact: true })).toBeVisible();
 
     await admin.goto("/station/operations");
     await expect(admin.getByRole("heading", { name: "新用户注册" })).toBeVisible();
@@ -174,7 +288,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       await outside.waitForURL("/");
     } catch { throw new Error("隔离非收件人登录失败，敏感诊断已隐藏"); }
     expect((await openInbox(outside)).some(item =>
-      [title, roleTitle, canceledTitle].includes(item.payload?.title ?? ""))).toBe(false);
+      [title, roleTitle, canceledTitle, closingTitle].includes(item.payload?.title ?? ""))).toBe(false);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
