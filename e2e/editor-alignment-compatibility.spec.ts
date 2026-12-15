@@ -452,6 +452,12 @@ test.describe("编辑器对齐真实浏览器兼容性", () => {
     await expect(linkInput).toBeVisible();
     await linkInput.fill("https://example.com/alignment-compatibility");
     await linkInput.press("Enter");
+    const linkLabel = page.getByRole("dialog", { name: "插入链接" }).getByLabel("显示文字");
+    await expect(linkLabel).toBeFocused();
+    await expect(linkLabel).toHaveValue("链接文本");
+    await expect(center.locator("a")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(center.locator("a")).toHaveText("链接文本");
     await expect(center.locator("a")).toHaveAttribute(
       "href",
       "https://example.com/alignment-compatibility",
@@ -1187,4 +1193,238 @@ test("逻辑行标题、混合粗体及分隔线在更多菜单保持一致", as
   await page.reload();
   await page.getByRole("link", { name: "继续编辑", exact: true }).click();
   await expect(editor.locator("hr + blockquote")).toHaveText("新正文末行");
+});
+
+test("默认和自定义链接按钮可用键盘打开并保留选区", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mockAlignmentWorkspace(page, "前旧名后", 5);
+  await openFreshThreadDraft(page);
+  const editor = page.locator(".milkdown-editor .ProseMirror").first();
+  const toolbar = page.getByRole("toolbar", { name: "正文格式工具栏" });
+  const button = toolbar.getByRole("button", { name: "链接", exact: true });
+  const dialog = page.getByRole("dialog", { name: "插入链接" });
+
+  for (const density of ["expanded", "custom"]) {
+    if (density === "custom") {
+      await page.evaluate(() => {
+        localStorage.setItem("wenyousite-web-editor-toolbar-v1", JSON.stringify({
+          version: 1, primary: ["link", "bold"], more: [],
+        }));
+        window.dispatchEvent(new Event("wenyousite-editor-toolbar-change"));
+      });
+    }
+    await expect(toolbar).toHaveAttribute("data-editor-density", density);
+    await selectText(editor, "旧名");
+    for (const key of ["Enter", "Space"]) {
+      await button.focus();
+      await page.keyboard.press(key);
+      await expect(dialog.getByLabel("链接地址")).toBeFocused();
+      await expect(dialog.getByLabel("显示文字")).toHaveValue("旧名");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(editor).toBeFocused();
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("旧名");
+    }
+    if (density === "custom") {
+      await button.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(toolbar.getByRole("button", { name: "粗体", exact: true })).toBeFocused();
+    }
+  }
+});
+
+test("链接面板在宽栏和更多菜单完成点击后打开，点外部或 Escape 取消", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mockAlignmentWorkspace(page, "前旧名后", 5);
+  await openFreshThreadDraft(page);
+  const host = page.locator(".milkdown-editor").first();
+  const editor = host.locator(".ProseMirror");
+  const paragraph = editor.locator(":scope > p").first();
+  const toolbar = page.getByRole("toolbar", { name: "正文格式工具栏" });
+  const dialog = page.getByRole("dialog", { name: "插入链接" });
+  for (const width of [880, 320]) {
+    await host.evaluate((element, px) => { element.style.width = px + "px"; }, width);
+    await expect(toolbar).toHaveAttribute("data-editor-density", width === 880 ? "expanded" : "compact");
+    await selectText(paragraph, "旧名");
+    if (width === 880) {
+      await toolbar.getByRole("button", { name: "链接", exact: true }).click();
+    } else {
+      await toolbar.getByRole("button", { name: "更多" }).click();
+      await page.getByRole("menuitem", { name: "链接", exact: true }).click();
+    }
+    await expect(dialog.getByLabel("链接地址")).toBeFocused();
+    await expect(dialog.getByLabel("显示文字")).toHaveValue("旧名");
+    await dialog.getByLabel("显示文字").fill("放弃修改");
+    await page.mouse.click(8, 8);
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toBeFocused();
+    await page.keyboard.press("Control+k");
+    await expect(dialog.getByLabel("显示文字")).toHaveValue("旧名");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(paragraph).toHaveText("前旧名后");
+    await expect(paragraph.locator("a")).toHaveCount(0);
+  }
+});
+
+async function typeComposedLabel(page: Page, browserName: string, paragraph: Locator, before: string, after: string) {
+  if (browserName === "chromium") {
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      for (const text of ["j", "ji", "jia", "加"]) {
+        await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+        await expect(paragraph).toHaveText(before + text + after);
+      }
+      await cdp.send("Input.insertText", { text: "加" });
+    } finally {
+      await cdp.detach();
+    }
+  } else {
+    await page.keyboard.insertText("加");
+  }
+  await expect(paragraph).toHaveText(before + "加" + after);
+}
+
+test("整条替换真实提及，确认选词后正文不继承身份，撤销恢复原提及", async ({ page, browserName }) => {
+  const source = "前[@同名](/users/user-peer)后";
+  const harness = await mockAlignmentWorkspace(page, source, 5);
+  await openFreshThreadDraft(page);
+  const paragraph = page.locator(".milkdown-editor .ProseMirror > p").first();
+  const link = paragraph.locator("a");
+  await expect(link).toHaveText("@同名");
+  await link.evaluate((anchor) => {
+    (anchor.closest(".ProseMirror") as HTMLElement).focus();
+    const range = document.createRange();
+    range.selectNode(anchor);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.getRangeAt(0).toString())).toBe("@同名");
+  await typeComposedLabel(page, browserName, paragraph, "前", "后");
+  await expect(link).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(link).toHaveText("@同名");
+  await expect(link).toHaveAttribute("href", "/users/user-peer");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(paragraph).toHaveText("前加后");
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe("前加后");
+});
+
+test("单条链接改显示文字，连续组词不留下拼音并保留原网址", async ({ page, browserName }) => {
+  const url = "https://example.com/a";
+  const harness = await mockAlignmentWorkspace(page, `前[甲乙丙丁](${url})后`, 5);
+  await openFreshThreadDraft(page);
+  const paragraph = page.locator(".milkdown-editor .ProseMirror > p").first();
+  const link = paragraph.locator("a");
+  await expect(link).toHaveText("甲乙丙丁");
+  for (const [selection, expected] of [["丙丁", "甲乙加"], ["甲乙丙丁", "加"]]) {
+    await selectText(link, selection);
+    await typeComposedLabel(page, browserName, paragraph, "前" + expected.slice(0, -1), "后");
+    await expect(link).toHaveAttribute("href", url);
+    await expect(link).toHaveText(expected);
+    await page.keyboard.press("Control+z");
+    await expect(link).toHaveText("甲乙丙丁");
+  }
+  // Chromium 还可能把两端落在父节点或紧邻的正文上。
+  for (const mode of ["parent", "adjacent"] as const) {
+    await link.evaluate((anchor, mode) => {
+      const range = document.createRange();
+      if (mode === "parent") range.selectNode(anchor);
+      else {
+        const before = anchor.previousSibling!;
+        range.setStart(before, before.textContent!.length);
+        range.setEnd(anchor.nextSibling!, 0);
+      }
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }, mode);
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("甲乙丙丁");
+    await typeComposedLabel(page, browserName, paragraph, "前", "后");
+    await expect(link).toHaveAttribute("href", url);
+    await expect(link).toHaveText("加");
+    await page.keyboard.press("Control+z");
+    await expect(link).toHaveText("甲乙丙丁");
+  }
+  await page.keyboard.press("Control+Shift+z");
+  await expect(link).toHaveText("加");
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe(`前[加](${url})后`);
+});
+
+test("跨同地址链接反向选中文字，逐键组词只替换选区，撤销后恢复两个链接", async ({ page, browserName }) => {
+  const url = "https://example.com/a";
+  const source = `前[甲乙](${url})[丙丁](${url})后`;
+  const harness = await mockAlignmentWorkspace(page, source, 5);
+  await openFreshThreadDraft(page);
+  const paragraph = page.locator(".milkdown-editor .ProseMirror > p").first();
+  const links = paragraph.locator("a");
+  await expect(links).toHaveText(["甲乙", "丙丁"]);
+  const selected = await paragraph.evaluate((block) => {
+    block.closest<HTMLElement>('[contenteditable="true"]')!.focus();
+    const [left, right] = Array.from(block.querySelectorAll("a"), (a) =>
+      document.createTreeWalker(a, NodeFilter.SHOW_TEXT).nextNode()!,
+    );
+    const selection = window.getSelection()!;
+    selection.setBaseAndExtent(right, 1, left, 1);
+    return selection.toString();
+  });
+  expect(selected).toBe("乙丙");
+  await typeComposedLabel(page, browserName, paragraph, "前甲", "丁后");
+  await expect(links).toHaveText(["甲", "丁"]);
+  await page.keyboard.press("Control+z");
+  await expect(links).toHaveText(["甲乙", "丙丁"]);
+  await page.keyboard.press("Control+Shift+z");
+  await expect(links).toHaveText(["甲", "丁"]);
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe(`前[甲](${url})加[丁](${url})后`);
+});
+
+test("自定义链接只替换选区，支持撤销重做、草稿重开和移除", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const harness = await mockAlignmentWorkspace(page, "前旧名后", 5);
+  await openFreshThreadDraft(page);
+  const editor = page.locator(".milkdown-editor .ProseMirror").first();
+  const paragraph = editor.locator(":scope > p").first();
+  const address = "https://example.com/a";
+
+  await selectText(paragraph, "旧名");
+  await page.keyboard.press("Control+k");
+  const insert = page.getByRole("dialog", { name: "插入链接" });
+  await expect(insert.getByLabel("链接地址")).toBeFocused();
+  await expect(insert.getByLabel("显示文字")).toHaveValue("旧名");
+  await insert.getByLabel("链接地址").fill(address);
+  await page.keyboard.press("Enter");
+  const label = insert.getByLabel("显示文字");
+  await expect(label).toBeFocused();
+  await expect(paragraph).toHaveText("前旧名后");
+  await page.keyboard.insertText("新名字");
+  await expect(label).toHaveValue("新名字");
+  await insert.getByLabel("显示文字").press("Enter");
+  await expect(paragraph).toHaveText("前新名字后");
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("！");
+  await expect(paragraph).toHaveText("前新名字！后");
+  await expect(paragraph.locator("a")).toHaveText("新名字");
+  await page.keyboard.press("Control+z");
+  await expect(paragraph).toHaveText("前新名字后");
+  await page.keyboard.press("Control+z");
+  await expect(paragraph).toHaveText("前旧名后");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(paragraph.locator("a")).toHaveAttribute("href", address);
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  await expect.poll(harness.getStoredMarkdown).toBe("前[新名字](https://example.com/a)后");
+  await page.reload();
+  await page.getByRole("link", { name: "继续编辑", exact: true }).click();
+  await expect(paragraph.locator("a")).toHaveText("新名字");
+  await selectText(paragraph, "新名字");
+  await page.keyboard.press("Control+k");
+  const edit = page.getByRole("dialog", { name: "编辑链接" });
+  await expect(edit.getByLabel("链接地址")).toHaveValue(address);
+  await expect(edit.getByLabel("显示文字")).toHaveValue("新名字");
+  await edit.getByRole("button", { name: "移除链接" }).click();
+  await expect(paragraph.locator("a")).toHaveCount(0);
+  await expect(paragraph).toHaveText("前新名字后");
 });
