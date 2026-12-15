@@ -1079,7 +1079,13 @@ test("字体管理全量筛选分页、URL恢复与键盘整组排序一次保�
   await page.reload();
   await expect(page.getByRole("textbox", { name: "名称搜索" })).toHaveValue(prefix + "22");
   await expect(page.getByText(prefix + "22", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /^重置\s*3$/ }).click();
+  const resetFilters = page.getByRole("button", { name: "重置", exact: true });
+  await expect(resetFilters).toHaveAccessibleDescription("已启用 3 项筛选");
+  await expect(resetFilters.getByText("3", { exact: true })).toBeVisible();
+  await resetFilters.click();
+  await expect(resetFilters).toBeDisabled();
+  await expect(resetFilters).toHaveAccessibleDescription("");
+  await expect(resetFilters.getByText("3", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "排序" }).locator('[data-slot="select-value"]')).toHaveText("最近新增");
   await expect(page.getByRole("button", { name: "降序排列，切换为升序" })).toBeVisible();
   const beforeDefault = await request("/management?sort=createdAt&direction=desc") as components["schemas"]["FontManagementPageDto"];

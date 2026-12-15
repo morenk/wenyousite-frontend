@@ -67,6 +67,9 @@ describe("管理员列表分页", () => {
     expect(bar).toContainElement(fields as HTMLElement);
     expect(fields).toHaveClass("mt-1", "flex-wrap");
     expect(screen.getByRole("group", { name: "关键词" })).toHaveClass("shrink-0", "w-64");
-    expect(screen.getByRole("button", { name: "重置" })).toBeEnabled();
+    const reset = screen.getByRole("button", { name: "重置" });
+    expect(reset).toBeEnabled();
+    expect(reset).toHaveAccessibleDescription("已启用 1 项筛选");
+    expect(reset).toHaveTextContent("重置1");
   });
 });

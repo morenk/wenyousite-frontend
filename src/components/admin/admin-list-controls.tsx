@@ -32,10 +32,11 @@ export function AdminFilterBar({
         className={cn("mt-1 flex min-w-0 flex-wrap items-end gap-2", !inline && "xl:gap-x-3")}>
         {children}
         <Button type="button" size="compact" variant="ghost" aria-label="重置"
+          aria-description={activeCount > 0 ? `已启用 ${activeCount} 项筛选` : undefined}
           className="px-2 text-muted-foreground disabled:border-transparent disabled:bg-transparent"
           disabled={activeCount === 0} onClick={onReset}>
           <RotateCcw aria-hidden />重置
-          {activeCount > 0 ? <Badge size="compact" tone="brand" aria-label={`已启用 ${activeCount} 项筛选`}>{activeCount}</Badge> : null}
+          {activeCount > 0 ? <Badge size="compact" tone="brand" aria-hidden>{activeCount}</Badge> : null}
         </Button>
       </div>
     </div>
