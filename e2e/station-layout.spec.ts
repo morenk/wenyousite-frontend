@@ -263,8 +263,11 @@ test.describe("站务台流体工作区布局", () => {
     await confirm.getByRole("button", { name: "取消", exact: true }).click();
     await expect(reason).toHaveValue("核对案件后再处理");
     await dialog.getByRole("button", { name: "关闭账号状态", exact: true }).click();
+    // 等待弹窗解除滚动锁和桌面边距，再切换窄屏测量实际详情列。
+    await expect(page.locator("[data-admin-action-dialog]")).toHaveCount(0);
     expect(writes).toBe(0);
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('[data-slot="station-content"]')).toHaveCSS("padding-left", "0px");
     const email = page.getByText(managedUser.email, { exact: true });
     await expect(email).toBeVisible();
     expect(await email.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
