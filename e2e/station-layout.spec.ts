@@ -1,5 +1,18 @@
 import { expect, type Page } from "@playwright/test";
 import { test, expectFunctionalTitles } from "./fixtures/typography";
+import { requireIsolationRunner } from "../scripts/e2e-isolation-gate.mjs";
+
+// 浏览器输出目录随本轮回收。仅在基线不符时，保留两张完全由固定脱敏 mock 渲染的版式候选。
+async function verifyLayout(page: Page, name: "station-announcements-1920.png" | "station-users-1600.png") {
+  const options = { animations: "disabled", fullPage: true, caret: "hide" } as const;
+  try {
+    await expect(page).toHaveScreenshot(name, { ...options, maxDiffPixels: 20 });
+  } catch (error) {
+    const { manifest } = await requireIsolationRunner();
+    await page.screenshot({ ...options, path: `.artifacts/admin/evidence/${manifest.runId}/${name}` });
+    throw error;
+  }
+}
 
 const fixedNow = "2026-08-23T12:00:00.000Z";
 
@@ -71,7 +84,11 @@ async function mockStation(page: Page) {
     });
 
     if (pathname.endsWith("/admin/auth/session")) return response(adminSession);
-    if (pathname.endsWith("/admin/operations/settings")) return response({});
+    if (pathname.endsWith("/admin/operations/settings")) return response({
+      id: "default", updatedAt: fixedNow,
+      registrationPausedUntil: null, contentWritesPausedUntil: null,
+      maintenanceTitle: null, maintenanceContent: null, maintenanceStartsAt: null, maintenanceEndsAt: null,
+    });
     if (pathname.endsWith("/admin/users/" + managedUser.id)) return response({ ...managedUser, bio: "中文资料", level: 3, lastActiveDate: "2026-08-23", contentCounts: { thread: 2, post: 3, moment: 1, moment_comment: 2 } });
     if (pathname.endsWith("/admin/users")) {
       return response([managedUser], { cursor: null, hasMore: false });
@@ -90,6 +107,104 @@ async function mockStation(page: Page) {
 test.describe("站务台流体工作区布局", () => {
   test.beforeEach(async ({ page }) => {
     await mockStation(page);
+  });
+
+  test("1366×768 用户台账首屏至少 12 行，键盘可跳过完整导航", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const users = Array.from({ length: 20 }, (_, index) => ({
+      ...managedUser, id: `reader-${index}`, username: `读者${index + 1}`, email: `reader-${index}@example.test`,
+    }));
+    await page.route("**/api/v1/admin/users**", route => route.fulfill({
+      json: { code: 0, message: "ok", data: users, meta: { cursor: null, hasMore: false } },
+    }));
+    await page.goto("/station/users");
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(20);
+    await expect(rows.first()).toBeInViewport({ ratio: 0.99 });
+    await expect(rows.nth(11)).toBeInViewport({ ratio: 0.99 });
+    await expect(page.getByRole("link", { name: "操作日志" })).toBeInViewport({ ratio: 0.99 });
+    await expect(page.getByRole("button", { name: "退出登录" })).toBeInViewport({ ratio: 0.99 });
+    const skip = page.getByRole("link", { name: "跳到工作区" });
+    await skip.focus();
+    await skip.press("Enter");
+    await expect(page.locator("#station-workspace")).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
+  for (const width of [320, 390]) {
+    test(`${width}px 邀请核对普通账号，接受后直接进入站务登录`, async ({ page }) => {
+      const username = "海边读书社的第七位写作者".repeat(4);
+      await page.setViewportSize({ width, height: width * 2 });
+      await page.emulateMedia({ colorScheme: width === 320 ? "dark" : "light" });
+      await page.route("**/api/v1/auth/refresh", route => route.fulfill({
+        json: { code: 0, message: "ok", data: {
+          accessToken: "offline", user: { ...managedUser, username, avatar: null },
+        } },
+      }));
+      await page.route("**/api/v1/admin/auth/session", route => route.fulfill({
+        status: 401, json: { code: 1001, message: "unauthorized" },
+      }));
+      let accepted = 0;
+      await page.route("**/api/v1/admin-invitations/*/accept", async route => {
+        expect(route.request().method()).toBe("POST");
+        accepted += 1;
+        await route.fulfill({ json: { code: 0, message: "ok", data: { message: "已接受" } } });
+      });
+      await page.goto("/station/invite?token=sample");
+      await expect(page.getByText(username)).toBeVisible();
+      const invitation = page.locator('[data-slot="admin-invite"]');
+      expect(await invitation.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const confirm = invitation.getByRole("button", { name: "接受邀请并进入站务台" });
+      await expect(confirm).toBeInViewport({ ratio: 0.99 });
+      await confirm.press("Enter");
+      await expect(page).toHaveURL(/\/station$/);
+      await expect(page.getByRole("heading", { name: "温油站管理后台" })).toBeVisible();
+      expect(accepted).toBe(1);
+    });
+  }
+
+  test("复核失败隐藏站务弹窗，同一身份可恢复草稿，切换身份必须清空", async ({ page }) => {
+    let state = "initial";
+    let submissions = 0;
+    await page.route("**/api/v1/admin/auth/session", route => {
+      if (state === "failed") return route.fulfill({ status: 503, json: { code: 50000, message: "offline" } });
+      const current = state === "other" ? {
+        ...adminSession,
+        user: { ...adminSession.user, id: "other-admin", username: "新管理员" },
+        session: { ...adminSession.session, id: "other-session" },
+      } : adminSession;
+      return route.fulfill({ json: { code: 0, message: "ok", data: current } });
+    });
+    page.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/api/v1/admin/notification")) submissions += 1;
+    });
+    await page.goto("/station/announcements");
+    const create = page.getByRole("button", { name: "新建通知" });
+    await create.click();
+    const editor = page.getByRole("dialog", { name: "新建站内通知" });
+    await editor.getByLabel("标题", { exact: true }).fill("仅原管理员可见");
+    await editor.getByLabel("正文", { exact: true }).fill("草稿不应出现在其他账号下");
+
+    state = "failed";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByText("暂时无法验证登录状态")).toBeVisible();
+    await expect(editor).toBeHidden();
+    await expect(page.getByLabel("标题", { exact: true })).toBeHidden();
+    await expect(page.getByText(adminSession.user.username).first()).toBeHidden();
+    state = "initial";
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    await expect(editor.getByLabel("标题", { exact: true })).toHaveValue("仅原管理员可见");
+    await expect(editor.getByLabel("正文", { exact: true })).toHaveValue("草稿不应出现在其他账号下");
+
+    state = "other";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByText("新管理员").first()).toBeVisible();
+    await expect(editor).toBeHidden();
+    await create.click();
+    await expect(editor.getByLabel("标题", { exact: true })).toHaveValue("");
+    await expect(editor.getByLabel("正文", { exact: true })).toHaveValue("");
+    expect(submissions).toBe(0);
   });
 
   test("1600px 下用户台账占满工作区，管理动作按需弹出", async ({ page }) => {
@@ -132,11 +247,7 @@ test.describe("站务台流体工作区布局", () => {
     expect(await page.evaluate(() => (
       document.documentElement.scrollWidth <= document.documentElement.clientWidth
     ))).toBe(true);
-    await expect(page).toHaveScreenshot("station-users-1600.png", {
-      animations: "disabled",
-      fullPage: true,
-      maxDiffPixels: 20,
-    });
+    await verifyLayout(page, "station-users-1600.png");
   });
 
   test("1920px 下通知台账全宽展示，新建表单按需弹出", async ({ page }) => {
@@ -157,11 +268,7 @@ test.describe("站务台流体工作区布局", () => {
     await expect(dialog.getByRole("button", { name: "预览通知" })).toBeVisible();
     await expectFunctionalTitles(page.getByRole("heading"));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1920);
-    await expect(page).toHaveScreenshot("station-announcements-1920.png", {
-      animations: "disabled",
-      fullPage: true,
-      maxDiffPixels: 20,
-    });
+    await verifyLayout(page, "station-announcements-1920.png");
   });
 
   test("1366px 下页面不横向滚动，案件台账占满导航右侧", async ({ page }) => {
@@ -280,6 +387,14 @@ test.describe("站务台流体工作区布局", () => {
     expect(tableOverflow.clientWidth).toBeLessThan(tableOverflow.scrollWidth);
     expect(tableOverflow.scrollWidth).toBeGreaterThanOrEqual(1024);
 
+    const actions = page.getByRole("cell").filter({ has: page.getByRole("button", { name: "取消", exact: true }) });
+    await expect(actions.getByRole("button", { name: "详情", exact: true })).toBeVisible();
+    const deadline = await page.getByRole("columnheader", { name: "计划时间" }).boundingBox();
+    const initialActions = await actions.boundingBox();
+    expect(deadline).not.toBeNull();
+    expect(initialActions).not.toBeNull();
+    expect(deadline!.x + deadline!.width).toBeLessThanOrEqual(initialActions!.x + 1);
+
     await tableScroller.evaluate((element) => {
       element.scrollLeft = element.scrollWidth;
     });
@@ -290,7 +405,7 @@ test.describe("站务台流体工作区布局", () => {
     ))).toBe(true);
 
     const scrollBox = await tableScroller.boundingBox();
-    const actionCellBox = await page.getByRole("cell", { name: "取消", exact: true }).boundingBox();
+    const actionCellBox = await actions.boundingBox();
     expect(scrollBox).not.toBeNull();
     expect(actionCellBox).not.toBeNull();
     expect(actionCellBox!.x + actionCellBox!.width).toBeCloseTo(scrollBox!.x + scrollBox!.width, 0);
