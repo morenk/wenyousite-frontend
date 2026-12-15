@@ -236,6 +236,15 @@ describe("站内通知", () => {
     expect(hooks.useAdminContent.mock.calls.every(([filter]) => filter.q === "报名")).toBe(true);
   });
 
+  it("输入普通标题未选定时提示选帖，绝不按无主题发送", async () => {
+    const user = await compose();
+    await choose(user, "接收范围", "普通用户");
+    field("关联主题帖", "今晚读什么？");
+    await user.click(button("预览通知"));
+    await screen.findByText("请从结果中选择主题帖");
+    expect(actions.preview.mutateAsync).not.toHaveBeenCalled();
+  });
+
   it.each(["V2.1 更新", "答疑: 登录"])("主题词允许常用版本号和冒号：%s", async value => {
     await compose();
     field("关联主题帖", value);

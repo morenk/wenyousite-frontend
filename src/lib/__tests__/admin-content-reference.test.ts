@@ -76,13 +76,17 @@ describe("通知目标", () => {
 });
 
 describe("通知选帖搜索", () => {
+  test.each(["今晚读什么？", "谁来参加?", "Q&A 答疑", "100% 完成", "周日 / 周六", "今天吗？！"])(
+    "允许实际标题的标点 %s", value => expect(notificationThreadSearch(value)).toBe(value),
+  );
   test.each(["V2.1 更新", "答疑: 登录", "答疑：登录", "Q: July", "版本 1.2.3"])("允许普通标题 %s", title => {
     expect(notificationThreadSearch(`  ${title}  `)).toBe(title);
   });
 
   test.each([
     "", "https://example.invalid", "https：／／example.invalid", "wenyou.site", "127.0.0.1", "/threads/id",
-    "负责人 sample@example.invalid", "Bearer placeholder", "token: example", "密码：示例", "name:example",
+    "负责人 sample@example.invalid", "Bearer placeholder", "token: example", "密码：示例", "name:example", "报名?next", "q=活动", "报名 /threads/示例",
+    "token?key=123", "https：／／站点。示例／路径", "%2Fabc", "活动&token", "a/b", "user@localhost",
     "data:text", "ftp: example", "secret=value", "a".repeat(24), "字".repeat(101),
   ])("不把链接、凭据或无效词发往检索 %s", value => {
     expect(notificationThreadSearch(value)).toBe("");

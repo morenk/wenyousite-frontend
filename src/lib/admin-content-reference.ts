@@ -45,7 +45,10 @@ export function notificationThreadSearch(value: string) {
   const term = value.trim();
   if (!term || Array.from(term).length > 100 || parseNotificationThreadId(term)) return "";
   const text = term.normalize("NFKC");
-  if (/[\\/@?&=%#]/.test(text) || /[a-z0-9_-]{20,}/i.test(text) ||
+  // 仅排除能判定为普通标题的标点。查询参数、路径、编码片段和未知组合仍不外发。
+  const plain = text.replace(/[!?。…]+$/, "").replace(/\bQ&A\b/gi, "QA")
+    .replace(/(\d)%(?=\s|$)/g, "$1").replace(/\s\/(?=\s)/g, " ");
+  if (!plain.trim() || /[\\/@?&=%#]/.test(plain) || /[a-z0-9_-]{20,}/i.test(text) ||
     /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(text) || text.replace(/(\d)\.(?=\d)/g, "$1").includes(".") ||
     /(?:\b(?:https?|wss?|file|data|javascript|mailto|tel|ftp)\s*:|[a-z0-9+.-]+\s*:\S)/i.test(text) ||
     /(?:\b(?:bearer|basic|authorization|api[_ -]?key|password|passwd|token|secret|csrf|cookie|session(?:id)?)\b|密码|口令|验证码|令牌|密钥)(?:\s*:|\s+\S)/i.test(text)) return "";
