@@ -3,7 +3,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Loader2, CheckCheck, ChevronDown } from "lucide-react";
+import { CheckCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useNotifications } from "@/api/hooks/use-notifications";
 import { useNotificationActions } from "@/api/hooks/use-notification-actions";
@@ -14,7 +14,8 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LoadError } from "@/components/shared/load-error";
 import { LoadingState } from "@/components/shared/loading-state";
 import { Button } from "@/components/ui/button";
-import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
+import { canRetryNextPage } from "@/lib/list-query-state";
 import { NOTIFICATION_FILTERS } from "@/lib/notification-filters";
 
 interface NotificationListProps {
@@ -24,26 +25,10 @@ interface NotificationListProps {
 
 export function NotificationList({ type, onTypeChange }: NotificationListProps) {
   const { user } = useAuth();
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    isLoading,
-    isError,
-    refetch,
-  } = useNotifications({ type, userId: user?.id });
+  const query = useNotifications({ type, userId: user?.id });
+  const { data, isLoading, isError, refetch } = query;
   const { notificationCount } = useUnreadCounts();
   const { markAllRead } = useNotificationActions();
-  const loadMoreFailed = Boolean(isFetchNextPageError);
-
-  const sentinelRef = useInfiniteScroll({
-    hasNextPage: !!hasNextPage && !loadMoreFailed,
-    isFetchingNextPage,
-    onLoadMore: fetchNextPage,
-  });
-
   const notifications = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
   const hasUnread = notificationCount > 0;
 
@@ -94,7 +79,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
 
       {isLoading ? (
         <LoadingState label="" className="min-h-0 py-16" />
-      ) : isError ? (
+      ) : isError && !canRetryNextPage(query, notifications.length) ? (
         <LoadError title="通知加载失败" onRetry={() => void refetch()} className="py-16" />
       ) : notifications.length === 0 ? (
         <EmptyState title="暂无通知" />
@@ -104,35 +89,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
             <NotificationItem key={notification.id} notification={notification} />
           ))}
 
-          <div ref={sentinelRef} className="flex items-center justify-center py-2">
-            {isFetchingNextPage && (
-              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-            )}
-            {hasNextPage && !isFetchingNextPage && !loadMoreFailed && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => fetchNextPage()}
-                className="text-xs"
-              >
-                <ChevronDown className="mr-1 h-3.5 w-3.5" />
-                加载更多
-              </Button>
-            )}
-            {loadMoreFailed && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => fetchNextPage()}
-                className="text-xs"
-              >
-                加载失败，重试
-              </Button>
-            )}
-            {!hasNextPage && !loadMoreFailed && (
-              <span className="text-xs text-muted-foreground">没有更多了</span>
-            )}
-          </div>
+          <ListPaginationFooter query={query} />
         </div>
       )}
     </div>
