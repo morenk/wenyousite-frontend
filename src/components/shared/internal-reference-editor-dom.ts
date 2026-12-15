@@ -1,4 +1,4 @@
-import { MENTION_SOURCE_HREF_ATTRIBUTE, MENTION_SOURCE_LABEL_ATTRIBUTE, parseMentionTarget } from "@/lib/mention";
+import { MENTION_SOURCE_HREF_ATTRIBUTE, MENTION_SOURCE_LABEL_ATTRIBUTE, ordinaryUserAnchors, parseMentionTarget } from "@/lib/mention";
 import type { Mark } from "@milkdown/kit/prose/model";
 import type { Transaction } from "@milkdown/kit/prose/state";
 import type { EditorView, MarkView } from "@milkdown/kit/prose/view";
@@ -46,7 +46,8 @@ export function createEditorLinkMarkView(initialMark: Mark): MarkView {
   const reference = setLinkAttributes(dom, mark);
 
   if (!reference) {
-    const isUserLink = Boolean(parseMentionTarget(String(mark.attrs.href ?? ""), "@_"));
+    if (mark.attrs.sourceUserLink) ordinaryUserAnchors.add(dom);
+    const isUserLink = !mark.attrs.sourceUserLink && Boolean(parseMentionTarget(String(mark.attrs.href ?? ""), "@_"));
     const contentDOM = isUserLink ? document.createElement("span") : dom;
     if (contentDOM !== dom) { contentDOM.dataset.editorMentionSource = "true"; dom.append(contentDOM); }
     return {
@@ -60,7 +61,8 @@ export function createEditorLinkMarkView(initialMark: Mark): MarkView {
       },
       update(nextMark) {
         if (nextMark.type !== mark.type || parseInternalReference(String(nextMark.attrs.href ?? ""))
-          || isUserLink !== Boolean(parseMentionTarget(String(nextMark.attrs.href ?? ""), "@_"))) {
+          || nextMark.attrs.sourceUserLink !== mark.attrs.sourceUserLink
+          || isUserLink !== (!nextMark.attrs.sourceUserLink && Boolean(parseMentionTarget(String(nextMark.attrs.href ?? ""), "@_")))) {
           return false;
         }
         mark = nextMark;

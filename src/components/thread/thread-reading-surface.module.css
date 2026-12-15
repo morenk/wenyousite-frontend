@@ -1,0 +1,90 @@
+.surface {
+  container-type: inline-size;
+}
+
+/* 阅读工具只缩放图标，子贴目录沿用原按钮反馈。 */
+.surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:not([data-slot="subthread-switcher"] button):has(> svg:only-child):enabled {
+  translate: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:not([data-slot="subthread-switcher"] button) > svg:only-child {
+    transition: scale var(--motion-fast) var(--ease-standard);
+  }
+
+  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:not([data-slot="subthread-switcher"] button):enabled:active > svg:only-child {
+    scale: 0.9;
+  }
+}
+
+/* 只约束主题阅读的窄内容列，不改变侧轨、字号或控件命中区。 */
+@container (max-width: 22rem) {
+  .surface [data-slot="thread-detail-identity"],
+  .surface [data-slot="thread-document-body"],
+  .surface [data-slot="discussion-row"] {
+    padding-inline: 0.75rem;
+  }
+
+  .surface [data-slot="thread-detail-identity"] h1 {
+    padding-inline: 0 2.25rem;
+    text-align: start;
+  }
+
+  .surface [data-slot="thread-detail-context"] {
+    justify-content: flex-start;
+  }
+
+  .surface [data-slot="thread-detail-toolbar"] {
+    margin-inline: 0.75rem;
+  }
+
+  .surface [data-slot="thread-detail-toolbar"] > div,
+  .surface [data-slot="thread-reading-bar"] {
+    flex-wrap: wrap;
+  }
+
+  .surface [data-slot="subthread-switcher"] {
+    flex-basis: 100%;
+  }
+
+  .surface [data-slot="thread-reading-bar"] {
+    justify-content: space-around;
+    gap: 0.25rem;
+    padding: 0.25rem;
+  }
+
+  .surface [data-slot="thread-reading-title"] {
+    flex-basis: 2.5rem;
+  }
+
+  .surface [data-slot="thread-reading-bar"] > [data-slot="subthread-switcher"] {
+    flex-basis: 7rem;
+  }
+
+  /* 最新、搜索和回顶一起换行，窄栏里不单独留一个图标。 */
+  .surface [data-slot="thread-reading-actions"] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-around;
+    gap: 0.25rem;
+  }
+
+  .surface [aria-label="楼层列表筛选与排序"] [data-slot="select-trigger"] {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* 放大字号后整排图标放不下时，让返回按钮一起参与换行。 */
+@container (max-width: 7.5rem) {
+  .surface [data-slot="thread-reading-title"] {
+    flex-basis: 100%;
+    text-align: center;
+  }
+
+  .surface [data-slot="thread-reading-actions"] {
+    display: contents;
+  }
+}

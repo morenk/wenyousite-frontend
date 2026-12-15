@@ -2,6 +2,7 @@
 
 "use client";
 
+import { useMemo } from "react";
 import { useQueryStates } from "nuqs";
 import { useThreads } from "@/api/hooks/use-threads";
 import type { ThreadSort, ThreadStatusFilter } from "@/api/hooks/use-threads";
@@ -33,7 +34,10 @@ export default function HomePage() {
     status: status ?? undefined,
   });
 
-  const threads = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
+  const threads = useMemo(
+    () => data?.pages.flatMap((page) => page?.data ?? []) ?? [],
+    [data],
+  );
 
   return (
     <PageShell width="feed" className="py-8">
@@ -63,6 +67,7 @@ export default function HomePage() {
 
         <div>
           <ThreadList
+            prioritizeFirstCover
             threads={threads}
             hasNextPage={!!hasNextPage}
             isFetchingNextPage={isFetchingNextPage}

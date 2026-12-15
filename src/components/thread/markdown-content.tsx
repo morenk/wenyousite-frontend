@@ -8,6 +8,7 @@ import { useVisibleTextFonts } from "@/components/editor/use-visible-text-fonts"
 import { normalizeTextColor, remarkTextColor, TEXT_COLOR_MARK } from "@/lib/markdown-text-color";
 import {
   createContext,
+  memo,
   useContext,
   isValidElement,
   useState,
@@ -16,9 +17,10 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { AudioPlayer } from "@/components/shared/audio-player";
 import { findMediaAudio, remarkMediaAudio, type MarkdownMediaAudio } from "@/lib/markdown-audio";
-import { remarkCanonicalMentions } from "@/lib/markdown-mention";
+import { mentionLinkSource, remarkCanonicalMentions } from "@/lib/markdown-mention";
 import { parseMentionTarget } from "@/lib/mention";
 import type { PostDetail } from "@/api/hooks/use-post";
 import { RoleMentionLink } from "./role-mention-link";
@@ -85,13 +87,14 @@ type SpanProps = ComponentProps<"span"> & ExtraProps & {
 
 // 渲染器类型跨父级测量更新保持稳定；展示数据通过 context 更新，不重挂载图片。
 const MarkdownRenderContext = createContext<{
+  markdown: string;
   allowTextFont?: boolean;
   sourcePostId?: string;
   mediaDisplays?: readonly MarkdownMediaDisplay[];
   mediaAudios?: readonly MarkdownMediaAudio[];
   mentionIdentities?: readonly MentionIdentity[];
   diceRollsByNodeId: ReadonlyMap<string, InlineDiceRoll>;
-}>({ diceRollsByNodeId: new Map() });
+}>({ markdown: "", diceRollsByNodeId: new Map() });
 
 function MarkdownAudioRenderer({ node, children, ...props }: ComponentProps<"div"> & ExtraProps) {
   const { mediaAudios } = useContext(MarkdownRenderContext);
@@ -144,9 +147,8 @@ function getInternalMarkdownHref(href: string) {
   return { reference: parseInternalReference(candidate), trailing, candidate };
 }
 
-function MarkdownLink({ href, children, node: _node, ...props }: AnchorProps) {
-  const { mentionIdentities } = useContext(MarkdownRenderContext);
-  void _node;
+function MarkdownLink({ href, children, node, ...props }: AnchorProps) {
+  const { markdown, mentionIdentities } = useContext(MarkdownRenderContext);
   const internalHref = typeof href === "string" ? getInternalMarkdownHref(href) : null;
   if (internalHref?.reference) {
     const childText = getNodeText(children);
@@ -167,7 +169,7 @@ function MarkdownLink({ href, children, node: _node, ...props }: AnchorProps) {
   }
   const label = getNodeText(children).trim();
   const target = parseMentionTarget(href, label);
-  if (target) {
+  if (target && mentionLinkSource(markdown, node?.position)) {
     const projection = findMentionIdentity(target.userId, label.slice(1), mentionIdentities, target.sourceHref);
     if (target.mode === "RP" && projection?.threadId) return <RoleMentionLink key={target.sourceHref + label} target={target} label={label} projection={projection} renderProfileBody={renderPostBody}>{children}</RoleMentionLink>;
     const mappedLabel = "@" + mentionDisplayName(target.userId, label.slice(1), mentionIdentities, target.sourceHref);
@@ -477,7 +479,19 @@ interface MarkdownContentProps {
   markdownContractVersion?: number;
 }
 
-export function MarkdownContent({
+export function MarkdownContent(props: MarkdownContentProps) {
+  return props.mediaAudios?.length
+    ? <AudioMarkdownContent {...props} />
+    : <MarkdownBody {...props} />;
+}
+
+// 音频的生命周期受路径约束。只让含音频的正文订阅路由，切换页面时释放旧播放器。
+function AudioMarkdownContent(props: MarkdownContentProps) {
+  const pathname = usePathname();
+  return <MarkdownBody key={pathname} {...props} />;
+}
+
+const MarkdownBody = memo(function MarkdownBody({
   allowTextFont = false,
   mentionIdentities,
   content,
@@ -526,7 +540,7 @@ export function MarkdownContent({
         size === "compact" && "wenyou-prose-compact",
       )}
     >
-      <MarkdownRenderContext.Provider value={{ allowTextFont, sourcePostId, mediaDisplays, mediaAudios, mentionIdentities, diceRollsByNodeId }}>
+      <MarkdownRenderContext.Provider value={{ markdown: normalizedContent, allowTextFont, sourcePostId, mediaDisplays, mediaAudios, mentionIdentities, diceRollsByNodeId }}>
         <ReactMarkdown
           rehypePlugins={[rehypeRemoveFormattingLineBreaks]}
           remarkPlugins={[
@@ -554,8 +568,7 @@ export function MarkdownContent({
       </MarkdownRenderContext.Provider>
     </div>
   );
-}
-
+});
 
 /** 身份资料只复用原正文渲染，不带作者、时间或楼层操作。 */
 export function renderPostBody(post: PostDetail) {

@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createReaderClipboardPayload } from "@/lib/site-clipboard";
 import { MarkdownContent } from "../markdown-content";
 
 const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown>, read: vi.fn(), clear: vi.fn(), retry: vi.fn() }));
@@ -61,3 +62,16 @@ test.each(["*白鸦*", "反`号`", "&amp;"])("阅读角色昵称%s保持原字�
   view.rerender(<MarkdownContent content={"[@" + nickname + "](" + href + ")"} mentionIdentities={[{ ...identity, displayName: "账号", identityId: null }]} />);
   expect(screen.getByRole("link", { name: "@账号" })).toHaveAttribute("data-wenyou-mention-source-label", "@" + nickname);
 });
+
+test.each(["**@旧同名**", "*@旧同名*", "~~@旧同名~~", "`@旧同名`", "\\@旧同名"])(
+  "阅读和复制时 %s 只是普通链接，不能借用同址提及的身份",
+  (label) => {
+    const source = "[" + label + "](" + href + ") 与 [@旧同名](" + href + ")";
+    const { container } = render(<MarkdownContent content={source} mentionIdentities={[projection]} />);
+    const [ordinary, actual] = screen.getAllByRole("link");
+    expect(ordinary).toHaveAttribute("href", href);
+    expect(ordinary).not.toHaveAttribute("data-wenyou-mention-source-href");
+    expect(actual).toHaveAttribute("data-wenyou-mention-source-label", "@旧同名");
+    expect(createReaderClipboardPayload(container).html.match(/data-wenyou-mention-source-href=/gu)).toHaveLength(1);
+  },
+);

@@ -22,47 +22,35 @@ export interface ParsedDiceNotation {
 export function parseDiceNotation(input: string): ParsedDiceNotation | null {
   const match = /^\s*(?:(\d+)\s*)?[dD]\s*(\d+)(?:\s*([+-])\s*(\d+))?\s*$/.exec(input);
   if (!match) return null;
-  const quantity = Number(match[1] ?? 1);
-  const sides = Number(match[2]);
-  const magnitude = Number(match[4] ?? 0);
-  const modifier = match[3] === "-" ? -magnitude : magnitude;
-  if (
-    !Number.isSafeInteger(quantity) ||
-    quantity < DICE_NOTATION_LIMITS.quantity.minimum ||
-    quantity > DICE_NOTATION_LIMITS.quantity.maximum ||
-    !Number.isSafeInteger(sides) ||
-    sides < DICE_NOTATION_LIMITS.sides.minimum ||
-    sides > DICE_NOTATION_LIMITS.sides.maximum ||
-    !Number.isSafeInteger(modifier) ||
-    modifier < DICE_NOTATION_LIMITS.modifier.minimum ||
-    modifier > DICE_NOTATION_LIMITS.modifier.maximum
-  ) {
-    return null;
-  }
-  const modifierText = modifier > 0 ? `+${modifier}` : modifier < 0 ? `${modifier}` : "";
-  return {
-    notation: `${quantity}d${sides}${modifierText}`,
-    quantity,
-    sides,
-    modifier,
-  };
+  return parseDiceFields({
+    quantity: match[1] ?? "1",
+    sides: match[2],
+    modifier: (match[3] ?? "") + (match[4] ?? ""),
+  });
 }
 
-/** 将结构化输入组合为规范表达式；最终约束仍由后端在发布时校验。 */
+/** 只接受十进制整数；浏览器 number 输入会把未完成的数值变成空字符串。 */
+export function parseDiceField(field: keyof DiceExpressionInput, raw: string): number | null {
+  const input = raw.trim();
+  if (field === "modifier" && !input) return 0;
+  if (!(field === "modifier" ? /^[+-]?\d+$/u : /^\d+$/u).test(input)) return null;
+  const value = Number(input);
+  const { minimum, maximum } = DICE_NOTATION_LIMITS[field];
+  return Number.isSafeInteger(value) && value >= minimum && value <= maximum ? value : null;
+}
+
+function parseDiceFields(input: DiceExpressionInput): ParsedDiceNotation | null {
+  const quantity = parseDiceField("quantity", input.quantity);
+  const sides = parseDiceField("sides", input.sides);
+  const modifier = parseDiceField("modifier", input.modifier);
+  if (quantity === null || sides === null || modifier === null) return null;
+  const suffix = modifier > 0 ? `+${modifier}` : modifier < 0 ? String(modifier) : "";
+  return { notation: `${quantity}d${sides}${suffix}`, quantity, sides, modifier };
+}
+
+/** 结构化输入与正文骰子使用相同的数值范围和规范写法。 */
 export function composeDiceNotation(input: DiceExpressionInput): string | null {
-  const quantity = input.quantity.trim();
-  const sides = input.sides.trim();
-  const modifier = input.modifier.trim();
-  if (!/^\d+$/u.test(quantity) || !/^\d+$/u.test(sides) || !/^[+-]?\d+$/u.test(modifier)) {
-    return null;
-  }
-  const modifierValue = Number(modifier);
-  const modifierText = modifierValue > 0
-    ? `+${modifierValue}`
-    : modifierValue < 0
-      ? String(modifierValue)
-      : "";
-  return parseDiceNotation(`${quantity}d${sides}${modifierText}`)?.notation ?? null;
+  return parseDiceFields(input)?.notation ?? null;
 }
 
 export function getDiceNotationError(input: string): string | null {

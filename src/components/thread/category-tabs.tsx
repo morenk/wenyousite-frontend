@@ -7,6 +7,9 @@ import { useThreadCategories } from "@/api/hooks/use-thread-categories";
 
 const ALL_CATEGORIES = "__ALL_CATEGORIES__";
 
+const categoryTabClass =
+  "group/category h-8 shrink-0 flex-none rounded-[var(--radius-control)] border-0 px-3 py-1 text-[0.8125rem] font-semibold after:hidden hover:bg-card/60 data-active:bg-primary/50 data-active:text-brand-strong";
+
 interface CategoryTabsProps {
   selected?: string;
   onChange: (category: string | undefined) => void;
@@ -34,7 +37,7 @@ export function CategoryTabs({ selected, onChange }: CategoryTabsProps) {
       >
         <TabsTrigger
           value={ALL_CATEGORIES}
-          className="group/category h-8 shrink-0 flex-none rounded-[var(--radius-control)] border-0 px-3 py-1 text-[0.8125rem] font-medium after:hidden hover:bg-card/60 data-active:bg-card data-active:font-bold data-active:ring-1 data-active:ring-border"
+          className={categoryTabClass}
         >
           全部
         </TabsTrigger>
@@ -42,7 +45,7 @@ export function CategoryTabs({ selected, onChange }: CategoryTabsProps) {
           <TabsTrigger
             key={category.id}
             value={category.slug}
-            className="group/category h-8 shrink-0 flex-none rounded-[var(--radius-control)] border-0 px-3 py-1 text-[0.8125rem] font-medium after:hidden hover:bg-card/60 data-active:bg-card data-active:font-bold data-active:ring-1 data-active:ring-border"
+            className={categoryTabClass}
           >
             {category.name}
           </TabsTrigger>

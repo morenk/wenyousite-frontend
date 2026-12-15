@@ -82,5 +82,6 @@ describe("AppContextRail", () => {
     expect(screen.getByRole("link", { name: "注册" })).toHaveAttribute("href", "/register");
     expect(screen.getByRole("link", { name: "登录" })).toHaveAttribute("href", "/login");
     expect(screen.queryByRole("navigation", { name: "账户快捷入口" })).toBeNull();
+    expect(screen.queryByText("登录温油站")).not.toBeInTheDocument();
   });
 });

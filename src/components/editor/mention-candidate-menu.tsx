@@ -1,11 +1,16 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState, useRef, type MouseEvent as ReactMouseEvent } from "react";
+import { useLayoutEffect, useState, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { UserIdentitySummary } from "@/components/shared/user-identity-summary";
 import type { MediaDisplay } from "@/lib/media-display";
+import { useEditorVisualViewport } from "./use-editor-visual-viewport";
+
+const maxMenuHeight = 320;
+const margin = 8;
+const caretGap = 4;
 
 export interface MentionMenuItem {
   id: string;
@@ -20,7 +25,7 @@ export interface MentionMenuItem {
 }
 
 interface MentionCandidateMenuProps {
-  position: { top: number; left: number } | null;
+  position: { top: number; bottom: number; left: number } | null;
   items: MentionMenuItem[];
   activeIndex: number;
   pending: boolean;
@@ -42,19 +47,39 @@ export function MentionCandidateMenu({
   onSelect,
 }: MentionCandidateMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [viewportWidth, setViewportWidth] = useState(0);
+  const open = Boolean(position);
+  const viewport = useEditorVisualViewport(open);
+  const [rootWidth, setRootWidth] = useState(0);
   useLayoutEffect(() => {
-    const measure = () => setViewportWidth(Math.min(document.documentElement.clientWidth, document.documentElement.getBoundingClientRect().width));
+    if (!open) return;
+    const root = document.documentElement;
+    const measure = () => setRootWidth(Math.min(root.clientWidth || innerWidth, root.getBoundingClientRect().width || innerWidth));
     measure();
     window.addEventListener("resize", measure);
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
-    observer?.observe(document.documentElement);
+    observer?.observe(root);
     return () => { window.removeEventListener("resize", measure); observer?.disconnect(); };
-  }, []);
-  useEffect(() => {
-    menuRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
-  }, [activeIndex, items, position?.top, position?.left]);
+  }, [open]);
+
+  const viewportTop = viewport?.y ?? 0;
+  const above = (position?.top ?? 0) - viewportTop - margin - caretGap;
+  const below = position ? viewportTop + (viewport?.height ?? window.innerHeight) - position.bottom - margin - caretGap : 0;
+  const openAbove = below < maxMenuHeight && above > below;
+  const maxHeight = Math.max(0, Math.min(maxMenuHeight, openAbove ? above : below));
+  const activeId = items[activeIndex]?.id;
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const row = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!menu || !row) return;
+    // 仅滚动列表，不移动页面；手动滚动时不因同一候选重绘而抢回位置。
+    const top = row.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (top < menu.scrollTop) menu.scrollTop = top;
+    else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
+  }, [activeIndex, activeId, maxHeight]);
   if (!position) return null;
+  const left = (viewport?.x ?? 0) + margin;
+  const maxWidth = Math.max(0, Math.min(rootWidth, viewport?.width ?? rootWidth) - 2 * margin);
   const duplicateOrdinals = new Map<string, number>();
   for (const item of items) {
     if (!item.accountUsername) continue;
@@ -67,8 +92,14 @@ export function MentionCandidateMenu({
       ref={menuRef}
       role="listbox"
       aria-label="艾特候选"
-      className="fixed z-[var(--layer-nested-popup)] w-[min(18rem,calc(100vw-1rem))] overflow-y-auto rounded-[var(--radius-panel)] border border-border bg-popover p-1 text-popover-foreground shadow-popover"
-      style={{ top: position.top, maxWidth: Math.max(0, viewportWidth - 16), left: "clamp(8px, " + position.left + "px, calc(" + viewportWidth + "px - min(18rem, " + Math.max(0, viewportWidth - 16) + "px) - 8px))", maxHeight: Math.min(320, Math.max(44, window.innerHeight - position.top - 8)) }}
+      className="fixed z-[var(--layer-nested-popup)] w-[min(18rem,calc(100vw-1rem))] overflow-y-auto overscroll-y-contain rounded-[var(--radius-panel)] border border-border bg-popover p-1 text-popover-foreground shadow-popover"
+      style={{
+        top: openAbove ? position.top - caretGap : position.bottom + caretGap,
+        transform: openAbove ? "translateY(-100%)" : undefined,
+        maxHeight,
+        maxWidth,
+        left: "clamp(" + left + "px, " + position.left + "px, calc(" + (left + maxWidth) + "px - min(18rem, " + maxWidth + "px)))",
+      }}
     >
       {pending && (
         <div className="flex items-center gap-2 px-2.5 py-2 text-sm text-muted-foreground" role="status">

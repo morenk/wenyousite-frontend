@@ -1,15 +1,15 @@
 import { commandsCtx } from "@milkdown/core";
 import { insertHrCommand } from "@milkdown/kit/preset/commonmark";
-import { closeHistory } from "@milkdown/kit/prose/history";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { EditorState, NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Command } from "@milkdown/kit/prose/state";
 import { liftTarget } from "@milkdown/kit/prose/transform";
 import { $prose } from "@milkdown/kit/utils";
+import { dispatchBlockFormat } from "./editor-block-commands";
 import { AUTO_TRAILING_PARAGRAPH } from "./editor-trailing-paragraph";
 
 /** 替换精确选区，分隔线独占顶层块；光标落在其后的可编辑正文。 */
-export const insertEditorDivider: Command = (state, dispatch) => {
-  const tr = closeHistory(state.tr).replaceSelectionWith(state.schema.nodes.hr!.create());
+export const insertEditorDivider: Command = (state, dispatch, view) => {
+  const tr = state.tr.replaceSelectionWith(state.schema.nodes.hr!.create());
   let inserted = -1;
   // replaceRangeWith 在段尾可能把插入点移到块外，以真实 step 的新区间定位。
   tr.mapping.maps.forEach((map, index) => map.forEach((_from, _to, start, end) => {
@@ -41,8 +41,12 @@ export const insertEditorDivider: Command = (state, dispatch) => {
   }
   const following = Selection.findFrom(tr.doc.resolve(after), 1, true);
   if (!(following instanceof TextSelection)) return false;
-  tr.setSelection(following);
-  dispatch?.(tr.scrollIntoView());
+  if (tr.doc.eq(state.doc)) {
+    // 再次插入选中的分隔线只需把光标送到后文，避免相同的替换步骤清除重做记录。
+    dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, following.from)).scrollIntoView());
+  } else {
+    dispatchBlockFormat(tr.setSelection(following).scrollIntoView(), dispatch, view);
+  }
   return true;
 };
 

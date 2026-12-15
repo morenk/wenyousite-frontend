@@ -86,7 +86,7 @@ function AppChromeFrame({
       <div
       data-slot="app-chrome"
       data-mode={mode}
-      className="mx-auto grid min-h-screen w-full max-w-chrome-workspace grid-cols-[3rem_minmax(0,1fr)_3rem] items-start gap-1 px-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_4rem] sm:gap-2 sm:px-3 lg:grid-cols-[4.5rem_minmax(0,1fr)_14rem] xl:grid-cols-[4.5rem_minmax(0,1fr)_17rem]"
+      className="group/chrome mx-auto grid min-h-screen w-full max-w-chrome-workspace grid-cols-[3rem_minmax(0,1fr)_3rem] items-start gap-1 px-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_4rem] sm:gap-2 sm:px-3 lg:grid-cols-[4.5rem_minmax(0,1fr)_14rem] xl:grid-cols-[4.5rem_minmax(0,1fr)_17rem]"
     >
       <NavBar compact />
       <main className="min-w-0">

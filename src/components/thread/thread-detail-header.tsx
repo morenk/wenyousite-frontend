@@ -5,7 +5,6 @@
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { copyToolText } from "@/lib/tools/clipboard";
 import { cn } from "@/lib/utils";
@@ -174,10 +173,10 @@ export function ThreadDetailHeader({
         <header data-slot="thread-detail-header">
           <div
             data-slot="thread-detail-identity"
-            className="px-4 py-4 sm:px-5 sm:py-5"
+            className="px-5 py-4 sm:px-6 sm:py-5"
           >
             <div className="relative">
-              <h1 className="px-10 text-center font-display text-[1.375rem] font-medium leading-8 tracking-[0.01em] text-foreground sm:text-2xl sm:leading-9">
+              <h1 className="break-words px-10 text-center text-balance font-display text-[1.375rem] font-medium leading-8 tracking-[0.01em] text-foreground sm:text-[1.75rem] sm:leading-10">
                 {thread.title}
               </h1>
 
@@ -210,7 +209,7 @@ export function ThreadDetailHeader({
               <div
                 data-slot="thread-detail-context"
                 aria-label="主题标签"
-                className="mt-0.5 flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-0.5 font-utility text-[11px] leading-5 text-muted-foreground sm:text-xs"
+                className="mt-1.5 flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-utility text-[11px] leading-5 text-muted-foreground sm:text-xs"
               >
                 {thread.topicTags.map(({ tag }) => (
                   <TopicTagLink key={tag.id} tag={tag} appearance="plain" />
@@ -220,7 +219,9 @@ export function ThreadDetailHeader({
           </div>
           <div
             data-slot="thread-detail-toolbar"
-            className="mx-3 rounded-[var(--radius-control)] bg-muted/40 px-2 py-1.5 sm:mx-5"
+            className={onSubthreadChange && subthreads.length > 1
+              ? "mx-3 rounded-[var(--radius-control)] bg-muted/40 px-2 py-1.5 sm:mx-5"
+              : "mx-5 border-b border-border/60 pb-4 sm:mx-6"}
           >
             <div className="flex min-w-0 items-center gap-1.5">
               {onSubthreadChange ? (
@@ -263,7 +264,7 @@ export function ThreadDetailHeader({
                         onClick={onJumpToLatest}
                         className={actionButtonClassName}
                       >
-                        <WenyouIcon id="navigation.explore" className="size-4" />
+                        <WenyouIcon id="navigation.explore" className="size-4.5" />
                       </Button>
                     </Tooltip>
                   ) : null}
@@ -282,7 +283,7 @@ export function ThreadDetailHeader({
                           isSearchOpen && "bg-accent text-foreground",
                         )}
                       >
-                        <Search className="h-4 w-4" />
+                        <WenyouIcon id="action.search" className="size-4.5" />
                       </Button>
                     </Tooltip>
                   ) : null}

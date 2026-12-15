@@ -33,7 +33,7 @@ export function ThreadComposerEntry({
   if (!user) {
     return (
       <div className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
-        <Button variant="outline" size="sm" onClick={() => redirectToLogin()}>
+        <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal text-left" onClick={() => redirectToLogin()}>
           <LogIn className="mr-1.5 h-4 w-4" />
           登录后参与讨论
         </Button>

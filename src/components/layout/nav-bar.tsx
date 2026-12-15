@@ -95,7 +95,11 @@ export function NavBar({
 
       <div className="mt-auto grid gap-2 border-t border-border pt-4">
         <ThemeMenu compact={compact} />
-        <div className={cn("grid gap-2", !user && !compact && "xl:hidden")}>
+        <div className={cn(
+          "grid gap-2",
+          !user && !compact && "xl:hidden",
+          !user && compact && "max-lg:group-has-[[data-slot=guest-shortcuts]]/chrome:hidden",
+        )}>
           {user ? (
             <>
               <Tooltip content="个人主页" side="right">

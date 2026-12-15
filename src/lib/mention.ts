@@ -88,12 +88,15 @@ export function getMentionUserId(
   return parseMentionTarget(href, label)?.userId ?? null;
 }
 
+// 仅在活跃编辑器中记住普通用户链接，绝不把内部标志写入 HTML 或剪贴板。
+export const ordinaryUserAnchors = new WeakSet<HTMLAnchorElement>();
+
 /** 标记编辑器内已有及新插入的提及链接，使光标不能进入并修改稳定实体。 */
 export function markEditorMentionAnchors(root: ParentNode, identities?: readonly MentionIdentity[]): number {
   let marked = 0;
   const anchors = root instanceof HTMLAnchorElement ? [root] : root.querySelectorAll<HTMLAnchorElement>("a[href]");
   anchors.forEach((anchor) => {
-    const userId = getMentionUserId(
+    const userId = ordinaryUserAnchors.has(anchor) ? null : getMentionUserId(
       anchor.getAttribute("href"),
       anchor.textContent,
     );

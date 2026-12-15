@@ -1,6 +1,7 @@
 import { CrepeBuilder } from "@milkdown/crepe/builder";
 import { editorViewCtx, parserCtx, serializerCtx } from "@milkdown/core";
-import { undo } from "@milkdown/kit/prose/history";
+import { redo, undo } from "@milkdown/kit/prose/history";
+import { TextSelection } from "@milkdown/kit/prose/state";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { configureEditorMarkdownSerializer, createEditorMarkdownBridge } from "../milkdown-markdown-codec";
 
@@ -39,6 +40,79 @@ afterEach(() => vi.useRealTimers());
 afterAll(async () => { await new Promise((resolve) => setTimeout(resolve, 3_100)); });
 
 for (const key of ["Backspace", "Delete"]) {
+  test(`${key} 撤销后立即扩选，使用浏览器的新范围`, async () => {
+    const editor = await createEditor();
+    const selection = document.getSelection()!;
+    try {
+      const { view } = editor;
+      const initial = view.state.doc;
+      const end = initial.content.size - 1;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(initial, end, end - 1)));
+      view.dispatch(view.state.tr.deleteSelection());
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(initial)).toBe(true);
+      const range = document.createRange();
+      range.selectNodeContents(view.dom);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(view.state.selection.from).toBe(end - 1);
+      const event = new KeyboardEvent("keydown", { key });
+      view.someProp("handleDOMEvents", handlers => handlers.keydown?.(view, event));
+      expect(view.state.selection.from).toBe(1);
+      expect(view.state.selection.to).toBe(end);
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      selection.removeAllRanges();
+      await editor.destroy();
+    }
+  });
+
+  test(`${key} 紧跟浏览器选区变化时按新范围删除`, async () => {
+    const editor = await createEditor();
+    const selection = document.getSelection()!;
+    try {
+      const { view } = editor;
+      const end = view.state.doc.content.size - 1;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
+      const { node, offset } = view.domAtPos(end, -1);
+      const range = document.createRange();
+      range.setStart(node, offset - 1);
+      range.setEnd(node, offset);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(selection.toString()).toBe("文");
+      expect(view.state.selection.empty).toBe(true);
+      // 同一帧内还没收到 selectionchange，先调用编辑器的按键前置处理。
+      const event = new KeyboardEvent("keydown", { key });
+      view.someProp("handleDOMEvents", handlers => handlers.keydown?.(view, event));
+      expect(view.state.selection.from).toBe(end - 1);
+      expect(view.state.selection.to).toBe(end);
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      selection.removeAllRanges();
+      await editor.destroy();
+    }
+  });
+
+  test(`${key} 删除刚选中的新文字时，撤销只恢复选区，重做不改其余正文`, async () => {
+    const editor = await createEditor();
+    try {
+      const { view } = editor;
+      const before = view.state.doc;
+      const end = before.content.size - 1;
+      view.dispatch(view.state.tr.insertText("续", end));
+      const typed = view.state.doc;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(typed, end + 1, end)));
+      editor.keydown(key, false);
+      if (!view.state.selection.empty) view.dispatch(view.state.tr.deleteSelection());
+      expect(view.state.doc.eq(before)).toBe(true);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(typed)).toBe(true);
+      expect(redo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(before)).toBe(true);
+    } finally { await editor.destroy(); }
+  });
+
   test(`${key} 长按时立即删除文字，松键只编码最后状态一次`, async () => {
     const editor = await createEditor();
     try {

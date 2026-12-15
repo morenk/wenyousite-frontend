@@ -223,6 +223,30 @@ for (const source of ["甲乙", "> 甲乙", "## 甲乙", "* 甲乙"]) {
   });
 }
 
+test("选中已有分隔线再插入时移到后文，保留重做且继续输入不覆盖分隔线", async () => {
+  await withEditor("甲\n\n---\n\n乙", ctx => {
+    const view = ctx.get(editorViewCtx);
+    select(ctx, textPosition(ctx, "乙"));
+    view.dispatch(view.state.tr.insertText("旧"));
+    expect(undo(view.state, view.dispatch)).toBe(true);
+    const repeat = () => {
+      const { doc } = view.state;
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(doc, doc.firstChild!.nodeSize)));
+      expect(ctx.get(commandsCtx).call(insertHrCommand.key)).toBe(true);
+      expect(view.state.doc.eq(doc)).toBe(true);
+      expect(view.state.selection).toBeInstanceOf(TextSelection);
+      expect(view.state.selection.from).toBe(textPosition(ctx, "乙"));
+    };
+    repeat();
+    expect(redo(view.state, view.dispatch)).toBe(true);
+    expect(saved(ctx)).toBe("甲\n\n---\n\n旧乙");
+    expect(undo(view.state, view.dispatch)).toBe(true);
+    repeat();
+    view.dispatch(view.state.tr.insertText("接"));
+    expect(saved(ctx)).toBe("甲\n\n---\n\n接乙");
+  });
+});
+
 test("分隔线插入末尾无额外作者空行，后续输入进入正文", async () => {
   await withEditor("甲乙", ctx => {
     const view = ctx.get(editorViewCtx);
@@ -328,5 +352,126 @@ test("引用中插分隔线保留前后引用，不新增作者空行", async ()
     expect(view.state.selection.$from.parent.textContent).toBe("乙");
     view.dispatch(view.state.tr.insertText("新"));
     roundtrip(ctx, "> 甲\n\n---\n\n> 新乙");
+  });
+});
+
+for (const [command, name] of [
+  [toggleStrongCommand, "strong"], [toggleEmphasisCommand, "emphasis"],
+  [toggleStrikethroughCommand, "strike_through"], [toggleInlineCodeCommand, "inlineCode"],
+] as const) {
+  test(`${name} 在真实编辑器只切换文字与普通外链，保留角色、传送门与反向选区`, async () => {
+    const role = "/users/user-peer?rpIdentityId=c00000000000000000000000b";
+    const portal = "/threads/cmsewdo0h000x7qv6aa77ll1v";
+    const external = "https://example.com/a";
+    const source = `甲[外链](${external})[@同名](${role})[路标](${portal})乙`;
+    await withEditor(source, ctx => {
+      const view = ctx.get(editorViewCtx);
+      const end = textPosition(ctx, "乙", 1);
+      select(ctx, end, 1);
+      const before = view.state;
+      expect(ctx.get(commandsCtx).call(command.key)).toBe(true);
+      const formatted = saved(ctx);
+      const reopened = ctx.get(parserCtx)(prepareEditorMarkdown(formatted, capabilities));
+      for (const doc of [view.state.doc, reopened]) {
+        expect(doc.textContent).toBe("甲外链@同名路标乙");
+        const links: string[] = [];
+        doc.descendants(node => {
+          if (!node.isText) return;
+          const href = node.marks.find(mark => mark.type.name === "link")?.attrs.href;
+          if (href) links.push(href);
+          expect(node.marks.some(mark => mark.type.name === name)).toBe(!href || href === external);
+        });
+        expect(links).toEqual([external, role, portal]);
+      }
+      expect(isInlineStyleActive(view.state, name)).toBe(true);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(before.doc)).toBe(true);
+      expect(view.state.selection.eq(before.selection)).toBe(true);
+      expect(redo(view.state, view.dispatch)).toBe(true);
+      roundtrip(ctx, formatted);
+      expect(ctx.get(commandsCtx).call(command.key)).toBe(true);
+      roundtrip(ctx, source);
+    });
+  });
+
+  test(`光标切换 ${name} 隔开前后输入，连续键入只撤销一次`, async () => {
+    await withEditor("甲", ctx => {
+      const view = ctx.get(editorViewCtx);
+      select(ctx, 2);
+      view.dispatch(view.state.tr.insertText("前"));
+      const typed = view.state.doc;
+      expect(ctx.get(commandsCtx).call(command.key)).toBe(true);
+      view.dispatch(view.state.tr.insertText("连"));
+      expect(view.state.doc.rangeHasMark(3, 4, view.state.schema.marks[name]!)).toBe(true);
+      view.dispatch(view.state.tr.insertText("续"));
+      const after = view.state.doc;
+      expect(after.rangeHasMark(4, 5, view.state.schema.marks[name]!)).toBe(true);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(typed)).toBe(true);
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      expect(saved(ctx)).toBe("甲");
+      expect(redo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(typed)).toBe(true);
+      expect(redo(view.state, view.dispatch)).toBe(true);
+      expect(view.state.doc.eq(after)).toBe(true);
+    });
+  });
+}
+
+for (const [label, source, run] of [
+  ["标题", "甲", (ctx: Ctx) => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 2)],
+  ["正文", "## 甲", (ctx: Ctx) => ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 1)],
+  ["取消引用", "> 甲", toggle],
+  ["居中", "甲", (ctx: Ctx) => setSelectedTextAlignment(ctx.get(editorViewCtx), "center")],
+  ["分隔线", "甲", (ctx: Ctx) => ctx.get(commandsCtx).call(insertHrCommand.key)],
+] as const) {
+  test(`段尾输入、${label}和后续输入分步撤销及重做`, async () => {
+    await withEditor(source, ctx => {
+      const view = ctx.get(editorViewCtx);
+      select(ctx, textPosition(ctx, "甲", 1));
+      view.dispatch(view.state.tr.insertText("前"));
+      const typed = saved(ctx);
+      run(ctx);
+      const formatted = saved(ctx);
+      expect(formatted).not.toBe(typed);
+      view.dispatch(view.state.tr.insertText("续"));
+      const after = saved(ctx);
+      expect(after).toContain("续");
+      for (const expected of [formatted, typed, source]) {
+        expect(undo(view.state, view.dispatch)).toBe(true);
+        expect(saved(ctx)).toBe(expected);
+      }
+      for (const expected of [typed, formatted, after]) {
+        expect(redo(view.state, view.dispatch)).toBe(true);
+        expect(saved(ctx)).toBe(expected);
+      }
+    });
+  });
+}
+
+test("重复设置同级标题保留已有重做记录", async () => {
+  await withEditor("## 甲乙", ctx => {
+    const view = ctx.get(editorViewCtx);
+    select(ctx, 2);
+    view.dispatch(view.state.tr.insertText("中"));
+    expect(undo(view.state, view.dispatch)).toBe(true);
+    expect(ctx.get(commandsCtx).call(wrapInHeadingCommand.key, 2)).toBe(true);
+    expect(redo(view.state, view.dispatch)).toBe(true);
+    expect(saved(ctx)).toBe("## 甲中乙");
+  });
+});
+
+test.each(["正文", "## 标题"])("%s 空操作不拆散连续输入", async source => {
+  await withEditor(source, ctx => {
+    const view = ctx.get(editorViewCtx);
+    select(ctx, 2);
+    view.dispatch(view.state.tr.insertText("前"));
+    expect(ctx.get(commandsCtx).call(wrapInHeadingCommand.key, source.startsWith("#") ? 2 : 1)).toBe(true);
+    view.dispatch(view.state.tr.insertText("后"));
+    const after = view.state.doc;
+    expect(undo(view.state, view.dispatch)).toBe(true);
+    expect(saved(ctx)).toBe(source);
+    expect(redo(view.state, view.dispatch)).toBe(true);
+    expect(view.state.doc.eq(after)).toBe(true);
   });
 });
