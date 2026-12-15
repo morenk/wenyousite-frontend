@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import MarkdownIt from "markdown-it";
+import { describe, expect, test, vi } from "vitest";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
 
 const NODE_ID = "0f16151d-6e9e-415d-b9ae-c91829a52888";
@@ -73,4 +74,17 @@ test.each(["*白鸦*", "反`号`", "&amp;"])("角色昵称%s在摘要中按字�
   const source = "😀***[@" + nickname + "](" + href + ")***";
   expect(formatMarkdownPreview(source)).toBe("😀[@" + nickname + "]");
   expect(formatMarkdownPreview(source, { mentionIdentities: [{ userId: "u1", label: nickname, sourceHref: href, displayName: "账号", identityId: null }] })).toBe("😀[@账号]");
+});
+
+test("首屏普通摘要只解析一轮，保留格式、链接与换行处理", () => {
+  const parse = vi.spyOn(MarkdownIt.prototype, "parse");
+  try {
+    for (let i = 0; i < 20; i++) {
+      const text = "**主题" + i + "**\r\n文字 [原文](https://example.com)";
+      expect(formatMarkdownPreview(text)).toBe("主题" + i + " 文字 [原文]");
+    }
+    expect(parse).toHaveBeenCalledTimes(20);
+  } finally {
+    parse.mockRestore();
+  }
 });

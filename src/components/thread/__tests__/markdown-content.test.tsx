@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 /** MarkdownContent 组件测试：图片约束尺寸、中图替换、lightbox 交互 */
 
-import { describe, test, expect, afterEach } from "vitest";
+import * as markdown from "@/lib/markdown";
+import { describe, test, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MarkdownContent } from "@/components/thread/markdown-content";
@@ -667,4 +668,24 @@ test("骰子详情跨父重渲染保留打开状态并读取最新结果", async
   rerender(<MarkdownContent content={DICE_MARKER} diceRolls={[{ ...roll, results: [15], total: 15 }]} />);
   expect(screen.getByRole("button", { name: "骰子 1d20，总计 15" })).toHaveAttribute("aria-expanded", "true");
   expect(within(screen.getByRole("dialog", { name: "骰子结果" })).getByLabelText("第 1 枚，15 点")).toBeInTheDocument();
+});
+
+test("阅读位置变化不重复解析不变的楼层，正文修改仍即时生效", () => {
+  const prepare = vi.spyOn(markdown, "prepareMarkdownForReader");
+  try {
+    const view = (position: number, content: string) => (
+      <section data-position={position}>
+        <MarkdownContent content={content} allowTextFont sourcePostId="floor-1" />
+      </section>
+    );
+    const { rerender } = render(view(0, "**旧正文**"));
+    for (let i = 1; i <= 10; i++) rerender(view(i, "**旧正文**"));
+    expect(prepare).toHaveBeenCalledTimes(1);
+    rerender(view(10, "**新正文**"));
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("新正文").tagName).toBe("STRONG");
+    expect(screen.queryByText("旧正文")).toBeNull();
+  } finally {
+    prepare.mockRestore();
+  }
 });

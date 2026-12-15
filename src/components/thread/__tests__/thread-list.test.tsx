@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
+import * as preview from "@/lib/markdown-preview";
 import { ThreadList } from "@/components/thread/thread-list";
 import type { ThreadCardData } from "@/api/hooks/use-threads";
 
@@ -260,3 +261,47 @@ describe("ThreadList", () => {
    rerender(<ThreadList {...props} error={{ code: 40100 }} />);
    expect(screen.queryByText("测试帖")).not.toBeInTheDocument();
  });
+
+test("追加分页只处理新增和更新的主题摘要", () => {
+  const format = vi.spyOn(preview, "formatMarkdownPreview");
+  try {
+    const client = new QueryClient();
+    const rows = Array.from({ length: 20 }, (_, index) => ({
+      ...sampleThread, id: String(index), preview: "摘要" + index,
+    }));
+    const list = (threads: ThreadCardData[], pending = false) => (
+      <QueryClientProvider client={client}>
+        <ThreadList threads={threads} isLoading={false} error={null} hasNextPage
+          isFetchingNextPage={pending} onLoadMore={vi.fn()} onRetry={vi.fn()} />
+      </QueryClientProvider>
+    );
+    const { rerender } = testingLibraryRender(list(rows));
+    expect(format).toHaveBeenCalledTimes(20);
+    rerender(list(rows, true));
+    rerender(list([...rows, { ...sampleThread, id: "20", preview: "新主题摘要" }]));
+    expect(screen.getByText("新主题摘要")).toBeInTheDocument();
+    expect(format).toHaveBeenCalledTimes(21);
+    rerender(list([...rows, { ...sampleThread, id: "0", preview: "已编辑" }]));
+    expect(screen.getByText("已编辑")).toBeInTheDocument();
+    expect(screen.queryByText("摘要0")).toBeNull();
+    expect(format).toHaveBeenCalledTimes(22);
+  } finally {
+    format.mockRestore();
+  }
+});
+
+test("首页只提升第一张卡片的可信静态封面加载优先级", () => {
+  const threads = ["甲", "乙"].map((id) => ({
+    ...sampleThread, id, coverImages: ["/" + id + ".gif"],
+    coverMedia: { url: "/" + id + ".gif", animated: true, posterUrl: "/" + id + ".webp" },
+  }));
+  const { container } = render(
+    <ThreadList threads={threads} prioritizeFirstCover isLoading={false} error={null}
+      hasNextPage={false} isFetchingNextPage={false} onLoadMore={vi.fn()} onRetry={vi.fn()} />,
+  );
+  const [first, second] = container.querySelectorAll("img[data-cover-poster]");
+  expect(first).toHaveAttribute("fetchpriority", "high");
+  expect(second).not.toHaveAttribute("fetchpriority", "high");
+  expect(second).toHaveAttribute("loading", "lazy");
+  expect(container.querySelector("[data-cover-animation]")).toBeNull();
+});

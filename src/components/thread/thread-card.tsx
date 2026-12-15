@@ -2,6 +2,7 @@
 
 "use client";
 
+import { memo } from "react";
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
 import { Fuel, LockKeyhole, MessageSquare, Users } from "lucide-react";
@@ -24,9 +25,10 @@ export type ThreadCardViewData = ThreadCardData;
 
 interface ThreadCardProps {
   thread: ThreadCardViewData;
+  prioritizeCover?: boolean;
 }
 
-export function ThreadCard({ thread }: ThreadCardProps) {
+export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover }: ThreadCardProps) {
   const prefetchFloors = usePrefetchFloors();
   const coverImage = thread.coverImages[0] ?? null;
   const formattedPreview = formatMarkdownPreview(thread.preview);
@@ -107,7 +109,9 @@ export function ThreadCard({ thread }: ThreadCardProps) {
             </Link>
           </h3>
 
-          <ThreadCover image={coverImage} media={thread.coverMedia} />
+          {coverImage && (
+            <ThreadCover image={coverImage} media={thread.coverMedia} prioritizePoster={prioritizeCover} />
+          )}
 
           {preview && (
             <p className="mt-1.5 text-sm leading-6 text-muted-foreground line-clamp-2">
@@ -141,4 +145,4 @@ export function ThreadCard({ thread }: ThreadCardProps) {
       </div>
     </article>
   );
-}
+});

@@ -3,7 +3,7 @@ import { mentionDisplayName, type MentionIdentity } from "@/lib/thread-identity"
 import type Token from "markdown-it/lib/token.mjs";
 import { DICE_INLINE_MARKER_SOURCE } from "@/lib/dice-inline";
 import { formatInternalReferencePreview } from "@/lib/internal-reference";
-import { analyzeMarkdownBlockBoundaries } from "@/lib/markdown-block-boundaries";
+import { parseMarkdownPreviewTokens } from "@/lib/markdown-block-boundaries";
 import { recoverCodeAttention } from "@/lib/markdown-attention";
 
 function inlinePreview(tokens: Token[], omitImages: boolean, recoverAttention = true, identities?: MentionIdentity[]): string {
@@ -73,7 +73,7 @@ export function formatMarkdownPreview(markdown: string, options: { omitImages?: 
     const literal = Array.from(label).map((character) => "&#x" + character.codePointAt(0)!.toString(16) + ";").join("");
     previewSource = previewSource.slice(0, token.start) + "[" + literal + "](" + token.sourceHref + ")" + previewSource.slice(token.end);
   }
-  const { tokens } = analyzeMarkdownBlockBoundaries(previewSource);
+  const tokens = parseMarkdownPreviewTokens(previewSource);
   const lineCount = markdown.split("\n").length;
   return tokens.map((token) => {
     if (token.type === "inline") {

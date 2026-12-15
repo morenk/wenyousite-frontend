@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DiscussionJump } from "../discussion-jump";
+import { DiscussionPositionBar } from "../discussion-position-bar";
 afterEach(cleanup);
 
 describe("精简编号定位", () => {
@@ -69,4 +70,47 @@ describe("精简编号定位", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+});
+
+test("一次越过整行回复统计，显示编号入口，跳回行前时收起", () => {
+  const observers = new Map<Element, (visible: boolean) => void>();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private notify: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      observers.set(target, (visible) => this.notify([{
+        target, isIntersecting: visible, boundingClientRect: target.getBoundingClientRect(),
+      } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    }
+    disconnect() { observers.clear(); }
+  });
+  try {
+    const { container, unmount } = render(
+      <DiscussionPositionBar subject="回复" current={500} total={999} maxNumber={1000} onJump={vi.fn()} />,
+    );
+    const anchor = container.querySelector('[data-slot="discussion-position-anchor"]')!;
+    const row = anchor.nextElementSibling!;
+    let top = 440;
+    vi.spyOn(row, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top, 320, 32));
+    act(() => observers.get(row)?.(false));
+    expect(screen.queryByText("#500")).not.toBeInTheDocument();
+
+    // 统计行从视口下方直接跳到上方，前后均不可见，只有吸顶锚点发生交叉变化。
+    top = -460;
+    act(() => observers.get(anchor)?.(true));
+    expect(screen.getByText("#500")).toBeInTheDocument();
+    top = 440;
+    act(() => observers.get(anchor)?.(false));
+    expect(screen.queryByText("#500")).not.toBeInTheDocument();
+
+    top = -8;
+    act(() => observers.get(row)?.(true));
+    expect(screen.queryByText("#500")).not.toBeInTheDocument();
+    top = -36;
+    act(() => observers.get(row)?.(false));
+    expect(screen.getByText("#500")).toBeInTheDocument();
+    unmount();
+    expect(observers.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
