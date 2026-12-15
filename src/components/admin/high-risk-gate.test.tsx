@@ -1,3 +1,4 @@
+import { AdminStepUpLimit } from "@/api/admin-step-up-limit";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HighRiskGate } from "./high-risk-gate";
@@ -69,6 +70,57 @@ describe("高风险验证", () => {
     expect(calls.verify).toHaveBeenCalledWith({ challengeId: "fresh", code: "123456" });
     expect(codeField()).toHaveValue("");
   });
+
+  it("升阶邮件限流提示本地时刻，到期解锁且必须手动再发", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 5, 12, 33, 55));
+    calls.challenge.mockRejectedValueOnce(new AdminStepUpLimit("12"));
+    renderGate();
+    await act(async () => { fireEvent.click(action("发送邮箱验证码")); });
+    expect(screen.getByRole("alert")).toHaveTextContent("12:34:07 后可发送");
+    expect(action("发送邮箱验证码")).toBeDisabled();
+    act(() => vi.advanceTimersByTime(11_999));
+    expect(action("发送邮箱验证码")).toBeDisabled();
+    act(() => vi.advanceTimersByTime(2));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(action("发送邮箱验证码")).toBeEnabled();
+    expect(calls.challenge).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(action("发送邮箱验证码")); });
+    expect(codeField()).toBeVisible();
+    expect(calls.challenge).toHaveBeenCalledTimes(2);
+  });
+
+  it("重发冷却不阻断现有验证码，确认冷却独立计时", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 4, 16, 11, 20, 0));
+    renderGate();
+    await act(async () => { fireEvent.click(action("发送邮箱验证码")); });
+    enter("123456");
+    calls.challenge.mockRejectedValueOnce(new AdminStepUpLimit("60"));
+    await act(async () => { fireEvent.click(action("重新发送")); });
+    expect(action("重新发送")).toBeDisabled();
+    expect(action("确认验证码")).toBeEnabled();
+    expect(codeField()).toHaveValue("123456");
+    calls.verify.mockRejectedValueOnce(new AdminStepUpLimit("2"));
+    await act(async () => { fireEvent.click(action("确认验证码")); });
+    expect(calls.verify).toHaveBeenCalledWith({ challengeId: "fresh", code: "123456" });
+    expect(action("确认验证码")).toBeDisabled();
+    expect(screen.getByText("11:20:02 后可确认")).toBeVisible();
+    act(() => vi.advanceTimersByTime(2_001));
+    expect(action("确认验证码")).toBeEnabled();
+    expect(action("重新发送")).toBeDisabled();
+    expect(calls.verify).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([null, "", "0", "-1", "1.5", "1e1", "61", "57883", "unknown"])(
+    "无效等待时间沿用短提示且不锁按钮 %s", async value => {
+      calls.challenge.mockRejectedValueOnce(new AdminStepUpLimit(value));
+      renderGate();
+      fireEvent.click(action("发送邮箱验证码"));
+      expect(await screen.findByRole("alert")).toHaveTextContent("请求过于频繁，请稍后再试");
+      expect(action("发送邮箱验证码")).toBeEnabled();
+    },
+  );
 
   it("快速重复验证只提交一次，验证期间不能重发", async () => {
     calls.verify.mockReturnValue(new Promise(() => {}));

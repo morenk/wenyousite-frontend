@@ -1,3 +1,4 @@
+import { AdminStepUpLimit } from "@/api/admin-step-up-limit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beginAdminSessionChange, getAdminCsrfToken, getAdminSessionSnapshot } from "@/lib/admin-session-store";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -70,6 +71,22 @@ describe("admin query hooks", () => {
     api.POST.mockResolvedValue(response);
     api.PATCH.mockResolvedValue(response);
     api.DELETE.mockResolvedValue(response);
+  });
+
+  it("站务升阶仅转交实际 429 的有效秒数，不重试邮箱请求或验证", async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useAdminStepUp(), { wrapper });
+    const limited = () => ({ error: { code: 42900 }, response: new Response(null, {
+      status: 429, headers: { "Retry-After": "23" },
+    }) });
+    api.POST.mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited());
+    await act(async () => {
+      await expect(result.current.challenge.mutateAsync()).rejects.toBeInstanceOf(AdminStepUpLimit);
+      await expect(result.current.verify.mutateAsync({ challengeId: "current", code: "123456" }))
+        .rejects.toMatchObject({ code: 42900, retryAt: expect.any(String) });
+    });
+    expect(api.POST).toHaveBeenCalledTimes(2);
   });
 
   it("all station and user moderation hooks register with the shared query client", () => {

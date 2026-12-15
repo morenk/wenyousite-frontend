@@ -68,10 +68,13 @@ export async function elevateIsolatedAdmin(page: Page, role: AdminRole = "ADMIN"
     // 同一出口每分钟限一次。仅在明确限流后按服务端要求等候，再申请一次，不重放凭据。
     if (issued.status() === 429) {
       phase = "限流冷却";
-      const seconds = Number((await issued.headerValue("retry-after")) ?? "60");
+      const seconds = Number(await issued.headerValue("retry-after"));
       if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 60) throw new Error();
-      await expect(page.getByRole("alert").filter({ hasText: /频繁|稍后/ })).toBeVisible();
-      await new Promise(resolve => setTimeout(resolve, seconds * 1000 + 500));
+      const notice = page.getByRole("alert").filter({ hasText: /\d{2}:\d{2}:\d{2} 后可发送/ });
+      await expect(notice).toBeVisible();
+      await expect(send).toBeDisabled();
+      await expect(send).toBeEnabled({ timeout: (seconds + 5) * 1000 });
+      await expect(notice).toHaveCount(0);
       issued = await challenge();
     }
     if (!issued.ok()) {

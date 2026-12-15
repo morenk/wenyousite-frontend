@@ -20,6 +20,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAdminListPagination } from "@/hooks/use-cursor-pagination";
 import { clearAdminListPositions } from "@/hooks/use-admin-list-return";
 import { getApiError } from "@/api/errors";
+import { AdminStepUpLimit } from "@/api/admin-step-up-limit";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components } from "@/api/types";
@@ -320,9 +321,10 @@ export function useAdminStepUp() {
     retry: false,
     networkMode: "always",
     mutationFn: async () => {
-      const { data, error } = await apiClient.POST(
+      const { data, error, response } = await apiClient.POST(
         "/api/v1/admin/auth/step-up/challenge",
       );
+      if (response?.status === 429) throw new AdminStepUpLimit(response.headers.get("Retry-After"));
       if (error) throw error;
       return envelope<{ challengeId: string; expiresIn: number }>(data).data;
     },
@@ -335,10 +337,11 @@ export function useAdminStepUp() {
       body: components["schemas"]["AdminChallengeVerifyDto"],
     ) => {
       const generation = getAdminSessionSnapshot().generation;
-      const { data, error } = await apiClient.POST(
+      const { data, error, response } = await apiClient.POST(
         "/api/v1/admin/auth/step-up/verify",
         { body },
       );
+      if (response?.status === 429) throw new AdminStepUpLimit(response.headers.get("Retry-After"));
       if (error) throw error;
       return { ...envelope<{ elevatedUntil: string }>(data).data, generation };
     },
