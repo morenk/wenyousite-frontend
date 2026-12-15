@@ -88,13 +88,29 @@ export function useNotificationActions() {
     },
     onSuccess: (_, id) => {
       // 服务端已经删除，刷新失败时也不能重新展示或再次删除。
+      let seenUnread = false;
+      let seenRead = false;
       queryClient.setQueriesData<InfiniteData<NotificationsResponse>>(
         { predicate: ({ queryKey }) => isCurrentUserNotificationKey(queryKey) && queryKey[1] !== "unread" },
-        cached => cached && {
-          ...cached,
-          pages: cached.pages.map(page => ({ ...page, data: page.data.filter(item => item.id !== id) })),
+        cached => {
+          if (!cached) return;
+          let found = false;
+          const pages = cached.pages.map(page => {
+            const item = page.data.find(entry => entry.id === id);
+            if (!item) return page;
+            found = true;
+            if (item.isRead) seenRead = true;
+            else seenUnread = true;
+            return { ...page, data: page.data.filter(entry => entry.id !== id) };
+          });
+          return found ? { ...cached, pages } : undefined;
         },
       );
+      // 同一条可能存在于多个筛选，只扣一次。不同步的旧分组不能覆盖已读回执。
+      if (seenUnread && !seenRead) {
+        queryClient.setQueryData<number>(queryKeys.notifications.unread(user?.id),
+          count => count === undefined ? undefined : Math.max(0, count - 1));
+      }
       invalidate();
     },
     onError: () => {

@@ -104,7 +104,7 @@
 | 通知列表 | `GET /notifications` | TanStack Query `useInfiniteQuery`（`queryKeys.notifications.list(type, userId)`，按用户隔离） |
 | 未读数 | `GET /notifications/unread` | `AppChrome` 中的 `useQuery`（`queryKeys.notifications.unread(userId)`，按用户隔离，`refetchInterval: 30s`），通过 `unread-counts-context` 供列表和导航复用 |
 | 单条已读、全部已读 | 各 mutation | 乐观更新当前用户的列表与未读数，失败时回滚，再后台校验 |
-| 删除 | `remove` mutation | 确认后提交，成功时从本人各分组移除该条并刷新列表与未读数，失败保留原通知 |
+| 删除 | `remove` mutation | 确认后提交，成功时从本人各分组移除该条，已知未读只扣一次，再刷新列表及未读数，失败保留原通知 |
 
 未读数沿用全局 30 秒检查。停留在收件箱时，未读增加只标记本人列表过期；首屏顶部按原筛选补读一次，已向下滚动时等回到顶部再读。已翻页时保留位置和旧页，等重新聚焦或回访，不为新消息自动遍历所有游标。已读或删除进行时不抢先刷新。普通更新失败保留已显示的通知，可就地重试。访问被拒或游标失效则清除当前分组旧页，重读第一页；重试中及再次断网时不回显旧内容。
 

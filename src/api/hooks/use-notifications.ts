@@ -61,7 +61,8 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
   const enabled = !!userId;
   const query = useInfiniteQuery({
     queryKey: queryKeys.notifications.list(type, userId),
-    queryFn: async ({ pageParam, queryKey, signal }) => {
+    queryFn: async context => {
+      const { pageParam, queryKey } = context;
       const queryParams: Record<string, string> = { limit: "20" };
       if (pageParam) queryParams.cursor = pageParam;
       if (type) queryParams.type = type;
@@ -80,7 +81,8 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
         } satisfies NotificationsResponse;
       } catch (error) {
         // 旧页已无权读取或无法续读。即使随后断网，也不能用旧内容兜底。
-        if (!signal.aborted && (isListAccessError(error) || hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR))) {
+        // 仅失败时读取取消信号，短暂卸载后仍可复用同一账号正在读取的首屏。
+        if ((isListAccessError(error) || hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR)) && !context.signal.aborted) {
           client.setQueryData<InfiniteData<NotificationsResponse>>(queryKey,
             current => current && { pages: [], pageParams: [] });
         }

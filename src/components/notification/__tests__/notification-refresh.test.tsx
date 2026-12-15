@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "@/api/query-keys";
+import { useUnreadCount } from "@/api/hooks/use-unread-count";
 import { useNotificationActions } from "@/api/hooks/use-notification-actions";
 import { UnreadCountsProvider } from "@/components/layout/unread-counts-context";
 import { NotificationList } from "../notification-list";
@@ -42,6 +43,13 @@ describe("停留在收件箱时收到新通知", () => {
     cleanup();
     client.clear();
     vi.unstubAllGlobals();
+  });
+
+  it("开发模式短时重挂复用未完成的首屏请求", async () => {
+    api.GET.mockResolvedValue(records("首屏"));
+    render(inbox(0), { wrapper: Wrapper, reactStrictMode: true });
+    await screen.findByText("首屏");
+    expect(api.GET).toHaveBeenCalledOnce();
   });
 
   it("共用未读数增加时刷新空列表一次，降回或相等不再请求", async () => {
@@ -152,6 +160,45 @@ describe("停留在收件箱时收到新通知", () => {
     finish();
     expect(await screen.findByText("完成后更新")).toBeVisible();
     expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { read: false, count: 1, expected: 0 },
+    { read: false, count: 3, expected: 2 },
+    { read: true, count: 1, expected: 1 },
+    { read: false, readElsewhere: true, count: 2, expected: 2 },
+  ])("删除成功后两种更新均断网，跨筛选只扣本人已知未读 $count → $expected", async ({ read, count, expected, readElsewhere }) => {
+    const unreadKey = queryKeys.notifications.unread(api.user);
+    const active = queryKeys.notifications.list(system, api.user);
+    const other = queryKeys.notifications.list(undefined, "other");
+    const otherCount = queryKeys.notifications.unread("other");
+    const cached = records("待删项");
+    cached.data.data[0].isRead = read;
+    const initial = { pages: [cached.data], pageParams: [undefined] };
+    client.setQueryData(other, initial);
+    client.setQueryData(otherCount, 7);
+    const all = structuredClone(initial);
+    if (readElsewhere) all.pages[0].data[0].isRead = true;
+    client.setQueryData(queryKeys.notifications.list(undefined, api.user), all);
+    client.setQueryData(active, initial);
+    client.setQueryData(unreadKey, count);
+    api.DELETE.mockResolvedValueOnce({ data: { code: 0 } });
+    api.GET.mockRejectedValue(new TypeError("offline"));
+    function Chrome() {
+      const { data } = useUnreadCount(api.user);
+      return inbox(data ?? 0, system);
+    }
+    render(<Chrome />, { wrapper: Wrapper });
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    await screen.findByText(/待删项/);
+    act(() => result.current.remove.mutate("待删项"));
+    await screen.findByRole("button", { name: "更新失败，重试" });
+    await waitFor(() => expect(client.getQueryState(unreadKey)?.status).toBe("error"));
+    expect(client.getQueryData(unreadKey)).toBe(expected);
+    expect(Boolean(screen.queryByRole("button", { name: "全部已读" }))).toBe(expected > 0);
+    expect(screen.queryByText(/待删项/)).toBeNull();
+    expect(client.getQueryData(other)).toEqual(initial);
+    expect(client.getQueryData(otherCount)).toBe(7);
   });
 
   it("已删除内容在更新失败时不能重新出现，其他通知保留", async () => {
