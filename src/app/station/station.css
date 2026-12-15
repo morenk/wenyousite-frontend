@@ -6,9 +6,20 @@
 
 /* 悬停时沿当前明暗方向加深前景对比。 */
 :is([data-slot="station-shell"], [data-slot="station-login"], [data-admin-action-dialog], [data-slot="admin-invite"])
-  [data-control-role="primary"]:enabled:hover {
+  [data-control-role="primary"]:enabled:hover,
+body:has([data-slot="station-shell"]) [role="alertdialog"] button.bg-action-primary:enabled:hover {
   background-color: color-mix(in srgb, var(--action-primary) 86%, var(--background));
   border-color: color-mix(in srgb, var(--brand-strong) 22%, var(--action-primary));
+}
+
+/* 确认框挂在独立 Portal 下，只有站务工作区打开时才覆盖其危险操作。 */
+body:has([data-slot="station-shell"]) button.bg-destructive-soft:enabled:hover {
+  background-color: color-mix(in srgb, var(--destructive-soft) 86%, var(--background));
+  border-color: color-mix(in srgb, var(--destructive) 22%, var(--destructive-soft));
+}
+
+body:has([data-slot="station-shell"]) :is(button.bg-action-primary, button.bg-destructive-soft):active {
+  translate: none;
 }
 
 /* Base UI 的折叠面板只启用高度过渡，避免通用弹层的入场动画同时接管。 */

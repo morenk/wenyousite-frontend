@@ -248,6 +248,26 @@ test.describe("站务台流体工作区布局", () => {
       document.documentElement.scrollWidth <= document.documentElement.clientWidth
     ))).toBe(true);
     await verifyLayout(page, "station-users-1600.png");
+
+    // 二次确认必须支持完整取消，避免对原账号作出任何写入。
+    let writes = 0;
+    page.on("request", request => {
+      if (new URL(request.url()).pathname.startsWith("/api/v1/admin/users/") && request.method() !== "GET") writes++;
+    });
+    const reason = dialog.getByLabel("处罚理由", { exact: true });
+    await reason.fill("核对案件后再处理");
+    await dialog.getByRole("button", { name: "永久封禁" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "永久封禁账号？" });
+    await expect(confirm.getByText(new RegExp(managedUser.username))).toBeVisible();
+    await expect(confirm.getByRole("button", { name: "确认封禁" })).toBeVisible();
+    await confirm.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(reason).toHaveValue("核对案件后再处理");
+    await dialog.getByRole("button", { name: "关闭账号状态", exact: true }).click();
+    expect(writes).toBe(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const email = page.getByText(managedUser.email, { exact: true });
+    await expect(email).toBeVisible();
+    expect(await email.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
 
   test("1920px 下通知台账全宽展示，新建表单按需弹出", async ({ page }) => {

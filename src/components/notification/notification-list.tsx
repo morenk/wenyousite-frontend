@@ -68,7 +68,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
               aria-pressed={type === filter.value}
               variant={type === filter.value ? "secondary" : "ghost"}
               size="sm"
-              className="h-7 px-2 text-xs"
+              className="h-7 px-2 text-xs aria-pressed:hover:border-secondary-foreground/25 aria-pressed:hover:bg-[color-mix(in_srgb,var(--secondary)_86%,var(--background))] aria-pressed:active:not-aria-[haspopup]:translate-y-0"
               onClick={() => onTypeChange(filter.value)}
             >
               {filter.label}
