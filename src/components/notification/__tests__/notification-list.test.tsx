@@ -282,7 +282,7 @@ describe("NotificationList", () => {
       isFetchNextPageError: true,
       isLoading: false,
       isError: true,
-      error: undefined,
+      error: new TypeError("offline"),
       refetch,
     });
     mockUseNotificationActions.mockReturnValue({

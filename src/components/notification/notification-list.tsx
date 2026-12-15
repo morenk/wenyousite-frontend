@@ -2,8 +2,9 @@
 
 "use client";
 
-import { Loader2, CheckCheck, ChevronDown } from "lucide-react";
+import { CheckCheck } from "lucide-react";
 import { toast } from "sonner";
+import { API_ERROR_CODE, hasApiErrorCode } from "@/api/errors";
 import { useNotifications } from "@/api/hooks/use-notifications";
 import { useNotificationActions } from "@/api/hooks/use-notification-actions";
 import { useAuth } from "@/lib/auth";
@@ -13,7 +14,8 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LoadError } from "@/components/shared/load-error";
 import { LoadingState } from "@/components/shared/loading-state";
 import { Button } from "@/components/ui/button";
-import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
+import { canRetryNextPage, isListAccessError } from "@/lib/list-query-state";
 import { NOTIFICATION_FILTERS } from "@/lib/notification-filters";
 
 interface NotificationListProps {
@@ -24,30 +26,15 @@ interface NotificationListProps {
 export function NotificationList({ type, onTypeChange }: NotificationListProps) {
   const { user } = useAuth();
   const { notificationCount } = useUnreadCounts();
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    isLoading,
-    isError,
-    refetch,
-    isFetching,
-  } = useNotifications({ type, userId: user?.id, unreadCount: notificationCount });
+  const query = useNotifications({ type, userId: user?.id, unreadCount: notificationCount });
+  const { data, isLoading, isError, isFetching, error, refetch } = query;
   const { markAllRead } = useNotificationActions();
-  const loadMoreFailed = Boolean(isFetchNextPageError);
-  const refreshFailed = isError && data && !loadMoreFailed;
-
-  const sentinelRef = useInfiniteScroll({
-    hasNextPage: !!hasNextPage && !isFetching && !loadMoreFailed && !refreshFailed,
-    isFetchingNextPage,
-    onLoadMore: fetchNextPage,
-  });
-
   const notifications = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
   const hasUnread = notificationCount > 0;
-  const showFooter = hasNextPage || isFetchingNextPage || loadMoreFailed || (data?.pages.length ?? 0) > 1;
+  const refreshFailed = isError && data && !query.isFetchNextPageError &&
+    !isListAccessError(error) && !hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR);
+  const loadFailed = isError && !refreshFailed && !canRetryNextPage(query, notifications.length);
+  const showFooter = !refreshFailed && (query.hasNextPage || (data?.pages.length ?? 0) > 1);
 
   const handleMarkAllRead = async () => {
     try {
@@ -93,9 +80,9 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
         <Button type="button" variant="outline" size="sm" className="self-center text-xs"
           disabled={isFetching} onClick={() => void refetch()}>更新失败，重试</Button>
       )}
-      {isLoading ? (
+      {isLoading || (loadFailed && isFetching) ? (
         <LoadingState label="" className="min-h-0 py-16" />
-      ) : isError && !data ? (
+      ) : loadFailed ? (
         <LoadError title="通知加载失败" onRetry={() => void refetch()} className="py-16" />
       ) : notifications.length === 0 ? (
         <EmptyState title="暂无通知" />
@@ -105,35 +92,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
             <NotificationItem key={notification.id} notification={notification} />
           ))}
 
-          {showFooter && <div ref={sentinelRef} className="flex items-center justify-center py-2">
-            {isFetchingNextPage && (
-              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-            )}
-            {hasNextPage && !isFetchingNextPage && !loadMoreFailed && !refreshFailed && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => fetchNextPage()}
-                className="text-xs"
-              >
-                <ChevronDown className="mr-1 h-3.5 w-3.5" />
-                加载更多
-              </Button>
-            )}
-            {loadMoreFailed && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => fetchNextPage()}
-                className="text-xs"
-              >
-                加载失败，重试
-              </Button>
-            )}
-            {!hasNextPage && !loadMoreFailed && !isFetchingNextPage && (
-              <span className="text-xs text-muted-foreground">没有更多了</span>
-            )}
-          </div>}
+          {showFooter && <ListPaginationFooter query={query} />}
         </div>
       )}
     </div>
