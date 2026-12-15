@@ -1,10 +1,12 @@
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 
 describe("管理员列表分页", () => {
+  afterEach(cleanup);
+
   it("保留上一页游标栈并在筛选范围变化时回到第一页", () => {
     const { result, rerender } = renderHook(
       ({ scope }) => useCursorPagination(scope),
@@ -40,7 +42,15 @@ describe("管理员列表分页", () => {
     expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "下一页" }));
     expect(onNext).toHaveBeenCalledOnce();
-    expect(screen.getByText("第 1 页 · 本页 20 条 · 每页 20 条")).toBeInTheDocument();
+    expect(screen.getByText("第 1 页 · 20 条")).toBeInTheDocument();
+  });
+
+  it("末页仅报告实际条数，保留上一页操作和读屏状态", () => {
+    render(<AdminPagination page={3} pageSize={20} visibleCount={6} hasPrevious hasNext={false}
+      onPrevious={vi.fn()} onNext={vi.fn()} />);
+    expect(screen.getByText("第 3 页 · 6 条")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("button", { name: "上一页" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
   });
 
   it("筛选摘要和完整字段分层呈现且字段不会被压窄", () => {

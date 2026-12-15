@@ -84,13 +84,15 @@ export function AdminPagination({
   className?: string;
 }) {
   const singlePage = !hasPrevious && !hasNext && page === 1;
+  const showCapacity = !singlePage && hasNext && visibleCount > 0 && visibleCount < pageSize;
   const size = singlePage ? "icon-compact" : "compact";
   const variant = singlePage ? "ghost" : "outline";
   const disabledStyle = singlePage ? "disabled:border-transparent disabled:bg-transparent" : undefined;
   return (
     <div className={cn("flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-3 py-1.5", className)}>
       <p aria-live="polite" aria-atomic="true" className="text-xs text-muted-foreground tabular-nums">
-        {singlePage ? `${visibleCount} 条记录` : `第 ${page} 页 · 本页 ${visibleCount} 条 · 每页 ${pageSize} 条`}
+        {singlePage ? `${visibleCount} 条记录` : `第 ${page} 页 · ${visibleCount} 条`}
+        {showCapacity && ` · 每页 ${pageSize} 条`}
       </p>
       <div role="group" className={cn("flex items-center", !singlePage && "gap-2")} aria-label="分页器">
         <Button type="button" size={size} variant={variant} className={disabledStyle}
