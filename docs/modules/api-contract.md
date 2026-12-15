@@ -191,7 +191,7 @@ v2 严格消费显式无进度超时和独立总传输上限，不接受已移�
 
 ## 站务通知与运行设置
 
-兼容契约 `5.45.0-dev.20261215.2` 来自 Backend `727cd5f08c6d6547a1beee2f2ac8a484632f4658`。指定已提交的 `BACKEND_CONTRACT_REF` 与 `WENYOUSITE_BACKEND_ROOT`，依次执行 `pnpm contract:sync`、`pnpm generate:api` 和 `pnpm contract:check`。本轮保留共享开放对象，通知响应补足可选 `payload.title` 与 `campaignId`，后者只标记计划来源。
+兼容契约 `5.45.0-dev.20261215.2` 来自已合入 Backend `dev` 的 `937c4a28d305f0866115f69b6fbbb855932ab40d`。指定已提交的 `BACKEND_CONTRACT_REF` 与 `WENYOUSITE_BACKEND_ROOT`，依次执行 `pnpm contract:sync`、`pnpm generate:api` 和 `pnpm contract:check`。本轮保留共享开放对象，通知响应补足可选 `payload.title` 与 `campaignId`，后者只标记计划来源。
 
 `POST /admin/notification-campaigns/preview` 使用顶层 `roles` 与可选 `destinationType`、`destinationId`。创建时角色条件进入 `audience`，主题目标仍是顶层字段。即时发送使用 `POST /admin/notifications/system` 及其 `/preview`，传入 `content`、`payload.title`、非空 `recipientIds` 和可选 `threadId`。预览附带的 `thread` 仅用于确认。用户导航只读 `target`。详情见[站务后台](admin-station.md)和[兼容登记](../deprecation-register.md#站内通知与维护公告)。
 
