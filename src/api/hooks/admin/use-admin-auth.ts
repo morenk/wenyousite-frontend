@@ -296,6 +296,9 @@ export function useAdminHealth() {
 
 export function useAcceptAdminInvite() {
   return useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (token: string) => {
       const { data, error } = await apiClient.POST(
         "/api/v1/admin-invitations/{token}/accept",
