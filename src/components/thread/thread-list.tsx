@@ -113,20 +113,18 @@ function ThreadListSkeleton() {
   return (
     <StackList role="status" aria-label="正在加载主题帖" className="border-0 divide-y-0 [&>div:not(:last-child)]:after:absolute [&>div:not(:last-child)]:after:inset-x-5 [&>div:not(:last-child)]:after:bottom-0 [&>div:not(:last-child)]:after:border-b [&>div:not(:last-child)]:after:border-border/60">
       {Array.from({ length: 3 }, (_, index) => (
-        <StackListRow key={index}>
-          <div className="flex gap-3.5">
-            <Skeleton className="size-11 shrink-0 rounded-full" />
-            <div className="min-w-0 flex-1">
-              <div className="flex justify-between gap-4">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-5 w-28 rounded-full" />
-              </div>
-              <Skeleton className="mt-3 h-5 w-2/3" />
-              <Skeleton className="mt-3 h-4 w-full" />
-              <Skeleton className="mt-2 h-4 w-4/5" />
-              <Skeleton className="mt-4 h-4 w-28" />
+        <StackListRow key={index} className="max-[479px]:px-3">
+          <Skeleton className="h-7 w-2/3" />
+          <div className="mt-2 flex items-center gap-2">
+            <Skeleton className="size-8 shrink-0 rounded-full" />
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-5 w-28 rounded-full" />
             </div>
           </div>
+          <Skeleton className="mt-2 h-4 w-full" />
+          <Skeleton className="mt-2 h-4 w-4/5" />
+          <Skeleton className="mt-4 h-4 w-28" />
         </StackListRow>
       ))}
     </StackList>
