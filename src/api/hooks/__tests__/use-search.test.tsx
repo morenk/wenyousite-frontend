@@ -196,6 +196,40 @@ describe("分类搜索 hooks", () => {
     expect(nextPageResult?.hasNextPage).toBe(false);
   });
 
+  test("全站楼层换词保留同一查看者的结果，切换查看者后不复用", async () => {
+    mockGET.mockResolvedValueOnce({
+      data: { data: [post], meta: { cursor: "old", hasMore: true } },
+    }).mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = renderHook(
+      ({ keyword, viewer }) => useSearchPosts(keyword, true, viewer),
+      { wrapper: createWrapper(), initialProps: { keyword: "测试", viewer: "u1" } },
+    );
+    await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+    rerender({ keyword: "新词", viewer: "u1" });
+    expect(result.current.isPlaceholderData).toBe(true);
+    expect(result.current.data?.pages[0].data[0].id).toBe("p1");
+    rerender({ keyword: "新词", viewer: "u2" });
+    expect(result.current.data).toBeUndefined();
+  });
+
+  test.each([
+    { threadId: "t2", keyword: "测试", viewer: "u1" },
+    { threadId: "t1", keyword: "换词", viewer: "u1" },
+    { threadId: "t1", keyword: "测试", viewer: "u2" },
+  ])("帖内搜索切换查询范围时不展示旧楼层或沿用游标 %j", async (next) => {
+    mockGET.mockResolvedValueOnce({
+      data: { data: [post], meta: { cursor: "old", hasMore: true } },
+    }).mockReturnValueOnce(new Promise(() => {}));
+    const { result, rerender } = renderHook(
+      ({ threadId, keyword, viewer }) => useThreadSearchPosts(threadId, keyword, true, viewer),
+      { wrapper: createWrapper(), initialProps: { threadId: "t1", keyword: "测试", viewer: "u1" } },
+    );
+    await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+    rerender(next);
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.hasNextPage).toBe(false);
+  });
+
   test("帖内楼层搜索复用游标协议并携带主题帖路径参数", async () => {
     mockGET
       .mockResolvedValueOnce({
