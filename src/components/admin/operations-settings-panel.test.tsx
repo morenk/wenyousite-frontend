@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperationsSettingsPanel } from "./operations-settings-panel";
 
 const mocks = vi.hoisted(() => ({
-  role: "SUPER_ADMIN", settings: vi.fn(), patch: vi.fn(), confirm: vi.fn(), reload: vi.fn(),
+  error: false, role: "SUPER_ADMIN", settings: vi.fn(), patch: vi.fn(), confirm: vi.fn(), reload: vi.fn(),
 }));
 vi.mock("@/api/hooks/use-admin", () => ({
-  useAdminSession: () => ({ data: { user: { role: mocks.role } } }),
+  useAdminSession: () => ({ sessionStatus: mocks.error ? "unavailable" : "authenticated", isError: mocks.error, data: { user: { role: mocks.role } } }),
   useAdminSettings: () => ({ data: mocks.settings(), refetch: mocks.reload }),
   useUpdateAdminSettings: () => ({ mutateAsync: mocks.patch }),
 }));
@@ -26,6 +26,7 @@ const confirm = async () => fireEvent.click(await screen.findByText("确认保�
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.error = false;
   mocks.role = "SUPER_ADMIN";
   mocks.settings.mockReturnValue(original);
 });
@@ -87,6 +88,19 @@ describe("运行设置", () => {
     mocks.settings.mockReturnValue(latest);
     fireEvent.click(screen.getByText("重新载入"));
     await waitFor(() => expect(screen.getByLabelText("公告标题")).toHaveValue("升级中"));
+  });
+
+  it("登录状态复核失败不能丢草稿或提交，原身份恢复后保留输入", () => {
+    const view = render(<OperationsSettingsPanel />);
+    change("公告正文", "正在核对内容");
+    mocks.error = true;
+    view.rerender(<OperationsSettingsPanel />);
+    expect(screen.getByText("保存运行设置")).toBeDisabled();
+    mocks.error = false;
+    view.rerender(<OperationsSettingsPanel />);
+    expect(screen.getByLabelText("公告正文")).toHaveValue("正在核对内容");
+    expect(screen.getByText("保存运行设置")).toBeEnabled();
+    expect(mocks.patch).not.toHaveBeenCalled();
   });
 
   it("后台更新不能覆盖草稿，也不能用新版本提交旧草稿", async () => {

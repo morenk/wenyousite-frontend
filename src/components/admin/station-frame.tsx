@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
   BellRing,
@@ -27,6 +27,8 @@ import {
 import { useAdminLogout, useAdminSession } from "@/api/hooks/use-admin";
 import { BrandTitleMark } from "@/components/ui/brand-title-mark";
 import { Button } from "@/components/ui/button";
+import { ConfirmProvider } from "@/components/ui/confirm-provider";
+import { DialogSuspended } from "@/components/ui/dialog";
 import { adminLoginHref } from "@/lib/admin-session-url";
 import { getApiErrorMessage } from "@/api/errors";
 import { toast } from "sonner";
@@ -117,7 +119,7 @@ export function StationFrame({
         {session.sessionStatus === "unavailable" ? (
           <div className="space-y-3 text-center">
             <p>暂时无法验证登录状态</p>
-            <Button onClick={() => void session.refetch()}>重试</Button>
+            <Button pending={session.isFetching} onClick={() => void session.refetch()}>重试</Button>
           </div>
         ) : (
           "正在验证登录状态…"
@@ -127,6 +129,15 @@ export function StationFrame({
   }
 
   const administrator = session.data;
+  const locked = session.sessionStatus === "unavailable";
+  const signOut = async () => {
+    if (logout.isPending) return;
+    try {
+      await logout.mutateAsync();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "退出失败，请重试"));
+    }
+  };
   const visibleGroups = navigationGroups.map((group) => ({
     ...group,
     items: group.items.filter(
@@ -138,8 +149,9 @@ export function StationFrame({
   }));
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
-  return (
+  const workspace = (
     <div
+      hidden={locked}
       data-slot="station-shell"
       className="min-h-screen w-full min-w-0 overflow-x-hidden bg-muted/55 text-foreground"
     >
@@ -261,13 +273,7 @@ export function StationFrame({
               aria-label="退出登录"
               className="text-muted-foreground hover:text-foreground"
               pending={logout.isPending}
-              onClick={async () => {
-                try {
-                  await logout.mutateAsync();
-                } catch (error) {
-                  toast.error(getApiErrorMessage(error, "退出失败，请重试"));
-                }
-              }}
+              onClick={signOut}
             >
               <LogOut aria-hidden />
             </Button>
@@ -287,14 +293,6 @@ export function StationFrame({
               正在验证登录状态…
             </span>
           ) : null}
-          {session.sessionStatus === "unavailable" ? (
-            <div className="flex items-center gap-2 text-sm">
-              <span role="alert">暂时无法验证登录状态</span>
-              <Button size="compact" onClick={() => void session.refetch()}>
-                重试
-              </Button>
-            </div>
-          ) : null}
         </header>
         <main
           key={`${session.generation}:${administrator.user.id}`}
@@ -307,9 +305,29 @@ export function StationFrame({
             fullBleed ? "h-[calc(100vh-3rem)]" : "p-4",
           )}
         >
-          {children}
+          {/* 复核中断只隐藏原会话草稿，身份或权限变化由外层 key 彻底卸载。 */}
+          <DialogSuspended value={locked}>
+            <Activity mode={locked ? "hidden" : "visible"}>
+              <ConfirmProvider>{children}</ConfirmProvider>
+            </Activity>
+          </DialogSuspended>
         </main>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      {locked && (
+        <section className="grid min-h-screen place-content-center gap-3 bg-background text-center text-sm">
+          <p role="alert">暂时无法验证登录状态</p>
+          <div className="flex justify-center gap-2">
+            <Button size="compact" variant="outline" disabled={logout.isPending} onClick={signOut}>退出登录</Button>
+            <Button size="compact" pending={session.isFetching} onClick={() => void session.refetch()}>重试</Button>
+          </div>
+        </section>
+      )}
+      {workspace}
+    </>
   );
 }

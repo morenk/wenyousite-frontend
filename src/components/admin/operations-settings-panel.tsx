@@ -35,7 +35,7 @@ export function OperationsSettingsPanel() {
   if (settings.isLoading) return <p role="status" className="text-sm text-muted-foreground">正在读取运行设置…</p>;
   const failure = <AdminListError message="运行设置加载失败" busy={settings.isFetching} retry={settings.refetch} />;
   if (!data) return failure;
-  const editable = session.data?.user.role === "SUPER_ADMIN" && !session.isError;
+  const editable = session.data?.user.role === "SUPER_ADMIN";
 
   if (!editable) {
     if (settings.isError) return failure;
@@ -64,11 +64,11 @@ export function OperationsSettingsPanel() {
     );
   }
 
-  return <SettingsEditor data={data} now={now} failed={settings.isError} reload={settings.refetch} />;
+  return <SettingsEditor data={data} now={now} available={session.sessionStatus === "authenticated"} failed={settings.isError} reload={settings.refetch} />;
 }
 
-function SettingsEditor({ data, now, failed, reload }: {
-  data: OperationalSettings; now: number; failed: boolean;
+function SettingsEditor({ data, now, available, failed, reload }: {
+  data: OperationalSettings; now: number; available: boolean; failed: boolean;
   reload: ReturnType<typeof useAdminSettings>["refetch"];
 }) {
   const update = useUpdateAdminSettings();
@@ -101,7 +101,7 @@ function SettingsEditor({ data, now, failed, reload }: {
   });
 
   const prepare = (values: SettingsValues) => {
-    if (blocked || values.expectedUpdatedAt !== data.updatedAt) return;
+    if (!available || blocked || values.expectedUpdatedAt !== data.updatedAt) return;
     const { patch, errors: issues, changes } = prepareSettings(values, data);
     if (Object.keys(issues).length) {
       for (const [field, message] of Object.entries(issues)) form.setError(field as keyof SettingsValues, { message });
@@ -202,10 +202,10 @@ function SettingsEditor({ data, now, failed, reload }: {
           {isDirty && !blocked ? (
             <Button type="button" variant="outline" disabled={pending} onClick={() => form.reset(settingsValues(data))}>撤销更改</Button>
           ) : null}
-          <Button type="submit" disabled={blocked || pending || !isDirty}>保存运行设置</Button>
+          <Button type="submit" disabled={!available || blocked || pending || !isDirty}>保存运行设置</Button>
         </div>
       </form>
-      {review && !blocked ? (
+      {review && available && !blocked ? (
         <OperationsReviewDialog data={data} review={review} pending={pending} save={save} close={() => setReview(undefined)} />
       ) : null}
     </HighRiskGate>

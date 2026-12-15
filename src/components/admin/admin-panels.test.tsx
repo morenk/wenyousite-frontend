@@ -126,7 +126,7 @@ describe("station panels", () => {
       isError: false,
     });
     hooks.useResolveAdminCase.mockReturnValue(mutation());
-    hooks.useAdminSession.mockReturnValue({ data: { user: { id: "admin-1", username: "admin", role: "SUPER_ADMIN" } } });
+    hooks.useAdminSession.mockReturnValue({ sessionStatus: "authenticated", data: { user: { id: "admin-1", username: "admin", role: "SUPER_ADMIN" } } });
     hooks.useAdminAccounts.mockReturnValue({ data: { accounts: [], invites: [] }, isLoading: false, isError: false });
     hooks.useAdminAccountActions.mockReturnValue({ invite: mutation(), cancelInvite: mutation(), revoke: mutation(), transfer: mutation() });
     hooks.useAdminUserSearch.mockReturnValue({ data: [], isLoading: false });

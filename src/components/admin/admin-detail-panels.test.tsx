@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminContentDetail, AdminUser } from "@/api/hooks/use-admin";
 const mocks = vi.hoisted(() => ({
   detail: { data: undefined as AdminContentDetail | undefined, isLoading: false, isError: false, refetch: vi.fn() },
-  userError: false, userLoading: false, refetchUser: vi.fn(),
+  sessionError: false, userError: false, userLoading: false, refetchUser: vi.fn(),
   confirm: vi.fn(),
   hide: vi.fn(), restore: vi.fn(), sanction: vi.fn(), revoke: vi.fn(),
   returnTo: "/station/content?authorId=user-1&type=post",
@@ -15,7 +15,7 @@ vi.mock("@/api/hooks/use-admin", () => ({
   useAdminContentDetail: () => mocks.detail,
   useAdminTaxonomy: () => ({ data: { categories: [{ slug: "RPG", name: "角色扮演" }], tags: [] } }),
   useAdminContentActions: () => ({ hide: { mutateAsync: mocks.hide, isPending: false }, restore: { mutateAsync: mocks.restore, isPending: false } }),
-  useAdminSession: () => ({ data: { user: { id: "reviewer", role: "ADMIN" } } }),
+  useAdminSession: () => ({ sessionStatus: mocks.sessionError ? "unavailable" : "authenticated", isError: mocks.sessionError, data: { user: { id: "reviewer", role: "ADMIN" } } }),
   useAdminUserActions: () => ({ sanction: { mutateAsync: mocks.sanction, isPending: false }, revoke: { mutateAsync: mocks.revoke, isPending: false } }),
   useAdminUserDetail: () => ({ data: { id: "user-1", username: "正常用户", email: "user@example.test", role: "USER", moderationStatus: "ACTIVE", currentSanction: null, bio: "公开简介", level: 3, createdAt: "2026-09-20", lastActiveDate: null, contentCounts: { thread: 2, post: 3, moment: 4, moment_comment: 5 } }, isError: mocks.userError, isLoading: mocks.userLoading, refetch: mocks.refetchUser }),
 }));
@@ -24,7 +24,7 @@ import { ContentDetailPanel } from "./content-detail-panel";
 import { UserAccountState } from "./user-account-state";
 import { UserDetailPanel } from "./user-detail-panel";
 const item: AdminContentDetail = { id: "content-1", type: "post", title: null, summary: "公开正文", content: "公开正文", author: { id: "user-1", username: "正常用户" }, createdAt: "2026-09-20", updatedAt: "2026-09-20", hidden: false, parentHidden: false, canRestore: false, restoreBlockedReason: null, threadId: "thread-1", parentPostId: "parent-1", momentId: null, parentCommentId: null, category: "RPG", tags: [{ id: "tag-1", name: "旧标签", isActive: false }], version: null, mediaIds: [], media: [], auditLogs: [] };
-beforeEach(() => { vi.clearAllMocks(); mocks.detail.data = { ...item }; mocks.detail.isError = false; mocks.detail.isLoading = false; mocks.userError = false; mocks.userLoading = false; mocks.returnTo = "/station/content?authorId=user-1&type=post"; });
+beforeEach(() => { vi.clearAllMocks(); mocks.sessionError = false; mocks.detail.data = { ...item }; mocks.detail.isError = false; mocks.detail.isLoading = false; mocks.userError = false; mocks.userLoading = false; mocks.returnTo = "/station/content?authorId=user-1&type=post"; });
 afterEach(cleanup);
 describe("独立管理详情", () => {
   it("父级和作者入口保留列表来源，父级隐藏时禁止恢复", () => {
@@ -88,6 +88,20 @@ describe("独立管理详情", () => {
     expect(screen.getByRole("link", { name: "所属动态" })).toHaveAttribute("href", "/station/content/moment/moment-1?returnTo=" + encodeURIComponent(mocks.returnTo));
     expect(screen.getByText("整理分类与标签")).toBeInTheDocument();
   });
+  it("账号处罚草稿在会话复核失败时锁定，恢复后继续核对", async () => {
+    const view = render(<UserDetailPanel id="user-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "修改状态" }));
+    fireEvent.change(await screen.findByLabelText("处罚理由"), { target: { value: "待核对" } });
+    mocks.sessionError = true;
+    view.rerender(<UserDetailPanel id="user-1" />);
+    expect(screen.getByRole("button", { name: "永久封禁" })).toBeDisabled();
+    mocks.sessionError = false;
+    view.rerender(<UserDetailPanel id="user-1" />);
+    expect(screen.getByLabelText("处罚理由")).toHaveValue("待核对");
+    expect(screen.getByRole("button", { name: "永久封禁" })).toBeEnabled();
+    expect(mocks.sanction).not.toHaveBeenCalled();
+  });
+
   it("用户详情显示四类关联入口，账号状态操作验证结束时间", async () => {
     mocks.sanction.mockResolvedValueOnce({});
     const user = userEvent.setup();

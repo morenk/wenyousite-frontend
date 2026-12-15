@@ -71,7 +71,8 @@ export function AdminAccountsPanel() {
   const form = useForm<z.infer<typeof reasonSchema>>({ resolver: zodResolver(reasonSchema), defaultValues: { reason: "" } });
   const confirm = useConfirm();
   const session = useAdminSession();
-  const canManage = session.data?.user.role === "SUPER_ADMIN" && !session.isError;
+  const authorized = session.data?.user.role === "SUPER_ADMIN";
+  const canManage = authorized && session.sessionStatus === "authenticated";
   const accounts = useAdminAccounts(canManage);
   const actions = useAdminAccountActions();
   const [inviteQuery, setInviteQuery] = useState("");
@@ -224,7 +225,7 @@ export function AdminAccountsPanel() {
     autoResetPageIndex: false,
   });
 
-  if (!canManage) return <p role="alert" className="text-sm text-muted-foreground">仅超级管理员可管理站务账号</p>;
+  if (!authorized) return <p role="alert" className="text-sm text-muted-foreground">仅超级管理员可管理站务账号</p>;
   if (accounts.isLoading) return <p className="text-sm text-muted-foreground">正在读取站务账号…</p>;
   if (accounts.isError || !accounts.data) return <AdminListError message="站务账号加载失败" busy={accounts.isFetching} retry={accounts.refetch} />;
 

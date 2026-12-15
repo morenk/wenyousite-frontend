@@ -26,7 +26,7 @@ type Change = "SUSPENSION" | "BAN" | "REVOKE";
 
 export function UserAccountState({ user }: { user: AdminUser }) {
   const session = useAdminSession();
-  const actor = session.isError ? undefined : session.data?.user;
+  const actor = session.data?.user;
   const canChange = actor && actor.id !== user.id && (user.role === "USER" ||
     (user.role === "ADMIN" && actor.role === "SUPER_ADMIN"));
   return (
@@ -36,7 +36,7 @@ export function UserAccountState({ user }: { user: AdminUser }) {
         <span>{user.moderationStatus === "ACTIVE" ? "正常" : user.moderationStatus === "SUSPENDED" ? "暂停" : "永久封禁"}</span>
         {user.currentSanction?.endsAt ? <WenyouTime mode="exact" value={user.currentSanction.endsAt} labelPrefix="至 " /> : null}
         {canChange && (user.moderationStatus === "ACTIVE" || user.currentSanction) ? (
-          <AccountChangeDialog key={`${user.id}:${user.currentSanction?.id ?? "active"}`} user={user} />
+          <AccountChangeDialog key={`${user.id}:${user.currentSanction?.id ?? "active"}`} user={user} available={session.sessionStatus === "authenticated"} />
         ) : null}
       </div>
       {user.currentSanction ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-muted-foreground">{user.currentSanction.reason}</p> : null}
@@ -44,7 +44,7 @@ export function UserAccountState({ user }: { user: AdminUser }) {
   );
 }
 
-function AccountChangeDialog({ user }: { user: AdminUser }) {
+function AccountChangeDialog({ user, available }: { user: AdminUser; available: boolean }) {
   const actions = useAdminUserActions();
   const confirm = useConfirm();
   const submission = useSubmissionLock();
@@ -56,6 +56,7 @@ function AccountChangeDialog({ user }: { user: AdminUser }) {
   });
   const pending = submission.pending || form.formState.isSubmitting || actions.sanction.isPending || actions.revoke.isPending;
   const change = (type: Change) => form.handleSubmit(submission.guard(async ({ reason, endsAt }) => {
+    if (!available) return;
     if (type === "SUSPENSION" && !isFutureLocalMinute(endsAt)) {
       form.setError("endsAt", { message: endsAt ? "暂停结束时间必须晚于现在" : "暂停账号需要结束时间" }, { shouldFocus: true });
       return;
@@ -86,7 +87,7 @@ function AccountChangeDialog({ user }: { user: AdminUser }) {
 
   return (
     <>
-      <Button size="compact" variant="outline" onClick={() => { form.reset(); setOpen(true); }}>修改状态</Button>
+      <Button size="compact" variant="outline" disabled={!available} onClick={() => { form.reset(); setOpen(true); }}>修改状态</Button>
       <Dialog open={open} onOpenChange={(next) => { if (!pending) setOpen(next); }}>
         <DialogPortal><DialogBackdrop /><DialogViewport>
           <DialogPopup data-admin-action-dialog className="max-w-xl p-4">
@@ -112,11 +113,11 @@ function AccountChangeDialog({ user }: { user: AdminUser }) {
               {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
               <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
                 {user.currentSanction ? (
-                  <Button type="button" disabled={pending} pending={submitting === "REVOKE"} onClick={change("REVOKE")}>解除处罚</Button>
+                  <Button type="button" disabled={!available || pending} pending={submitting === "REVOKE"} onClick={change("REVOKE")}>解除处罚</Button>
                 ) : (
                   <>
-                    <Button type="button" variant="outline" disabled={pending} pending={submitting === "SUSPENSION"} onClick={change("SUSPENSION")}>暂停账号</Button>
-                    <Button type="button" variant="destructive" disabled={pending} pending={submitting === "BAN"} onClick={change("BAN")}>永久封禁</Button>
+                    <Button type="button" variant="outline" disabled={!available || pending} pending={submitting === "SUSPENSION"} onClick={change("SUSPENSION")}>暂停账号</Button>
+                    <Button type="button" variant="destructive" disabled={!available || pending} pending={submitting === "BAN"} onClick={change("BAN")}>永久封禁</Button>
                   </>
                 )}
               </div>
