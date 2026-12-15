@@ -1,4 +1,5 @@
 import { Eye } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { RecipientPreview } from "@/api/hooks/use-admin";
 import { Button } from "@/components/ui/button";
@@ -13,13 +14,20 @@ import { AnnouncementRecipients } from "./announcement-recipients";
 export function AnnouncementEditor({ form, busy, checkedThread }: {
   form: UseFormReturn<AnnouncementDraft>; busy: boolean; checkedThread?: RecipientPreview["thread"];
 }) {
-  const { errors } = form.formState;
+  const { errors, submitCount } = form.formState;
+  const fields = useRef<HTMLFieldSetElement>(null);
+  // 预览时控件会禁用，核对时表单会卸载。等本次编辑区可用后再定位错误。
+  useLayoutEffect(() => {
+    if (!busy && submitCount > 0) {
+      fields.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
+  }, [busy, submitCount]);
   const [audience, timing, recipients, title, content] = useWatch({
     control: form.control, name: ["audience", "timing", "recipients", "title", "content"],
   });
 
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-4">
+    <fieldset ref={fields} disabled={busy} className="min-w-0 space-y-4">
       <FormField id="campaign-title" label="标题" error={errors.title?.message}
         labelAction={<Counter text={title} limit={60} />}>
         {props => <Input {...props} {...form.register("title")} />}

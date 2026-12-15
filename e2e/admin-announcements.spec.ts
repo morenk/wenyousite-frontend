@@ -122,8 +122,22 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const auditBefore = await (await directAuditRows(admin)).count();
     await admin.goto("/station/announcements");
     const direct = await edit(admin, title, content, "指定用户");
-    await direct.getByRole("textbox", { name: "关联主题帖", exact: true }).fill(`https://wenyou.site${path}`);
+    const directTarget = direct.getByRole("textbox", { name: "关联主题帖", exact: true });
+    await directTarget.fill(topic);
+    await direct.getByRole("button").filter({ hasText: topic }).press("Enter");
+    await expect(directTarget).toHaveValue(topic);
+    await expect(directTarget).toBeFocused();
     await addRecipient(direct, run.credentials.E2E_USERNAME);
+    const beforeEdit = await preview(direct, topic, path);
+    await beforeEdit.getByRole("button", { name: "返回编辑", exact: true }).click();
+    await expect(directTarget).toHaveValue(topic);
+    await direct.getByRole("button", { name: "清除关联主题帖", exact: true }).click();
+    await expect(directTarget).toHaveValue("");
+    await expect(directTarget).toBeFocused();
+    // 直接向当前焦点输入，不使用会替用户重新定位焦点的 locator.fill。
+    const pastedLink = `https://wenyou.site${path}`;
+    await admin.keyboard.insertText(pastedLink);
+    await expect(directTarget).toHaveValue(pastedLink);
     const capture = (item: Locator, label: string) => item.screenshot({
       path: `.artifacts/admin/evidence/${run.manifest.runId}/${label}.png`, animations: "disabled",
     });
@@ -256,6 +270,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       expect(response.ok()).toBe(false);
       expect((await response.json()).code).toBe(40402);
       await expect(target).toHaveAccessibleDescription(/主题帖不可用/);
+      await expect(target).toBeFocused();
       await expect(draft.getByLabel("标题", { exact: true })).toHaveValue(closingTitle);
       await expect(draft.getByLabel("正文", { exact: true })).toHaveValue(message);
       await expect(draft.getByRole("list", { name: "已选收件人" }).getByRole("listitem")).toHaveCount(1);

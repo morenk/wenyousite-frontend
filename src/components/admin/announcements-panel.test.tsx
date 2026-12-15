@@ -140,6 +140,7 @@ describe("站内通知", () => {
     expect(screen.queryByLabelText("发送时间")).toBeNull();
     await user.click(button("预览通知"));
     expect(screen.getByLabelText("收件人")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("收件人")).toHaveFocus();
     expect(actions.previewDirect.mutateAsync).not.toHaveBeenCalled();
     field("收件人", "小明");
     await user.click(await screen.findByRole("button", { name: "添加 小明" }));
@@ -165,6 +166,52 @@ describe("站内通知", () => {
     expect(await screen.findByRole("table", { name: "即时发送记录" })).toBeVisible();
   });
 
+  it("指定用户选帖后返回编辑，清除即能粘贴，预览和发送被拒时定位新表单的关联主题", async () => {
+    hooks.useAdminUsers.mockReturnValue({ data: { items: [{ id: userId, username: "小明" }] } });
+    hooks.useAdminContent.mockReturnValue({ data: { items: [
+      { ...thread, type: "thread", author: { username: "小张" } },
+    ] } });
+    const user = await compose();
+    const input = () => screen.getByRole("textbox", { name: "关联主题帖" });
+    await choose(user, "接收范围", "指定用户");
+    field("关联主题帖", "报名");
+    const choice = await screen.findByRole("button", { name: "开放报名 小张" });
+    choice.focus();
+    await user.keyboard("{Enter}");
+    expect(input()).toHaveFocus();
+    field("收件人", "小明");
+    await user.click(await screen.findByRole("button", { name: "添加 小明" }));
+    await user.click(button("预览通知"));
+    await user.click(button("返回编辑"));
+    expect(input()).toHaveValue(thread.title);
+    const clear = button("清除关联主题帖");
+    clear.focus();
+    fireEvent.click(clear);
+    expect(input()).toHaveFocus();
+    const link = `https://wenyou.site/threads/${threadId}`;
+    await user.paste(link);
+    expect(input()).toHaveValue(link);
+
+    actions.previewDirect.mutateAsync.mockRejectedValueOnce({ code: 40402 });
+    await user.click(button("预览通知"));
+    expect(input()).toHaveAccessibleDescription(/主题帖不可用/);
+    expect(input()).toHaveFocus();
+    expect(actions.sendDirect.mutateAsync).not.toHaveBeenCalled();
+
+    await user.click(button("预览通知"));
+    actions.sendDirect.mutateAsync.mockRejectedValueOnce({ code: 40402 });
+    await user.click(button("确认发送"));
+    expect(input()).toHaveAccessibleDescription(/主题帖不可用/);
+    expect(input()).toHaveFocus();
+    expect(button("移除 小明")).toBeVisible();
+    button("清除关联主题帖").focus();
+    await user.keyboard("{Enter}");
+    await user.paste(link);
+    expect(input()).toHaveValue(link);
+    expect(actions.sendDirect.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(actions.create.mutateAsync).not.toHaveBeenCalled();
+  });
+
   it("指定收件人预览失效时阻止误发，切换范围清除收件人", async () => {
     hooks.useAdminUsers.mockReturnValue({ data: { items: [{ id: userId, username: "小明" }] } });
     const user = await compose();
@@ -174,6 +221,7 @@ describe("站内通知", () => {
     actions.previewDirect.mutateAsync.mockResolvedValueOnce({ recipientCount: 0 });
     await user.click(button("预览通知"));
     expect(screen.getByLabelText("收件人")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("收件人")).toHaveFocus();
     expect(actions.sendDirect.mutateAsync).not.toHaveBeenCalled();
     await choose(user, "接收范围", "全站所有账号");
     await choose(user, "接收范围", "指定用户");
@@ -198,6 +246,7 @@ describe("站内通知", () => {
     actions.create.mutateAsync.mockRejectedValueOnce({ code: 40001, message: "标题长度错误" });
     await user.click(button("确认发送"));
     expect(screen.getByLabelText("标题")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("标题")).toHaveFocus();
   });
 
   it("后台失败可重试，过滤切换时不展示旧记录供误操作", async () => {

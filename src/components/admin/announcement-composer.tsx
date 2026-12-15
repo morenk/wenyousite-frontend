@@ -36,14 +36,16 @@ type Review = { draft: AnnouncementDraft; preview: RecipientPreview; request: Re
 export function AnnouncementComposer({ onClose, onSent }: { onClose: () => void; onSent: (direct: boolean) => void }) {
   const actions = useNotificationCampaignActions();
   const submission = useSubmissionLock();
-  const form = useForm<AnnouncementDraft>({ resolver: zodResolver(announcementSchema), defaultValues: initialAnnouncement });
+  const form = useForm<AnnouncementDraft>({
+    resolver: zodResolver(announcementSchema), defaultValues: initialAnnouncement, shouldFocusError: false,
+  });
   const [review, setReview] = useState<Review>();
   const [checkedThread, setCheckedThread] = useState<RecipientPreview["thread"]>();
   const busy = submission.pending || form.formState.isSubmitting;
 
   function fail(field: keyof AnnouncementDraft | "root", message: string) {
     setReview(undefined);
-    form.setError(field, { message }, { shouldFocus: true });
+    form.setError(field, { message });
   }
 
   function handleError(error: unknown, writing: boolean) {

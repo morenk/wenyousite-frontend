@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useController, type UseFormReturn } from "react-hook-form";
 import { useDebounce } from "use-debounce";
 import { useAdminContent } from "@/api/hooks/use-admin";
@@ -15,6 +15,7 @@ export function AnnouncementTarget({ form, checkedThread }: {
   form: UseFormReturn<AnnouncementDraft>; checkedThread?: { id: string; title: string | null };
 }) {
   const { field, fieldState } = useController({ control: form.control, name: "destinationId" });
+  const input = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<Target | undefined>(() =>
     checkedThread?.title && checkedThread.id === parseNotificationThreadId(field.value)
       ? { id: field.value, title: checkedThread.title }
@@ -25,10 +26,11 @@ export function AnnouncementTarget({ form, checkedThread }: {
   const [debounced] = useDebounce(term, 300);
 
   function selectTarget(id: string, title?: string) {
+    // 先把焦点交还输入框，避免移除按钮后弹窗尝试恢复焦点。
+    input.current?.focus();
     setChosen(title ? { id, title } : undefined);
     field.onChange(id);
     form.clearErrors("destinationId");
-    form.setFocus("destinationId");
   }
   return (
     <FormField id="campaign-thread" label="关联主题帖" error={fieldState.error?.message}>
@@ -37,6 +39,7 @@ export function AnnouncementTarget({ form, checkedThread }: {
           <div className="relative">
             <Input
               {...props} {...field}
+              ref={element => { input.current = element; field.ref(element); }}
               className="pr-10"
               placeholder="搜索标题，或粘贴站内链接、编号（可选）"
               autoComplete="off"
