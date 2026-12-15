@@ -40,6 +40,18 @@ export function parseNotificationThreadId(value: string): string | null {
   return threadIdentifier.test(id) ? id : null;
 }
 
+/** 标题可包含版本号和冒号。只对筛选做全角归一，不把链接、坐标或凭据片段送进查询串。 */
+export function notificationThreadSearch(value: string) {
+  const term = value.trim();
+  if (!term || Array.from(term).length > 100 || parseNotificationThreadId(term)) return "";
+  const text = term.normalize("NFKC");
+  if (/[\\/@?&=%#]/.test(text) || /[a-z0-9_-]{20,}/i.test(text) ||
+    /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(text) || text.replace(/(\d)\.(?=\d)/g, "$1").includes(".") ||
+    /(?:\b(?:https?|wss?|file|data|javascript|mailto|tel|ftp)\s*:|[a-z0-9+.-]+\s*:\S)/i.test(text) ||
+    /(?:\b(?:bearer|basic|authorization|api[_ -]?key|password|passwd|token|secret|csrf|cookie|session(?:id)?)\b|密码|口令|验证码|令牌|密钥)(?:\s*:|\s+\S)/i.test(text)) return "";
+  return term;
+}
+
 /** 将站内内容链接或裸编号归一为站务处置目标。 */
 export function parseAdminContentReference(
   value: string,

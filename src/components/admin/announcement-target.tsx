@@ -6,18 +6,10 @@ import { useAdminContent } from "@/api/hooks/use-admin";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { parseNotificationThreadId } from "@/lib/admin-content-reference";
+import { notificationThreadSearch, parseNotificationThreadId } from "@/lib/admin-content-reference";
 import type { AnnouncementDraft } from "@/lib/announcement-form";
 
 type Target = { id: string; title: string };
-
-/** 只把普通搜索词提交给内容检索，链接、坐标、凭据片段不进入查询串。 */
-function searchTerm(value: string) {
-  const term = value.trim();
-  if (!term || Array.from(term).length > 100 || parseNotificationThreadId(term) ||
-    /[\\/:@?&=%#.]|^[a-z0-9]{20,}$/i.test(term)) return "";
-  return term;
-}
 
 export function AnnouncementTarget({ form, checkedThread }: {
   form: UseFormReturn<AnnouncementDraft>; checkedThread?: { id: string; title: string | null };
@@ -28,7 +20,7 @@ export function AnnouncementTarget({ form, checkedThread }: {
       ? { id: field.value, title: checkedThread.title }
       : undefined,
   );
-  const term = searchTerm(field.value);
+  const term = notificationThreadSearch(field.value);
   const [debounced] = useDebounce(term, 300);
   return (
     <FormField id="campaign-thread" label="关联主题帖" error={fieldState.error?.message}>

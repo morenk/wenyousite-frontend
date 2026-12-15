@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseAdminContentReference, parseNotificationThreadId } from "@/lib/admin-content-reference";
+import { notificationThreadSearch, parseAdminContentReference, parseNotificationThreadId } from "@/lib/admin-content-reference";
 
 describe("parseAdminContentReference", () => {
   test("裸编号沿用当前选择的目标类型", () => {
@@ -73,4 +73,18 @@ describe("通知目标", () => {
     `/threads/${id}/edit`, `/threads/${id}?order=invalid`])(
     "拒绝站外、畸形和不支持的目标 %s", input => expect(parseNotificationThreadId(input)).toBeNull(),
   );
+});
+
+describe("通知选帖搜索", () => {
+  test.each(["V2.1 更新", "答疑: 登录", "答疑：登录", "Q: July", "版本 1.2.3"])("允许普通标题 %s", title => {
+    expect(notificationThreadSearch(`  ${title}  `)).toBe(title);
+  });
+
+  test.each([
+    "", "https://example.invalid", "https：／／example.invalid", "wenyou.site", "127.0.0.1", "/threads/id",
+    "负责人 sample@example.invalid", "Bearer placeholder", "token: example", "密码：示例", "name:example",
+    "data:text", "ftp: example", "secret=value", "a".repeat(24), "字".repeat(101),
+  ])("不把链接、凭据或无效词发往检索 %s", value => {
+    expect(notificationThreadSearch(value)).toBe("");
+  });
 });

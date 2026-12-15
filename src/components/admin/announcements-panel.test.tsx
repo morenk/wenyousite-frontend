@@ -236,6 +236,14 @@ describe("站内通知", () => {
     expect(hooks.useAdminContent.mock.calls.every(([filter]) => filter.q === "报名")).toBe(true);
   });
 
+  it.each(["V2.1 更新", "答疑: 登录"])("主题词允许常用版本号和冒号：%s", async value => {
+    await compose();
+    field("关联主题帖", value);
+    await waitFor(() => expect(hooks.useAdminContent).toHaveBeenCalledWith({
+      type: "thread", status: "ACTIVE", q: value, limit: 20,
+    }));
+  });
+
   it("取消前必须确认，驳回确认不触发写入", async () => {
     hooks.useNotificationCampaigns.mockReturnValue({ data: { items: [campaign] } });
     const user = openPage();
