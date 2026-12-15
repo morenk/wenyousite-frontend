@@ -46,7 +46,7 @@ function failure(campaign: NotificationCampaign) {
 }
 
 function Status({ status }: { status: NotificationCampaign["status"] }) {
-  const tone = status === "SENT" ? "success" : status === "FAILED" ? "danger" : status === "CANCELED" ? "neutral" : "info";
+  const tone = status === "SENT" ? "success" : status === "FAILED" ? "danger" : status === "CANCELED" ? "neutral" : status === "SCHEDULED" ? "warning" : "info";
   return <Badge tone={tone}>{campaignStatusLabels[status]}</Badge>;
 }
 
@@ -108,16 +108,16 @@ export function AnnouncementCampaigns() {
         <Button type="button" variant="ghost" size="icon-compact" disabled={busy || campaigns.isFetching || loading}
           onClick={() => void campaigns.refetch()} aria-label="刷新记录" title="刷新记录"><RefreshCw /></Button>
       </AdminFilterBar>
-      <AdminTable aria-label="通知发送计划" className="min-w-[64rem]">
+      <AdminTable aria-label="通知发送计划" className="min-w-[64rem] table-fixed">
         <AdminTableHead>
           <tr>
-            <AdminTableHeader>状态</AdminTableHeader>
+            <AdminTableHeader className="w-24">状态</AdminTableHeader>
             <AdminTableHeader>通知内容</AdminTableHeader>
-            <AdminTableHeader>接收范围</AdminTableHeader>
-            <AdminTableHeader>计划时间</AdminTableHeader>
-            <AdminTableHeader className="text-right">已发 / 预计</AdminTableHeader>
-            <AdminTableHeader>创建人</AdminTableHeader>
-            <AdminTableActionHeader>操作</AdminTableActionHeader>
+            <AdminTableHeader className="w-28">接收范围</AdminTableHeader>
+            <AdminTableHeader className="w-40">计划时间</AdminTableHeader>
+            <AdminTableHeader className="w-32 text-right">已发 / 预计</AdminTableHeader>
+            <AdminTableHeader className="w-32">创建人</AdminTableHeader>
+            <AdminTableActionHeader className="w-36">操作</AdminTableActionHeader>
           </tr>
         </AdminTableHead>
         <AdminTableBody>
@@ -129,18 +129,18 @@ export function AnnouncementCampaigns() {
             records.items.map(campaign => (
               <AdminTableRow key={campaign.id}>
                 <AdminTableCell className="whitespace-nowrap"><Status status={campaign.status} /></AdminTableCell>
-                <AdminTableCell className="max-w-72"><AnnouncementSummary title={campaign.title} content={campaign.content} /></AdminTableCell>
+                <AdminTableCell className="min-w-0"><AnnouncementSummary title={campaign.title} content={campaign.content} /></AdminTableCell>
                 <AdminTableCell>{audience(campaign)}</AdminTableCell>
                 <AdminTableCell className="text-xs whitespace-nowrap text-muted-foreground"><WenyouTime mode="exact" value={campaign.scheduledAt} /></AdminTableCell>
-                <AdminTableCell className="text-right font-utility text-xs whitespace-nowrap">
+                <AdminTableCell className="text-right text-sm whitespace-nowrap tabular-nums">
                   {campaign.recipientCount} <span className="text-muted-foreground">/ {campaign.estimatedCount}</span>
                 </AdminTableCell>
                 <AdminTableCell className="max-w-36 [overflow-wrap:anywhere]">{creator(campaign)}</AdminTableCell>
                 <AdminTableActionCell>
                   <div className="flex justify-end gap-1">
-                    <Button type="button" size="compact" variant="ghost" onClick={() => setDetailId(campaign.id)}>详情</Button>
+                    <Button type="button" size="compact" variant="ghost" className="px-2 text-brand-strong" onClick={() => setDetailId(campaign.id)}>详情</Button>
                     {campaign.status === "SCHEDULED" && (
-                      <Button type="button" size="compact" variant="ghost" disabled={busy || campaigns.isFetching}
+                      <Button type="button" size="compact" variant="ghost" className="px-2 text-destructive" disabled={busy || campaigns.isFetching}
                         onClick={() => void cancel(campaign)}>取消</Button>
                     )}
                   </div>

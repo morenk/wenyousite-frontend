@@ -26,8 +26,8 @@ export function AnnouncementsPanel() {
         value={view ?? "plans"} onValueChange={value => void setView(value === "direct" ? "direct" : null)}
         className="gap-0 overflow-hidden rounded-[var(--radius-card)] border border-border bg-card"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-          <TabsList aria-label="通知记录">
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-border pl-1.5 pr-3 py-1">
+          <TabsList variant="line" aria-label="通知记录">
             <TabsTrigger value="plans">发送计划</TabsTrigger>
             <TabsTrigger value="direct">即时记录</TabsTrigger>
           </TabsList>

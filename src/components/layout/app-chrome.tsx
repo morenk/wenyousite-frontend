@@ -48,12 +48,13 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
   if (mode === "embed") return <main className="min-h-screen min-w-0 bg-background">{children}</main>;
 
   if (mode === "auth") {
+    const station = pathname === "/station" || pathname.startsWith("/station/");
     return (
       <div data-slot="app-chrome" data-mode={mode} className="relative min-h-screen bg-background">
-        <div className="fixed right-4 top-4 z-[var(--layer-chrome)] w-10">
+        <div className={station ? "absolute top-1 right-3 z-[var(--layer-chrome)] w-10" : "fixed right-4 top-4 z-[var(--layer-chrome)] w-10"}>
           <ThemeMenu compact side="bottom" align="end" />
         </div>
-        <main className="min-h-screen">{children}</main>
+        {station ? children : <main className="min-h-screen">{children}</main>}
       </div>
     );
   }

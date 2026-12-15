@@ -29,7 +29,7 @@ export function AnnouncementHistory() {
   const detail = records?.items.find(record => record.id === detailId);
   return (
     <>
-      <AdminTable aria-label="即时发送记录" className="min-w-[54rem]">
+      <AdminTable aria-label="即时发送记录" className="min-w-[46rem]">
         <AdminTableHead>
           <tr>
             <AdminTableHeader>收件人</AdminTableHeader>
@@ -56,7 +56,7 @@ export function AnnouncementHistory() {
                 <AdminTableCell><WenyouTime mode="exact" value={record.createdAt} /></AdminTableCell>
                 <AdminTableCell><Badge tone={record.isRead ? "neutral" : "info"}>{record.isRead ? "已读" : "未读"}</Badge></AdminTableCell>
                 <AdminTableActionCell>
-                  <Button type="button" size="compact" variant="ghost" onClick={() => setDetailId(record.id)}>详情</Button>
+                  <Button type="button" size="compact" variant="ghost" className="text-brand-strong" onClick={() => setDetailId(record.id)}>详情</Button>
                 </AdminTableActionCell>
               </AdminTableRow>
             ))}

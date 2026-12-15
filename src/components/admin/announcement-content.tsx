@@ -14,7 +14,7 @@ export function AnnouncementSummary({ title, content }: Message) {
   const body = content?.trim();
   return (
     <div className="max-w-xl py-1 [overflow-wrap:anywhere]">
-      {heading && <p className="line-clamp-1 font-bold">{heading}</p>}
+      {heading && <p className="line-clamp-1 font-semibold">{heading}</p>}
       {body && body !== heading && <p className="line-clamp-1 text-xs leading-5 text-muted-foreground">{body}</p>}
       {!body && !heading && "系统通知"}
     </div>

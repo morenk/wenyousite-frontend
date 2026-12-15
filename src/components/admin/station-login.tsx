@@ -59,7 +59,7 @@ export function StationLogin() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-6 py-14">
+    <main data-slot="station-login" className="flex min-h-screen items-center justify-center bg-background px-6 py-14">
       <section className="w-full max-w-[27rem]" aria-label="温油站管理后台">
         <h1 className="font-sans text-3xl font-semibold">
           {challengeId ? "查收邮箱验证码" : "温油站管理后台"}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Filter, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useId } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,35 +20,23 @@ export function AdminFilterBar({
   className?: string;
   inline?: boolean;
 }) {
-  if (inline) return <div data-slot="admin-filter-bar" className={cn("border-b border-border bg-card px-3 py-2 [&_input]:h-8 [&_input]:rounded-[var(--radius-control)]", className)}><div data-slot="admin-filter-fields" aria-label="筛选条件" className="flex min-w-0 flex-wrap items-end gap-2">{children}<Button type="button" size="compact" variant="ghost" disabled={activeCount === 0} onClick={onReset}><RotateCcw />重置{activeCount > 0 ? <Badge tone="brand">{activeCount}</Badge> : null}</Button></div></div>;
   return (
     <div
       data-slot="admin-filter-bar"
       className={cn(
-        "border-b border-border bg-card px-3 py-2 [&_input]:h-8 [&_input]:rounded-[var(--radius-control)] [&_[data-slot=select-trigger]]:h-8 [&_[data-slot=select-trigger]]:rounded-[var(--radius-control)]",
+        "border-b border-border bg-card px-3 pb-2.5 pt-1.5 [&_input]:h-8 [&_[data-slot=select-trigger]]:h-8",
         className,
       )}
     >
-      <div className="flex min-h-8 items-center justify-between gap-4">
-        <div className="flex shrink-0 items-center gap-2 text-xs font-bold text-foreground">
-          <Filter className="size-4" />
-          <span>筛选条件</span>
-          {activeCount > 0 ? <Badge tone="brand">{activeCount}</Badge> : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            type="button"
-            size="compact"
-            variant="ghost"
-            disabled={activeCount === 0}
-            onClick={onReset}
-          >
-            <RotateCcw />重置
-          </Button>
-        </div>
-      </div>
-      <div data-slot="admin-filter-fields" className="mt-1 flex min-w-0 flex-wrap items-end gap-2">
+      <div data-slot="admin-filter-fields" role="group" aria-label="筛选条件"
+        className={cn("mt-1 flex min-w-0 flex-wrap items-end gap-2", !inline && "xl:gap-x-3")}>
         {children}
+        <Button type="button" size="compact" variant="ghost" aria-label="重置"
+          className="px-2 text-muted-foreground disabled:border-transparent disabled:bg-transparent"
+          disabled={activeCount === 0} onClick={onReset}>
+          <RotateCcw aria-hidden />重置
+          {activeCount > 0 ? <Badge size="compact" tone="brand" aria-label={`已启用 ${activeCount} 项筛选`}>{activeCount}</Badge> : null}
+        </Button>
       </div>
     </div>
   );
@@ -66,7 +54,7 @@ export function AdminFilterField({
   const labelId = useId();
   return (
     <div role="group" aria-labelledby={labelId} className={cn("grid shrink-0 gap-1", className)}>
-      <span id={labelId} className="font-utility text-[0.6875rem] font-bold tracking-wide text-muted-foreground">
+      <span id={labelId} className="text-xs font-medium text-muted-foreground">
         {label}
       </span>
       {children}
@@ -95,29 +83,23 @@ export function AdminPagination({
   busy?: boolean;
   className?: string;
 }) {
+  const singlePage = !hasPrevious && !hasNext && page === 1;
+  const size = singlePage ? "icon-compact" : "compact";
+  const variant = singlePage ? "ghost" : "outline";
+  const disabledStyle = singlePage ? "disabled:border-transparent disabled:bg-transparent" : undefined;
   return (
-    <div className={cn("flex items-center justify-between gap-4 border-t border-border bg-muted/40 px-3 py-2", className)}>
-      <p className="font-utility text-xs text-muted-foreground">
-        第 {page} 页 · 本页 {visibleCount} 条 · 每页 {pageSize} 条
+    <div className={cn("flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-3 py-1.5", className)}>
+      <p aria-live="polite" aria-atomic="true" className="text-xs text-muted-foreground tabular-nums">
+        {singlePage ? `${visibleCount} 条记录` : `第 ${page} 页 · 本页 ${visibleCount} 条 · 每页 ${pageSize} 条`}
       </p>
-      <div className="flex items-center gap-2" aria-label="分页器">
-        <Button
-          type="button"
-          size="compact"
-          variant="outline"
-          disabled={!hasPrevious || busy}
-          onClick={onPrevious}
-        >
-          <ChevronLeft />上一页
+      <div role="group" className={cn("flex items-center", !singlePage && "gap-2")} aria-label="分页器">
+        <Button type="button" size={size} variant={variant} className={disabledStyle}
+          aria-label="上一页" disabled={!hasPrevious || busy} onClick={onPrevious}>
+          <ChevronLeft aria-hidden />{!singlePage && "上一页"}
         </Button>
-        <Button
-          type="button"
-          size="compact"
-          variant="outline"
-          disabled={!hasNext || busy}
-          onClick={onNext}
-        >
-          下一页<ChevronRight />
+        <Button type="button" size={size} variant={variant} className={disabledStyle}
+          aria-label="下一页" disabled={!hasNext || busy} onClick={onNext}>
+          {!singlePage && "下一页"}<ChevronRight aria-hidden />
         </Button>
       </div>
     </div>

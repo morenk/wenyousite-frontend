@@ -165,6 +165,9 @@ describe("station panels", () => {
   it.each(["OPEN", "RESOLVED", "DISMISSED"])("%s 案件筛选为空时不声称所有举报已处理", (status) => {
     const view = renderWithUrl(<CaseWorkbench />, `?status=${status}`);
     expect(hooks.useAdminCases).toHaveBeenCalledWith(expect.objectContaining({ status }));
+    const selected = status === "OPEN" ? "待处理" : status === "RESOLVED" ? "已处置" : "已驳回";
+    expect(screen.getByRole("button", { name: selected, pressed: true })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "状态" })).not.toBeInTheDocument();
     expect(screen.getByText("当前筛选下没有案件")).toBeInTheDocument();
     expect(screen.queryByText("这个队列已经清空")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
@@ -315,6 +318,18 @@ describe("station panels", () => {
     expect(screen.queryByText("当前筛选下没有内容")).toBeNull();
   });
 
+  it("总览快捷区间和自选日期的选中状态保持同步", () => {
+    renderWithUrl(<AdminDashboardPanel />);
+    const week = screen.getByRole("button", { name: "近 7 天" });
+    const month = screen.getByRole("button", { name: "近 30 天" });
+    expect(month).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(week);
+    expect(month).toHaveAttribute("aria-pressed", "false");
+    expect(week).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByLabelText("开始日期"), { target: { value: "2024-01-01" } });
+    expect(week).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("统计区间不超过 366 天，错误提示与查询按钮同步", () => {
     renderWithUrl(<AdminDashboardPanel />);
     fireEvent.change(screen.getByLabelText("开始日期"), { target: { value: "2024-01-01" } });
@@ -437,6 +452,8 @@ describe("station panels", () => {
     await user.click(await screen.findByRole("option", { name: "永久封禁" }));
     expect(screen.getByRole("combobox", { name: "处置动作" })).toHaveTextContent("永久封禁");
     hooks.confirm.mockResolvedValue(true);
+    expect(screen.queryByRole("heading", { name: "决定轨迹" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("公开说明")).toHaveAccessibleDescription(/申诉依据/);
     fireEvent.change(screen.getByLabelText("公开说明"), { target: { value: "请遵守社区规范" } });
     fireEvent.change(screen.getByLabelText("内部备注（可选）"), { target: { value: "复核备注" } });
     const send = () => fireEvent.click(screen.getByRole("button", { name: "确认并结案" }));

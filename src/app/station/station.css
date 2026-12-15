@@ -1,0 +1,29 @@
+/* 站务工作区复用控件自己的字号，表格与弹窗不继承页面的整段正文字号。 */
+:is([data-slot="station-shell"], [data-slot="station-login"], [data-admin-action-dialog], [data-slot="admin-invite"])
+  :is(button, input, textarea, select) {
+  font: revert-layer;
+}
+
+/* 悬停时沿当前明暗方向加深前景对比。 */
+:is([data-slot="station-shell"], [data-slot="station-login"], [data-admin-action-dialog], [data-slot="admin-invite"])
+  [data-control-role="primary"]:enabled:hover {
+  background-color: color-mix(in srgb, var(--action-primary) 86%, var(--background));
+  border-color: color-mix(in srgb, var(--brand-strong) 22%, var(--action-primary));
+}
+
+/* Base UI 的折叠面板只启用高度过渡，避免通用弹层的入场动画同时接管。 */
+[data-slot="station-navigation-panel"] {
+  animation-duration: 0s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="station-navigation-panel"],
+  [data-slot="station-shell"] :where(button, a, tr, td) {
+    transition: none !important;
+  }
+
+  :is([data-slot="station-shell"], [data-slot="station-login"], [data-admin-action-dialog], [data-slot="admin-invite"])
+    [data-slot="button"]:active {
+    translate: none;
+  }
+}

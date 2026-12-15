@@ -154,23 +154,18 @@ function statusTone(status: CaseStatus) {
 function caseColumns(onSelect: (id: string) => void): ColumnDef<CaseSummary>[] {
   return [
     {
-      id: "status",
-      header: "状态",
-      cell: ({ row }) => <Badge tone={statusTone(row.original.status)}>{row.original.status === "OPEN" ? "待处理" : row.original.status === "RESOLVED" ? "已处置" : "已驳回"}</Badge>,
-    },
-    {
       id: "case",
       header: "案件摘要",
       cell: ({ row }) => {
         const item = row.original;
         const latest = item.reports[0];
         return (
-          <div className="max-w-56">
+          <div className="max-w-lg">
             <div className="flex items-center gap-2">
-              <p className="line-clamp-1 font-bold">{latest ? reasonLabels[latest.reasonCode] : "未分类举报"}</p>
+              <p className="line-clamp-1 font-semibold">{latest ? reasonLabels[latest.reasonCode] : "未分类举报"}</p>
               <span className="shrink-0 text-xs text-muted-foreground">{targetLabels[item.targetType]}</span>
             </div>
-            <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground">{latest?.details || `目标 ${item.targetId}`}</p>
+            <p className="line-clamp-1 text-xs leading-4 text-muted-foreground">{latest?.details || `目标 ${item.targetId}`}</p>
           </div>
         );
       },
@@ -217,14 +212,15 @@ export function CaseWorkbench() {
     <div data-slot="admin-cases-workspace" data-layout="full-table" className="h-full w-full overflow-hidden bg-card">
       <section className="flex h-full min-h-0 min-w-0 flex-col">
         <div className="border-b border-border p-4">
-          <div className="grid grid-cols-3 rounded-[var(--radius-control)] bg-muted p-1 text-xs font-bold">
+          <div role="group" aria-label="案件状态" className="grid grid-cols-3 rounded-[var(--radius-control)] bg-muted p-1 text-sm font-semibold">
             {(["OPEN", "RESOLVED", "DISMISSED"] as CaseStatus[]).map((value) => (
               <button
                 key={value}
                 type="button"
+                aria-pressed={status === value}
                 onClick={() => setStatus(value)}
                 className={cn(
-                  "rounded-[var(--radius-control)] px-2 py-2 transition-colors",
+                  "rounded-[var(--radius-control)] px-2 py-1.5 transition-colors duration-[var(--motion-fast)] focus-visible:ring-2 focus-visible:ring-ring",
                   status === value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
                 )}
               >
@@ -258,7 +254,7 @@ export function CaseWorkbench() {
           </AdminFilterField>
         </AdminFilterBar>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <AdminTable aria-label="治理案件队列" className="min-w-[56rem]">
+          <AdminTable aria-label="治理案件队列" className="min-w-[44rem]">
             <AdminTableHead className="sticky top-0 z-10">
               {table.getHeaderGroups().map((group) => (
                 <tr key={group.id}>
@@ -275,8 +271,8 @@ export function CaseWorkbench() {
               ))}
             </AdminTableHead>
             <AdminTableBody>
-              {cases.isLoading ? <AdminTableEmpty colSpan={5}>正在读取案件…</AdminTableEmpty> : null}
-              {cases.isError ? <AdminTableEmpty colSpan={5}><AdminListError message="案件队列加载失败" busy={cases.isFetching} retry={cases.refetch} /></AdminTableEmpty> : null}
+              {cases.isLoading ? <AdminTableEmpty colSpan={columns.length}>正在读取案件…</AdminTableEmpty> : null}
+              {cases.isError ? <AdminTableEmpty colSpan={columns.length}><AdminListError message="案件队列加载失败" busy={cases.isFetching} retry={cases.refetch} /></AdminTableEmpty> : null}
               {table.getRowModel().rows.map((row) => (
                 <AdminTableRow key={row.id} data-selected={selectedId === row.original.id}>
                   {row.getVisibleCells().map((cell) => cell.column.id === "actions" ? (
@@ -290,7 +286,7 @@ export function CaseWorkbench() {
                   ))}
                 </AdminTableRow>
               ))}
-              {!cases.isLoading && !cases.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有案件</AdminTableEmpty> : null}
+              {!cases.isLoading && !cases.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={columns.length}>当前筛选下没有案件</AdminTableEmpty> : null}
             </AdminTableBody>
           </AdminTable>
         </div>
@@ -413,14 +409,12 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
             </div>
           </section>
 
-          <section>
-            <div className="mb-3 flex items-center gap-2">
-              <Scale className="size-4 text-brand-strong" />
-              <h3 className="font-sans text-lg font-semibold">决定轨迹</h3>
-            </div>
-            {detail.decisions.length === 0 ? (
-              <div className="rounded-[var(--radius-card)] border border-dashed border-border p-5 text-sm text-muted-foreground">尚未作出治理决定。</div>
-            ) : (
+          {detail.decisions.length > 0 && (
+            <section>
+              <div className="mb-3 flex items-center gap-2">
+                <Scale className="size-4 text-brand-strong" />
+                <h3 className="font-sans text-lg font-semibold">决定轨迹</h3>
+              </div>
               <ol className="space-y-3">
                 {detail.decisions.map((decision) => (
                   <li key={decision.id} className="rounded-[var(--radius-card)] border border-border bg-card p-5">
@@ -433,14 +427,13 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                   </li>
                 ))}
               </ol>
-            )}
-          </section>
+            </section>
+          )}
         {detail.status === "OPEN" ? (
           <section data-slot="admin-popup-operation" className="rounded-[var(--radius-card)] border border-border bg-muted/35 p-4">
             <h3 className="font-sans text-xl font-semibold">形成治理决定</h3>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">公开说明会提供给被处置用户，并成为申诉依据。</p>
             <form
-              className="mt-6 space-y-5"
+              className="mt-4 space-y-4"
               onSubmit={form.handleSubmit(submission.guard(async (values) => {
                 if (values.action === "BAN_USER" && !await confirm({
                   title: "永久封禁并结案？",
@@ -516,7 +509,7 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
               ) : null}
               </div>
               <div className="grid grid-cols-2 gap-4">
-              <FormField id="public-explanation" label="公开说明" error={form.formState.errors.publicExplanation?.message}>
+              <FormField id="public-explanation" label="公开说明" description="被处置用户可见，可作为申诉依据。" error={form.formState.errors.publicExplanation?.message}>
                 {(controlProps) => <Textarea {...controlProps} readOnly={pending} rows={4} {...form.register("publicExplanation")} />}
               </FormField>
               <FormField id="internal-note" label="内部备注（可选）" error={form.formState.errors.internalNote?.message}>
