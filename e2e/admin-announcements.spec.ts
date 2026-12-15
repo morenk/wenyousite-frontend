@@ -256,16 +256,21 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       }
       await capture(page.getByText(title, { exact: true }).locator("xpath=ancestor::div[1]"), "unavailable");
 
-      await draft.getByRole("button", { name: "清除关联主题帖" }).click();
+      // 实际按下再释放，确保清除按钮不会在按下时移出点击位置。
+      await draft.getByRole("button", { name: "清除关联主题帖", exact: true }).click({ timeout: 10_000 });
+      const target = draft.getByRole("textbox", { name: "关联主题帖", exact: true });
+      await expect(target).toHaveValue("");
+      await expect(target).toBeFocused();
       await draft.getByRole("button", { name: "预览通知" }).click();
-      await expect(review.getByRole("link")).toHaveCount(0);
       await expect(review.getByText("预计 1 人")).toBeVisible();
+      await expect(review.getByRole("link")).toHaveCount(0);
       await review.getByRole("button", { name: "确认发送" }).click();
       await expect(admin.getByRole("row").filter({ hasText: closingTitle }).getByText("未读", { exact: true })).toBeVisible();
       const posted = (await openInbox(page)).filter(item => item.payload?.title === closingTitle);
       expect(posted).toHaveLength(1);
       expect(posted[0]).toMatchObject({ content: message, isRead: false, target: { state: "NO_TARGET", kind: "none" } });
       const item = page.getByText(closingTitle, { exact: true }).locator("xpath=ancestor::div[1]");
+      await expect(item).toBeVisible();
       await expect(item.getByRole("link")).toHaveCount(0);
       await item.getByRole("button", { name: "展开全文" }).press("Enter");
       await expect(item.getByText(message, { exact: true })).toBeVisible();

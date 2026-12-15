@@ -40,7 +40,7 @@ export function AnnouncementTarget({ form, checkedThread }: {
             />
             {field.value && (
               <Button type="button" variant="ghost" size="icon-compact" aria-label="清除关联主题帖"
-                className="absolute top-1/2 right-1 -translate-y-1/2"
+                className="absolute inset-y-0 right-1 my-auto"
                 onClick={() => {
                   setChosen(undefined);
                   field.onChange("");
