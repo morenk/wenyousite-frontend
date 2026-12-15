@@ -1,6 +1,6 @@
 import { isFutureLocalMinute } from "@/lib/admin-time";
 import { z } from "zod";
-import { notificationThreadSearch, parseNotificationThreadId } from "@/lib/admin-content-reference";
+import { notificationParentThreadId, notificationThreadSearch, parseNotificationThreadId } from "@/lib/admin-content-reference";
 
 export const recipientLimit = 100;
 export const audienceItems = [
@@ -30,7 +30,8 @@ export const announcementSchema = z.object({
     if (!value || parseNotificationThreadId(value)) return;
     ctx.addIssue({
       code: "custom",
-      message: notificationThreadSearch(value) ? "请从结果中选择主题帖" : "请填写站内主题帖链接或编号",
+      message: notificationParentThreadId(value) ? "仅支持跳转到主题帖" :
+        notificationThreadSearch(value) ? "请从结果中选择主题帖" : "请填写站内主题帖链接或编号",
     });
   }),
 }).superRefine(({ audience, recipients, timing, scheduledAt }, ctx) => {

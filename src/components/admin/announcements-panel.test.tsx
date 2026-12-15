@@ -236,6 +236,25 @@ describe("站内通知", () => {
     expect(hooks.useAdminContent.mock.calls.every(([filter]) => filter.q === "报名")).toBe(true);
   });
 
+  it.each(["post", "subthread"])("复制链接 %s 须手动关联，只核对所属主题", async key => {
+    const user = await compose();
+    await choose(user, "接收范围", "普通用户");
+    const link = `https://wenyou.site/threads/${threadId}?${key}=ck106mv4f000001l9b8nf6s95`;
+    field("关联主题帖", link);
+    await user.click(button("预览通知"));
+    expect(actions.preview.mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("关联主题帖")).toHaveValue(link);
+    button("关联所在主题帖").focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("关联主题帖")).toHaveValue(threadId);
+    expect(screen.getByLabelText("关联主题帖")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "关联所在主题帖" })).toBeNull();
+    await user.click(button("预览通知"));
+    await waitFor(() => expect(actions.preview.mutateAsync).toHaveBeenCalledWith({ ...role, ...target }));
+    expect(screen.getByRole("link", { name: thread.title })).toHaveAttribute("href", `/threads/${threadId}`);
+    expect(hooks.useAdminContent).not.toHaveBeenCalled();
+  });
+
   it("输入普通标题未选定时提示选帖，绝不按无主题发送", async () => {
     const user = await compose();
     await choose(user, "接收范围", "普通用户");

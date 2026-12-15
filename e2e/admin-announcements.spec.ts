@@ -101,13 +101,22 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const canceledTitle = "活动预告 " + suffix;
     const closingTitle = "读书会安排变更 " + suffix;
     await loginAsE2eUser(page);
-    await openFreshThreadDraft(page);
+    const [createdDraft] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === "POST"
+        && new URL(response.url()).pathname === "/api/v1/threads"),
+      openFreshThreadDraft(page),
+    ]);
+    expect(createdDraft.ok()).toBe(true);
+    const { data: original } = await createdDraft.json();
+    const subthreadId = original.defaultSubthreadId ?? original.defaultSubthread?.id;
+    expect(subthreadId).toMatch(/^[a-z0-9]{24,26}$/);
     await page.getByLabel("主题帖标题").fill(topic);
     await page.locator(".ProseMirror").fill(body);
     await page.getByRole("button", { name: "发布", exact: true }).click();
     await page.waitForURL(url => /^\/threads\/[a-z0-9]{24,26}$/.test(url.pathname));
     const path = new URL(page.url()).pathname;
-    const threadId = path.split("/").at(-1);
+    const threadId = path.split("/").at(-1)!;
+    expect(threadId).toBe(original.id);
 
     await loginIsolatedAdmin(admin, "/station/announcements");
     const auditBefore = await (await directAuditRows(admin)).count();
@@ -218,7 +227,10 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       ].join("\n");
       const draft = await edit(admin, closingTitle, message, "指定用户");
       await addRecipient(draft, run.credentials.E2E_USERNAME);
-      await draft.getByRole("textbox", { name: "关联主题帖", exact: true }).fill(path);
+      const target = draft.getByRole("textbox", { name: "关联主题帖", exact: true });
+      await target.fill(`https://wenyou.site${path}?subthread=${subthreadId}`);
+      await draft.getByRole("button", { name: "关联所在主题帖", exact: true }).press("Enter", { timeout: 10_000 });
+      await expect(target).toHaveValue(threadId);
       const review = await preview(draft, topic, path);
 
       // 只操作当前隔离账号刚刚发布并成功访问的主题，删除前核对路由、标题与所有者入口。
@@ -239,7 +251,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       const response = await rejected;
       expect(response.ok()).toBe(false);
       expect((await response.json()).code).toBe(40402);
-      await expect(draft.getByRole("textbox", { name: "关联主题帖", exact: true })).toHaveAccessibleDescription(/主题帖不可用/);
+      await expect(target).toHaveAccessibleDescription(/主题帖不可用/);
       await expect(draft.getByLabel("标题", { exact: true })).toHaveValue(closingTitle);
       await expect(draft.getByLabel("正文", { exact: true })).toHaveValue(message);
       await expect(draft.getByRole("list", { name: "已选收件人" }).getByRole("listitem")).toHaveCount(1);
@@ -258,7 +270,6 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
 
       // 实际按下再释放，确保清除按钮不会在按下时移出点击位置。
       await draft.getByRole("button", { name: "清除关联主题帖", exact: true }).click({ timeout: 10_000 });
-      const target = draft.getByRole("textbox", { name: "关联主题帖", exact: true });
       await expect(target).toHaveValue("");
       await expect(target).toBeFocused();
       await draft.getByRole("button", { name: "预览通知" }).click();

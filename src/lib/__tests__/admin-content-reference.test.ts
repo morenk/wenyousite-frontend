@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { notificationThreadSearch, parseAdminContentReference, parseNotificationThreadId } from "@/lib/admin-content-reference";
+import { notificationParentThreadId, notificationThreadSearch, parseAdminContentReference, parseNotificationThreadId } from "@/lib/admin-content-reference";
 
 describe("parseAdminContentReference", () => {
   test("裸编号沿用当前选择的目标类型", () => {
@@ -73,6 +73,28 @@ describe("通知目标", () => {
     `/threads/${id}/edit`, `/threads/${id}?order=invalid`])(
     "拒绝站外、畸形和不支持的目标 %s", input => expect(parseNotificationThreadId(input)).toBeNull(),
   );
+});
+
+describe("通知关联复制链接的所属主题", () => {
+  const id = "ck106mv4f000001l9b8nf6s98";
+  const child = "ck106mv4f000001l9b8nf6s99";
+  const base = `https://wenyou.site/threads/${id}`;
+  test.each([`${base}?post=${child}`, `${base}?subthread=${child}`, `/threads/${id}?post=${child}`])(
+    "仅手动关联所属主题，不查询原链接 %s", value => {
+      expect(parseNotificationThreadId(value)).toBeNull();
+      expect(notificationThreadSearch(value)).toBe("");
+      expect(notificationParentThreadId(value)).toBe(id);
+    },
+  );
+  test.each([
+    id, `${id}?post=${child}`, base, `${base}?subthread=`, `${base}?post=invalid`,
+    `${base}?post=${child}#next`, `${base}?post=${child}&extra=1`,
+    `${base}?post=${child}&post=${child}`, `${base}?post=${child}&subthread=${child}`,
+    `${base}?subthread=${child}&order=NEWEST`, `${base}?token=${child}`,
+    `${base}/edit?post=${child}`, `/threads/join-by-link/${id}?post=${child}`,
+    `https://example.invalid/threads/${id}?post=${child}`, `https://x@wenyou.site/threads/${id}?post=${child}`,
+    `/threads/invalid?subthread=${child}`, `/moments/${id}?post=${child}`,
+  ])("无关联动作 %s", value => expect(notificationParentThreadId(value)).toBeNull());
 });
 
 describe("通知选帖搜索", () => {

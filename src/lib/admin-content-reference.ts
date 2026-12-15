@@ -40,6 +40,14 @@ export function parseNotificationThreadId(value: string): string | null {
   return threadIdentifier.test(id) ? id : null;
 }
 
+/** App 复制的正文与楼层链接只能提供待确认的所属主题，不保留原坐标。 */
+export function notificationParentThreadId(value: string): string | null {
+  const parts = value.trim().split("?");
+  if (parts.length !== 2 || !/^(?:post|subthread)=[a-z0-9]{24,26}$/.test(parts[1])) return null;
+  const id = parseNotificationThreadId(parts[0]);
+  return id && parts[0].endsWith(`/threads/${id}`) ? id : null;
+}
+
 /** 标题可包含版本号和冒号。只对筛选做全角归一，不把链接、坐标或凭据片段送进查询串。 */
 export function notificationThreadSearch(value: string) {
   const term = value.trim();
