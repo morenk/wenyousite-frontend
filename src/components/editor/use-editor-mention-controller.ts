@@ -100,14 +100,14 @@ export function useEditorMentionController({
       isText: boolean;
       nodeSize: number;
       text: string;
-      marks: Array<{ type: { name: string }; attrs: { href?: string } }>;
+      marks: Array<{ type: { name: string }; attrs: { href?: string; sourceUserLink?: boolean } }>;
     } => {
       if (!node || typeof node !== "object") return false;
       const candidate = node as {
         isText?: boolean;
         nodeSize?: number;
         text?: string;
-        marks?: Array<{ type: { name: string }; attrs: { href?: string } }>;
+        marks?: Array<{ type: { name: string }; attrs: { href?: string; sourceUserLink?: boolean } }>;
       };
       return Boolean(
         candidate.isText &&
@@ -116,7 +116,7 @@ export function useEditorMentionController({
           candidate.marks?.some(
             (mark) =>
               mark.type.name === "link" &&
-              getMentionUserId(mark.attrs.href, candidate.text),
+              !mark.attrs.sourceUserLink && getMentionUserId(mark.attrs.href, candidate.text),
           ),
       );
     };
@@ -203,6 +203,10 @@ export function useEditorMentionController({
 
         if (event.key === "Backspace" || event.key === "Delete") {
           const direction: "back" | "delete" = event.key === "Backspace" ? "back" : "delete";
+          // ProseMirror 可能刚删完选区，也可能还在同步浏览器的选区。
+          // 只有未消费的单点删除才可再匹配相邻提及。
+          if (event.defaultPrevented || !view.state.selection.empty ||
+              view.dom.ownerDocument.getSelection()?.isCollapsed === false) return;
           let range = findMentionRangeAt(view, view.state.selection.from, direction);
           if (
             event.key === "Backspace" &&

@@ -10,7 +10,9 @@ import {
 import { linkSchema, paragraphAttr, textSchema } from "@milkdown/kit/preset/commonmark";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
-import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
+import { closeHistory } from "@milkdown/kit/prose/history";
+import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
 import { $node, $prose, $remark } from "@milkdown/kit/utils";
 import {
   findUnsupportedMarkdownFormats,
@@ -43,6 +45,7 @@ type EditorMarkdownNode = {
   type?: string;
   value?: string;
   url?: string;
+  title?: string | null;
   color?: string;
   fontId?: string;
   data?: Record<string, unknown>;
@@ -62,6 +65,7 @@ type SerializerTracker = {
 type SerializerState = {
   attentionEncodeSurroundingInfo: { before: boolean; after: boolean } | undefined;
   containerPhrasing: (node: EditorMarkdownNode, info: SerializerInfo) => string;
+  handle: MarkdownHandler;
   createTracker: (info: SerializerInfo) => SerializerTracker;
   enter: (name: string) => () => void;
   safe: (value: string, info: Record<string, unknown>) => string;
@@ -306,6 +310,28 @@ function remarkStandaloneSourceLinks() {
   };
 }
 
+/** 仅收回普通用户链接内的排版分片。相邻同址链接依来源边界各自保存。 */
+function restoreUserLinkLabels(children: EditorMarkdownNode[]): EditorMarkdownNode[] {
+  const result: EditorMarkdownNode[] = [];
+  for (const node of children) {
+    const parts = ["strong", "emphasis", "delete"].includes(node.type ?? "")
+      && node.children?.length && node.children.every((child) => child.data?.wenyouUserLink)
+      ? node.children.map((link) => ({ ...link, children: [{ ...node, children: link.children }] }))
+      : [node];
+    for (const part of parts) {
+      const previous = result.at(-1);
+      if (previous?.data?.wenyouUserLink && part.data?.wenyouUserLink
+        && previous.url === part.url && previous.title === part.title
+        && previous.data.wenyouSourceLinkBoundary === part.data.wenyouSourceLinkBoundary) {
+        previous.children?.push(...part.children ?? []);
+      } else {
+        result.push(part.data?.wenyouUserLink ? { ...part, children: [...part.children ?? []] } : part);
+      }
+    }
+  }
+  return result;
+}
+
 /** Milkdown 按 marks 顺序拆开的同一原始链接重新包住 label；边界身份不同则不合并。 */
 function standaloneSourceLinkParagraph(paragraph: EditorMarkdownNode): EditorMarkdownNode {
   let source: EditorMarkdownNode | undefined;
@@ -337,9 +363,15 @@ export function configureEditorMarkdownSerializer(ctx: Ctx) {
   ctx.update(linkSchema.key, (previous) => (schemaCtx) => {
     const base = previous(schemaCtx);
     return { ...base,
-      attrs: { ...base.attrs, sourceLinkBoundary: { default: null }, sourceLinkStandalone: { default: false } },
+      attrs: { ...base.attrs, sourceLinkBoundary: { default: null }, sourceLinkStandalone: { default: false }, sourceUserLink: { default: false } },
       parseMarkdown: { ...base.parseMarkdown, runner: (state, node, markType) => {
-        state.openMark(markType, { href: node.url, title: node.title, sourceLinkBoundary: (node.data as Record<string, unknown> | undefined)?.wenyouSourceLinkBoundary ?? null, sourceLinkStandalone: (node.data as Record<string, unknown> | undefined)?.wenyouStandaloneLink === true });
+        const data = node.data as EditorMarkdownNode["data"];
+        state.openMark(markType, {
+          href: node.url, title: node.title,
+          sourceLinkBoundary: data?.wenyouSourceLinkBoundary ?? null,
+          sourceLinkStandalone: data?.wenyouStandaloneLink === true,
+          sourceUserLink: data?.wenyouUserLink === true,
+        });
         state.next(node.children); state.closeMark(markType);
       } },
       toDOM: (mark, inline) => {
@@ -348,20 +380,28 @@ export function configureEditorMarkdownSerializer(ctx: Ctx) {
           const attributes = { ...output[1] } as Record<string, unknown>;
           delete attributes.sourceLinkBoundary;
           delete attributes.sourceLinkStandalone;
+          delete attributes.sourceUserLink;
           return [output[0], attributes, ...output.slice(2)] as typeof output;
         }
         return output;
       },
       toMarkdown: { ...base.toMarkdown, runner: (state, mark, node) => {
       const target = parseMentionTarget(mark.attrs.href as string, node.text);
-      if (target && target.mode !== "LEGACY") {
-        state.withMark(mark, "wenyouMention", undefined, { url: target.sourceHref });
+      if (target && !mark.attrs.sourceUserLink) {
+        state.withMark(mark, "wenyouMention", undefined, {
+          url: target.sourceHref,
+          data: { wenyouSourceLinkBoundary: mark.attrs.sourceLinkBoundary, legacy: target.mode === "LEGACY" },
+        });
         return;
       }
       // 内部 AST 身份阻止相邻同 URL 的不同来源链接合并；Markdown 不写此属性。
       state.withMark(mark, "link", undefined, {
         title: mark.attrs.title, url: mark.attrs.href,
-        data: { wenyouSourceLinkBoundary: mark.attrs.sourceLinkBoundary, wenyouStandaloneLink: mark.attrs.sourceLinkStandalone },
+        data: {
+          wenyouSourceLinkBoundary: mark.attrs.sourceLinkBoundary,
+          wenyouStandaloneLink: mark.attrs.sourceLinkStandalone,
+          wenyouUserLink: mark.attrs.sourceUserLink,
+        },
       });
     } } };
   });
@@ -374,6 +414,11 @@ export function configureEditorMarkdownSerializer(ctx: Ctx) {
     const node = nodeValue as { value: string };
     const state = stateValue as SerializerState;
     const safe = state.safe(node.value, { ...infoValue as SerializerInfo, encode: [] });
+    const parent = _parent as EditorMarkdownNode;
+    // 取消标签内格式后只保护首个 @，重新打开仍是相同的普通文字。
+    if (parent.data?.wenyouUserLink && parent.children?.[0] === node && safe.startsWith("@")) {
+      return "\\" + safe;
+    }
     return node.value.endsWith(" ")
       ? safe.replace(/(?:&#x20;)+$/u, (tail) => " ".repeat(tail.length / 6)) : safe;
   };
@@ -400,7 +445,7 @@ export function configureEditorMarkdownSerializer(ctx: Ctx) {
         node = standaloneSourceLinkParagraph(node) as typeof node;
         const exit = state.enter("paragraph");
         const subexit = state.enter("phrasing");
-        let value = state.containerPhrasing({ ...node, children: hoistTextColors(node.children ?? []) }, info);
+        let value = state.containerPhrasing({ ...node, children: hoistTextColors(restoreUserLinkLabels(node.children ?? [])) }, info);
         subexit();
         exit();
         // CommonMark 会裁剪段落两端空格；只编码已有边界字符，不增加可见内容。
@@ -412,7 +457,7 @@ export function configureEditorMarkdownSerializer(ctx: Ctx) {
         const exit = state.enter("headingAtx");
         const subexit = state.enter("phrasing");
         const prefix = "#".repeat(node.depth) + " ";
-        const value = state.containerPhrasing({ ...node, children: hoistTextColors(node.children ?? []) }, { ...info, before: prefix, after: "\n" });
+        const value = state.containerPhrasing({ ...node, children: hoistTextColors(restoreUserLinkLabels(node.children ?? [])) }, { ...info, before: prefix, after: "\n" });
         subexit(); exit();
         return prefix + value;
       },
@@ -445,8 +490,11 @@ export function configureEditorMarkdownSerializer(ctx: Ctx) {
       wenyouMention: (nodeValue: unknown, _parent: unknown, stateValue: unknown, infoValue: unknown) => {
         const node = nodeValue as EditorMarkdownNode;
         const textOf = (child: EditorMarkdownNode): string => child.value ?? child.children?.map(textOf).join("") ?? "";
-        const atom: EditorMarkdownNode = { type: "wenyouMentionAtom", value: "[" + textOf(node) + "](" + node.url + ")" };
-        // 原子范围的共同格式外置；昵称原字符不交给 Markdown 的文字转义器。
+        // bare 链接沿用原有文字转义。只有 v6 规范昵称直接写回原字符。
+        const atom: EditorMarkdownNode = node.data?.legacy
+          ? { type: "link", url: node.url, children: [{ type: "text", value: textOf(node) }] }
+          : { type: "wenyouMentionAtom", value: "[" + textOf(node) + "](" + node.url + ")" };
+        // 原子范围的共同格式放在链接外。
         const wrap = (child: EditorMarkdownNode): EditorMarkdownNode => {
           if (child.children?.length === 1 && ["strong", "emphasis", "delete"].includes(child.type ?? "")) {
             return { ...child, children: [wrap(child.children[0]!)] };
@@ -454,7 +502,8 @@ export function configureEditorMarkdownSerializer(ctx: Ctx) {
           return atom;
         };
         const child = node.children?.length === 1 ? wrap(node.children[0]!) : atom;
-        return (stateValue as SerializerState).containerPhrasing({ children: [child] }, infoValue as SerializerInfo);
+        // 让外层容器接收格式分隔符的转义状态，避免中文紧邻的删除线保存后失效。
+        return (stateValue as SerializerState).handle(child, _parent, stateValue, infoValue);
       },
       wenyouMentionAtom: (node: { value: string }) => node.value,
       diceInline: (node: DiceMarkdownNode) => serializeDiceMarkdownNode(node),
@@ -571,6 +620,30 @@ export function serializeEditorMarkdown(
   return markdown;
 }
 
+// 选中后删除独立撤销，连续退格仍按原规则分组。
+function prepareSelectionDeletion(view: EditorView) {
+  const { state } = view;
+  const selected = currentTextRange(view);
+  if (selected && !selected.empty && !selected.eq(state.selection)) {
+    view.dispatch(closeHistory(state.tr.setSelection(selected)));
+  } else if (!state.selection.empty) {
+    view.dispatch(closeHistory(state.tr));
+  }
+}
+
+// 快速扩选、撤销后再全选时，keydown 可能先于 selectionchange 到达。
+// 即使上一次选区非空，也要核对编辑器内当前选中的范围。
+function currentTextRange(view: EditorView) {
+  const { dom, state } = view;
+  const selection = dom.ownerDocument.getSelection();
+  if (!selection || selection.isCollapsed) return;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  if (!anchorNode || !focusNode || !dom.contains(anchorNode) || !dom.contains(focusNode)) return;
+  const anchor = view.posAtDOM(anchorNode, anchorOffset);
+  const head = view.posAtDOM(focusNode, focusOffset);
+  if (anchor !== head) return TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head));
+}
+
 /**
  * 唯一的文档变更出口：120ms 静默合并，连续输入最长 500ms；组合输入暂停。
  * 松键、失焦和显式 flush 均同步当前文档，保存入口不会读到父表单旧值。
@@ -618,6 +691,9 @@ export function createEditorMarkdownBridge({
           keydown: (view, event) => {
             if (event.isComposing || view.composing) return false;
             if (event.key === "Backspace" || event.key === "Delete") {
+              if (!event.defaultPrevented && !event.repeat && event.keyCode !== 229 && view.editable) {
+                prepareSelectionDeletion(view);
+              }
               deletionPending = true;
               repeatingDelete = event.repeat;
             } else {

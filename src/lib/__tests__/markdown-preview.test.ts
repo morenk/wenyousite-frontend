@@ -69,6 +69,14 @@ test.each([
   expect(formatMarkdownPreview(source)).toBe(expected);
 });
 
+test.each(["/users/u1", "/users/u1?identityMode=ACCOUNT", "/users/u1?rpIdentityId=c00000000000000000000000a"])(
+  "摘要只投影规范提及，保留同址 %s 的普通链接文字", (sourceHref) => {
+    const source = "[**@旧名**](" + sourceHref + ") [\\@旧名](" + sourceHref + ") [@旧名](" + sourceHref + ")";
+    const mentionIdentities = [{ userId: "u1", label: "旧名", sourceHref, displayName: "新名", identityId: null }];
+    expect(formatMarkdownPreview(source, { mentionIdentities })).toBe("[@旧名] [@旧名] [@新名]");
+  },
+);
+
 test.each(["*白鸦*", "反`号`", "&amp;"])("角色昵称%s在摘要中按字面和完整源目标投影", (nickname) => {
   const href = "/users/u1?rpIdentityId=c00000000000000000000000a";
   const source = "😀***[@" + nickname + "](" + href + ")***";

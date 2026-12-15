@@ -179,6 +179,30 @@ test("平级角色@保留同名目标、账号通知去重、复制编辑和新�
     }, copied);
     await expect(pasteEditor.locator('a[href$="rpIdentityId=' + a.identityId + '"]')).toHaveText("@同名角色");
     await expect(pasteEditor.locator('a[href$="rpIdentityId=' + b.identityId + '"]')).toHaveText("@同名角色");
+    // 旧帖末尾可能直接是提及，没有候选插入时附带的分隔空格。
+    await pasteEditor.press("Control+End");
+    if (/\s$/u.test(await pasteEditor.textContent() ?? "")) {
+      await pasteEditor.press("Shift+ArrowLeft");
+      await pasteEditor.press("Delete");
+    }
+    await expect(pasteEditor).toHaveText(/\S$/u);
+    const mentionText = await pasteEditor.textContent() ?? "";
+    await expect(pasteEditor.locator("a").last()).toHaveText("@" + owner.user.username);
+    await pasteEditor.press("Control+Home");
+    await pasteEditor.press("Control+End");
+    await pasteEditor.pressSequentially("x");
+    await expect(pasteEditor).toHaveText(/x$/);
+    await expect(pasteEditor.locator("a")).toHaveCount(3);
+    await expect(pasteEditor.locator("a").last()).toHaveText("@" + owner.user.username);
+    await pasteEditor.press("Shift+ArrowLeft");
+    await expect.poll(() => senderPage.evaluate(() => window.getSelection()?.toString())).toBe("x");
+    await pasteEditor.press("Backspace");
+    await expect(pasteEditor).toHaveText(mentionText);
+    await expect(pasteEditor.locator("a")).toHaveCount(3);
+    await expect(pasteEditor.locator("a").last()).toHaveText("@" + owner.user.username);
+    await pasteEditor.press("Control+z");
+    await expect(pasteEditor).toHaveText(mentionText + "x");
+    await expect(pasteEditor.locator("a")).toHaveCount(3);
     await senderPage.locator("body").click({ position: { x: 2, y: 2 } });
     await expect(pasteEditor).toBeHidden();
 
@@ -196,6 +220,7 @@ test("平级角色@保留同名目标、账号通知去重、复制编辑和新�
     await expect(gatedEditor.locator('a[href$="rpIdentityId=' + a.identityId + '"]')).toHaveCount(1);
     await expect(gatedEditor.locator('a[href$="rpIdentityId=' + b.identityId + '"]')).toHaveCount(1);
     await expect(gatedEditor.locator('a[href$="identityMode=ACCOUNT"]')).toHaveCount(1);
+    await expect(gatedEditor).toHaveText(/x$/);
     await gatedEditor.fill("");
     await expect(gatedEditor).toBeEmpty();
     await gatedEditor.pressSequentially("@");
