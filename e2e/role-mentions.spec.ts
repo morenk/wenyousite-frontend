@@ -75,16 +75,35 @@ test("平级角色@保留同名目标、账号通知去重、复制编辑和新�
     const editor = senderPage.getByRole("textbox", { name: "楼层正文", exact: true });
     let lastCandidateQuery = "";
     senderPage.on("request", (request) => { const url = new URL(request.url()); if (url.pathname.endsWith("/mention-candidates")) lastCandidateQuery = url.search; });
-    for (const key of ["RP:" + a.identityId, "RP:" + b.identityId, "ACCOUNT:" + owner.user.id]) {
+    const menu = senderPage.getByRole("listbox", { name: "艾特候选" });
+    await editor.pressSequentially("大家好，@");
+    await expect(menu).toBeVisible();
+    await editor.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(editor).toHaveText("大家好，@");
+    await editor.press("Backspace");
+    for (const [key, confirm] of [
+      ["RP:" + a.identityId, "Enter"],
+      ["RP:" + b.identityId, "Tab"],
+      ["ACCOUNT:" + owner.user.id, "click"],
+    ] as const) {
       await editor.pressSequentially("@");
-      const menu = senderPage.getByRole("listbox", { name: "艾特候选" });
       await expect(menu).toBeVisible();
       await expect(menu.locator('[data-mention-id="RP:' + a.identityId + '"]')).toBeVisible();
       await expect(menu.locator('[data-mention-id="RP:' + b.identityId + '"]')).toBeVisible();
       const option = menu.locator('[data-mention-id="' + key + '"]');
       try { await expect(option).toBeVisible({ timeout: 15000 }); }
       catch { throw new Error("未找到目标候选：" + key + "；候选=" + JSON.stringify(await menu.locator("[data-mention-id]").evaluateAll((items) => items.map((item) => item.getAttribute("data-mention-id")))) + "；查询=" + lastCandidateQuery + "；编辑文本=" + await editor.textContent()); }
-      await option.click();
+      if (confirm === "click") await option.click();
+      else {
+        const index = await menu.getByRole("option").evaluateAll(
+          (options, target) => options.findIndex((entry) => entry.getAttribute("data-mention-id") === target), key,
+        );
+        expect(index).toBeGreaterThanOrEqual(0);
+        for (let step = 0; step < index; step++) await editor.press("ArrowDown");
+        await expect(option).toHaveAttribute("aria-selected", "true");
+        await editor.press(confirm);
+      }
       await expect(menu).toBeHidden();
     }
     await expect(editor.locator("a")).toHaveCount(3);

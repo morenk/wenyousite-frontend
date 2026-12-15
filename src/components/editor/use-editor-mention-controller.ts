@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   type Dispatch,
   type MouseEvent as ReactMouseEvent,
@@ -11,16 +12,25 @@ import {
 } from "react";
 import { CrepeBuilder } from "@milkdown/crepe/builder";
 import { editorViewCtx } from "@milkdown/core";
+import { closeHistory } from "@milkdown/kit/prose/history";
+import type { EditorState } from "@milkdown/kit/prose/state";
 import type { MentionIdentity } from "@/lib/thread-identity";
 import { getMentionUserId, markEditorMentionAnchors } from "@/lib/mention";
 import type { MentionMenuItem } from "@/components/editor/mention-candidate-menu";
-import { activeMentionQuery, userMentionTransaction } from "./editor-mention-transactions";
+import { activeMentionQuery, groupMentionTransaction, userMentionTransaction } from "./editor-mention-transactions";
+
+type MentionQuery = NonNullable<ReturnType<typeof activeMentionQuery>>;
+
+function sameQuery(previous: MentionQuery | null, next: MentionQuery) {
+  return previous?.from === next.from && previous.to === next.to && previous.query === next.query;
+}
 
 export interface EditorMentionMenu {
   from: number;
   to: number;
   query: string;
   top: number;
+  bottom: number;
   left: number;
 }
 
@@ -32,6 +42,7 @@ interface UseEditorMentionControllerOptions {
   mentionIdentities?: readonly MentionIdentity[];
   threadId?: string;
   items: MentionMenuItem[];
+  activeIndex: number;
   setMenu: Dispatch<SetStateAction<EditorMentionMenu | null>>;
   setSelectedIndex: Dispatch<SetStateAction<number>>;
 }
@@ -45,45 +56,54 @@ export function useEditorMentionController({
   mentionIdentities,
   threadId,
   items,
+  activeIndex,
   setMenu,
   setSelectedIndex,
 }: UseEditorMentionControllerOptions) {
   const editorDomRef = useRef<HTMLElement | null>(null);
   const editorCleanupRef = useRef<(() => void) | null>(null);
-  const menuRef = useRef<{ from: number; to: number; query: string } | null>(null);
+  const menuRef = useRef<(MentionQuery & { doc: EditorState["doc"] }) | null>(null);
   const itemsRef = useRef<MentionMenuItem[]>([]);
   const selectedIndexRef = useRef(0);
   const isComposingRef = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     itemsRef.current = items;
-    selectedIndexRef.current = Math.min(
-      selectedIndexRef.current,
-      Math.max(items.length - 1, 0),
-    );
-  }, [items]);
+    selectedIndexRef.current = activeIndex;
+  }, [activeIndex, items]);
+
+  const closeMenu = useCallback(() => {
+    if (!menuRef.current) return;
+    menuRef.current = null;
+    setMenu(null);
+  }, [setMenu]);
 
   const insertMention = useCallback((item: MentionMenuItem) => {
     const view = crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx));
     const range = menuRef.current;
-    if (!view || !range) return;
-
-    if (item.isGroup) {
-      const marks = view.state.selection.$from.marks().filter((mark) => mark.type.name !== "wenyouTextColor");
-      view.dispatch(view.state.tr.replaceWith(range.from, range.to, view.state.schema.text("@全体玩家 ", marks)));
-    } else {
-      if (!item.username) return;
-      const transaction = userMentionTransaction(view.state, range, item.username, item.mentionHref ?? "/users/" + item.id);
-      if (transaction) view.dispatch(transaction);
+    if (!view || !range || disabled || !view.editable || view.isDestroyed || !view.hasFocus() ||
+        view.composing || isComposingRef.current || !itemsRef.current.includes(item)) return;
+    // 在下一帧重算菜单前，用户可能已移动光标、改写正文或切换输入法。
+    const selection = view.dom.ownerDocument.getSelection();
+    if (view.state.doc !== range.doc || !sameQuery(activeMentionQuery(view.state), range) ||
+        !selection?.isCollapsed || !selection.anchorNode || !view.dom.contains(selection.anchorNode) ||
+        view.posAtDOM(selection.anchorNode, selection.anchorOffset) !== range.to) {
+      closeMenu();
+      return;
     }
-
+    const transaction = item.isGroup
+      ? groupMentionTransaction(view.state, range)
+      : item.username && userMentionTransaction(view.state, range, item.username, item.mentionHref ?? "/users/" + item.id);
+    if (!transaction) return;
+    closeMenu();
+    view.dispatch(closeHistory(transaction).scrollIntoView());
+    view.dispatch(closeHistory(view.state.tr));
     view.focus();
-    menuRef.current = null;
-    setMenu(null);
-  }, [crepeRef, setMenu]);
+  }, [closeMenu, crepeRef, disabled]);
 
   const handleMentionSelect = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    if (event.button !== 0) return;
     const itemId = event.currentTarget.dataset.mentionId;
     const item = itemsRef.current.find((candidate) => candidate.id === itemId);
     if (item) insertMention(item);
@@ -91,7 +111,8 @@ export function useEditorMentionController({
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || !threadId) return;
+    if (!host || !threadId || disabled) return;
+    let dismissed: MentionQuery | null = null;
 
     const viewForInsert = () =>
       crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx)) ?? null;
@@ -145,29 +166,36 @@ export function useEditorMentionController({
     const updateMentionMenu = () => {
       const view = crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx));
       const editor = editorDomRef.current;
-      if (!view || !editor || disabled || isComposingRef.current) return;
-      const range = activeMentionQuery(view.state);
-      if (!range) {
-        menuRef.current = null;
-        setMenu(null);
+      if (!view || !editor || !view.hasFocus() || !view.editable || view.composing || isComposingRef.current) {
+        closeMenu();
         return;
       }
-      const from = view.state.selection.from;
-      const coords = view.coordsAtPos(from);
-      const menuWidth = Math.min(288, Math.max(224, window.innerWidth - 16));
-      const menuHeight = 240;
-      const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
-      const belowTop = coords.bottom + 4;
-      const aboveTop = coords.top - menuHeight - 4;
-      const top = coords.bottom + menuHeight > window.innerHeight && aboveTop > 8
-        ? aboveTop
-        : belowTop;
-      menuRef.current = range;
-      setMenu({
-        ...range,
-        top,
-        left: Math.min(maxLeft, Math.max(8, coords.left)),
-      });
+      const range = activeMentionQuery(view.state);
+      if (!range) {
+        dismissed = null;
+        closeMenu();
+        return;
+      }
+      // Escape 后的 keyup、滚动、重绘只可更新位置，不得重新打开同一查询。
+      if (sameQuery(dismissed, range)) return;
+      dismissed = null;
+      if (!sameQuery(menuRef.current, range)) {
+        selectedIndexRef.current = 0;
+        setSelectedIndex(0);
+      }
+      const { top, bottom, left } = view.coordsAtPos(range.to);
+      const viewport = window.visualViewport;
+      const visibleTop = viewport?.offsetTop ?? 0;
+      const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight);
+      const bounds = editor.getBoundingClientRect();
+      // 正文或页面滚离光标时，同时撤下候选和键盘确认入口。
+      if (bottom < visibleTop || top > visibleBottom ||
+          (bounds.height > 0 && (bottom < bounds.top || top > bounds.bottom))) {
+        closeMenu();
+        return;
+      }
+      menuRef.current = { ...range, doc: view.state.doc };
+      setMenu({ ...range, top, bottom, left });
     };
 
     let menuFrame: number | null = null;
@@ -186,22 +214,29 @@ export function useEditorMentionController({
       const editor = host.querySelector<HTMLElement>(".ProseMirror");
       if (!editor) return;
       if (editorDomRef.current === editor) return;
+      editorCleanupRef.current?.();
       markEditorMentionAnchors(editor, mentionIdentities);
       editorDomRef.current = editor;
       const handleCompositionStart = () => {
         isComposingRef.current = true;
+        closeMenu();
       };
       const handleCompositionEnd = () => {
         isComposingRef.current = false;
         scheduleMenu();
       };
-      const handleInput = scheduleMenu;
+      const handleInput = () => {
+        // 删掉 @ 再立即输入 @ 可发生在一帧内，按最终坐标无法识别这次新输入。
+        dismissed = null;
+        scheduleMenu();
+      };
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (isComposingRef.current || event.isComposing) return;
+        if (isComposingRef.current || event.isComposing || event.keyCode === 229 ||
+            event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         const view = viewForInsert();
-        if (!view) return;
+        if (!view || !view.editable || view.composing || !view.hasFocus()) return;
 
-        if (event.key === "Backspace" || event.key === "Delete") {
+        if (view.state.selection.empty && (event.key === "Backspace" || event.key === "Delete")) {
           const direction: "back" | "delete" = event.key === "Backspace" ? "back" : "delete";
           // ProseMirror 可能刚删完选区，也可能还在同步浏览器的选区。
           // 只有未消费的单点删除才可再匹配相邻提及。
@@ -227,8 +262,20 @@ export function useEditorMentionController({
         }
 
         const menu = menuRef.current;
+        if (!menu) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          dismissed = { from: menu.from, to: menu.to, query: menu.query };
+          closeMenu();
+          return;
+        }
         const candidates = itemsRef.current;
-        if (!menu || candidates.length === 0) return;
+        if (!candidates.length) {
+          // 候选尚未就绪时，Tab 只移动焦点，不执行底层缩进或确认隐藏项。
+          if (event.key === "Tab") event.stopImmediatePropagation();
+          return;
+        }
         if (event.key === "ArrowDown") {
           event.preventDefault();
           const next = (selectedIndexRef.current + 1) % candidates.length;
@@ -239,10 +286,6 @@ export function useEditorMentionController({
           const next = (selectedIndexRef.current - 1 + candidates.length) % candidates.length;
           selectedIndexRef.current = next;
           setSelectedIndex(next);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          menuRef.current = null;
-          setMenu(null);
         } else if (event.key === "Enter" || event.key === "Tab") {
           event.preventDefault();
           const item = candidates[selectedIndexRef.current] ?? candidates[0];
@@ -253,13 +296,22 @@ export function useEditorMentionController({
       editor.addEventListener("compositionend", handleCompositionEnd);
       editor.addEventListener("input", handleInput);
       editor.addEventListener("keyup", scheduleMenu);
-      editor.addEventListener("keydown", handleKeyDown);
+      // 先于 ProseMirror 的换行和 Tab 缩进命令认领候选按键。
+      editor.addEventListener("keydown", handleKeyDown, true);
+      editor.addEventListener("blur", closeMenu);
+      editor.addEventListener("focus", scheduleMenu);
+      const onSelectionChange = () => { if (editor === document.activeElement) scheduleMenu(); };
+      document.addEventListener("selectionchange", onSelectionChange);
       editorCleanupRef.current = () => {
         editor.removeEventListener("compositionstart", handleCompositionStart);
         editor.removeEventListener("compositionend", handleCompositionEnd);
         editor.removeEventListener("input", handleInput);
         editor.removeEventListener("keyup", scheduleMenu);
-        editor.removeEventListener("keydown", handleKeyDown);
+        editor.removeEventListener("keydown", handleKeyDown, true);
+        editor.removeEventListener("blur", closeMenu);
+        editor.removeEventListener("focus", scheduleMenu);
+        document.removeEventListener("selectionchange", onSelectionChange);
+        isComposingRef.current = false;
         editorDomRef.current = null;
       };
       updateMentionMenu();
@@ -278,12 +330,17 @@ export function useEditorMentionController({
       scheduleMenu();
     });
     observer.observe(host, { childList: true, characterData: true, attributes: true, attributeFilter: ["href"], subtree: true });
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", scheduleMenu);
+    viewport?.addEventListener("scroll", scheduleMenu);
     window.addEventListener("resize", scheduleMenu);
     window.addEventListener("scroll", scheduleMenu, true);
     attach();
     return () => {
       observer.disconnect();
       if (menuFrame !== null) window.cancelAnimationFrame(menuFrame);
+      viewport?.removeEventListener("resize", scheduleMenu);
+      viewport?.removeEventListener("scroll", scheduleMenu);
       window.removeEventListener("resize", scheduleMenu);
       window.removeEventListener("scroll", scheduleMenu, true);
       editorCleanupRef.current?.();
@@ -291,7 +348,7 @@ export function useEditorMentionController({
       menuRef.current = null;
       setMenu(null);
     };
-  }, [crepeRef, disabled, hostRef, insertMention, loading, mentionIdentities, setMenu, setSelectedIndex, threadId]);
+  }, [closeMenu, crepeRef, disabled, hostRef, insertMention, loading, mentionIdentities, setMenu, setSelectedIndex, threadId]);
 
   return { handleMentionSelect };
 }
