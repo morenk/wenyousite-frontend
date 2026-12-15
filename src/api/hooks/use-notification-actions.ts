@@ -79,6 +79,17 @@ export function useNotificationActions() {
       if (error) throw error;
     },
     onSuccess: invalidate,
+    onError: () => {
+      // 删除期间未读增加才需要补读失效的首屏。回顶时由列表处理，多页保持原位置。
+      if (window.scrollY > 0 || queryClient.isMutating({ mutationKey: queryKeys.notifications.actions(user?.id) }) > 1) return;
+      void queryClient.refetchQueries({
+        queryKey: queryKeys.notifications.all,
+        type: "active",
+        predicate: ({ queryKey, state }) => isCurrentUserNotificationKey(queryKey) &&
+          queryKey[1] !== "unread" && state.isInvalidated &&
+          (state.data as InfiniteData<NotificationsResponse> | undefined)?.pages.length === 1,
+      }, { cancelRefetch: false });
+    },
   });
 
   const markAllRead = useMutation({

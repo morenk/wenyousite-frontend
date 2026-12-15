@@ -55,6 +55,20 @@ describe("停留在收件箱时收到新通知", () => {
     expect(api.GET).toHaveBeenCalledTimes(2);
   });
 
+  it.each([false, true])("首个列表尚未返回时未读增加，已有新内容 %s 时只补缺失的请求", async included => {
+    let complete!: () => void;
+    api.GET.mockReturnValueOnce(new Promise(resolve => {
+      complete = () => resolve(records(included ? "新通知" : undefined));
+    })).mockResolvedValue(records("新通知"));
+    const view = render(inbox(0), { wrapper: Wrapper });
+    await waitFor(() => expect(api.GET).toHaveBeenCalledOnce());
+    view.rerender(inbox(1));
+    expect(api.GET).toHaveBeenCalledOnce();
+    complete();
+    expect(await screen.findByText("新通知")).toBeVisible();
+    expect(api.GET).toHaveBeenCalledTimes(included ? 1 : 2);
+  });
+
   it("保留当前筛选，只令同账号其它分类缓存过期", async () => {
     const current = queryKeys.notifications.list(undefined, "u1");
     const other = queryKeys.notifications.list(undefined, "u2");
@@ -102,13 +116,17 @@ describe("停留在收件箱时收到新通知", () => {
     expect(api.GET).toHaveBeenCalledTimes(2);
   });
 
-  it("已翻页时未读增加不能抢占位置或重新遍历所有旧页", async () => {
+  it("已翻页时未读增加或删除失败不能抢占位置或重新遍历所有旧页", async () => {
     api.GET.mockResolvedValueOnce(records("第一条", "next")).mockResolvedValue(records("更早一条"));
     const view = render(inbox(2), { wrapper: Wrapper });
     fireEvent.click(await screen.findByRole("button", { name: "加载更多" }));
     await screen.findByText("更早一条");
     view.rerender(inbox(3));
     fireEvent.scroll(window);
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    api.DELETE.mockResolvedValueOnce({ error: { code: 50000 } });
+    act(() => result.current.remove.mutate("更早一条"));
+    await waitFor(() => expect(result.current.remove.isError).toBe(true));
     expect(screen.getByText("第一条")).toBeVisible();
     expect(screen.getByText("更早一条")).toBeVisible();
     expect(api.GET).toHaveBeenCalledTimes(2);
@@ -133,6 +151,25 @@ describe("停留在收件箱时收到新通知", () => {
     expect(screen.getByText(method === "DELETE" ? "待操作" : "待操作（已读）")).toBeVisible();
     finish();
     expect(await screen.findByText("完成后更新")).toBeVisible();
+    expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it("删除期间未读增加，删除失败后仍能看到原通知与新通知", async () => {
+    let finish!: () => void;
+    api.DELETE.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ error: { code: 50000 } }); }));
+    const updated = records("新通知");
+    updated.data.data.push(...records("原通知").data.data);
+    api.GET.mockResolvedValueOnce(records("原通知")).mockResolvedValue(updated);
+    const view = render(inbox(1), { wrapper: Wrapper });
+    await screen.findByText("原通知");
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    act(() => result.current.remove.mutate("原通知"));
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledOnce());
+    view.rerender(inbox(2));
+    expect(api.GET).toHaveBeenCalledOnce();
+    finish();
+    expect(await screen.findByText("新通知")).toBeVisible();
+    expect(screen.getByText("原通知")).toBeVisible();
     expect(api.GET).toHaveBeenCalledTimes(2);
   });
 

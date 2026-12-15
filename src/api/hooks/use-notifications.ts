@@ -103,10 +103,12 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
 
   useEffect(() => {
     const last = previous.current;
+    const increased = last.userId === userId && last.type === type && unreadCount !== undefined &&
+      last.unreadCount !== undefined && unreadCount > last.unreadCount;
+    // 未读和列表各自请求，先等正在读取的一页返回，再判断这页是否已经包含新通知。
+    if (increased && isFetching) return;
     previous.current = { type, userId, unreadCount };
-    if (!userId || last.userId !== userId || last.type !== type || unreadCount === undefined ||
-      last.unreadCount === undefined || unreadCount <= last.unreadCount ||
-      client.isMutating({ mutationKey: queryKeys.notifications.actions(userId) })) return;
+    if (!userId || !increased) return;
 
     // 只让本人的列表过期，未读数仍由 AppChrome 订阅。用户已翻页时不遍历旧游标。
     void client.invalidateQueries({
@@ -114,7 +116,7 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
       predicate: entry => entry.queryKey[2] === userId && entry.queryKey[1] !== "unread",
       refetchType: "none",
     });
-    if (!data || data.pages.length !== 1 || isError || isFetching) return;
+    if (!data || data.pages.length !== 1 || isError) return;
     if (data.pages[0].data.filter(item => !item.isRead).length >= unreadCount) return;
 
     // 离开顶部后保留阅读位置，回顶才更新。切换用户、筛选或收到更新时撤销旧等待。
