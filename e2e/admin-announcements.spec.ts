@@ -271,6 +271,13 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       await expect(item.getByText(message, { exact: true })).toBeVisible();
       await expect(page).toHaveURL(/\/notifications$/);
       await capture(item, "expanded-no-target");
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ ...size, height: 320 });
+      await page.evaluate(() => window.scrollTo({ top: 90, behavior: "instant" }));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.scrollingElement?.scrollTop === window.scrollY)).toBe(true);
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await page.setViewportSize(size);
       await item.getByRole("button", { name: "收起全文" }).click();
       const readReceipt = page.waitForResponse(result => result.request().method() === "PATCH" &&
         new URL(result.url()).pathname === "/api/v1/notifications/" + posted[0].id);
@@ -284,6 +291,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const directAudits = await directAuditRows(admin);
     await expect(directAudits).toHaveCount(auditBefore + 2);
     for (const i of [0, 1]) await expect(directAudits.nth(i).getByText("已发给 1 人", { exact: true })).toBeVisible();
+    await capture(directAudits.first().getByText("已发给 1 人", { exact: true }), "direct-audit");
 
     await admin.goto("/station/operations");
     await expect(admin.getByRole("heading", { name: "新用户注册" })).toBeVisible();
