@@ -2,17 +2,17 @@
   container-type: inline-size;
 }
 
-/* 反馈只落在图标，按钮的框与焦点环不随按压移动。 */
-.surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:has(> svg:only-child):enabled {
+/* 阅读工具只缩放图标，子贴目录沿用原按钮反馈。 */
+.surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:not([data-slot="subthread-switcher"] button):has(> svg:only-child):enabled {
   translate: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button > svg:only-child {
+  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:not([data-slot="subthread-switcher"] button) > svg:only-child {
     transition: scale var(--motion-fast) var(--ease-standard);
   }
 
-  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:enabled:active > svg:only-child {
+  .surface :is([data-slot="thread-detail-toolbar"], [data-slot="thread-reading-bar"]) button:not([data-slot="subthread-switcher"] button):enabled:active > svg:only-child {
     scale: 0.9;
   }
 }

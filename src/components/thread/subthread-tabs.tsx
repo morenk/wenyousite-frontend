@@ -3,8 +3,7 @@
 "use client";
 
 import { Select } from "@base-ui/react/select";
-import { Check, Link2, ListTree } from "lucide-react";
-import { WenyouIcon } from "@/components/ui/wenyou-icon";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, ListTree } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -12,7 +11,6 @@ import { cn } from "@/lib/utils";
 import type { SubthreadDetail } from "@/api/hooks/use-thread-detail";
 
 interface SubthreadSwitcherProps {
-  threadTitle?: string;
   subthreads: SubthreadDetail[];
   selectedId: string | undefined;
   onChange: (id: string) => void;
@@ -25,7 +23,6 @@ interface SubthreadSwitcherProps {
  * 文件名保留历史路径以降低调用方迁移成本；组件本身不再渲染横向 Tabs。
  */
 export function SubthreadSwitcher({
-  threadTitle,
   subthreads,
   selectedId,
   onChange,
@@ -45,7 +42,6 @@ export function SubthreadSwitcher({
   }, [open, selected?.id]);
 
   if (subthreads.length <= 1 || !selected) return null;
-  const repeatsHeading = threadTitle?.trim() === selected.title.trim();
   const selectedIndex = subthreads.findIndex((subthread) => subthread.id === selected.id);
   const previous = subthreads[
     (selectedIndex - 1 + subthreads.length) % subthreads.length
@@ -71,7 +67,7 @@ export function SubthreadSwitcher({
           onFocus={() => onPrefetch?.(previous.id)}
           onClick={() => onChange(previous.id)}
         >
-          <WenyouIcon id="navigation.previous" className="size-4.5" />
+          <ChevronLeft className="size-4" aria-hidden="true" />
         </Button>
       </Tooltip>
 
@@ -89,20 +85,19 @@ export function SubthreadSwitcher({
               type="button"
               variant="outline"
               size="compact"
-              className="group h-8 w-0 min-w-0 grow justify-start gap-2 rounded-[var(--radius-control)] border-transparent bg-muted px-2.5 font-normal shadow-none hover:bg-accent/60 aria-expanded:border-brand-strong aria-expanded:bg-accent/60"
+              className="group h-8 w-0 min-w-0 grow justify-start gap-2 rounded-[var(--radius-control)] bg-card px-2.5 font-normal shadow-none"
               aria-label={`切换子贴，当前：${selected.title}`}
             />
           }
         >
-          {!repeatsHeading && <ListTree className="size-4 text-brand-strong" aria-hidden="true" />}
+          <ListTree className="size-4 text-brand-strong" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-foreground">
-            {repeatsHeading ? "目录" : selected.title}
+            {selected.title}
           </span>
           <span className="hidden shrink-0 font-utility text-xs tabular-nums text-muted-foreground sm:inline">
             {selected._count.posts} 楼
           </span>
-          <WenyouIcon
-            id="navigation.expand"
+          <ChevronDown
             className="ml-auto size-4 text-muted-foreground transition-transform group-aria-expanded:rotate-180"
             aria-hidden="true"
           />
@@ -200,7 +195,7 @@ export function SubthreadSwitcher({
           onFocus={() => onPrefetch?.(next.id)}
           onClick={() => onChange(next.id)}
         >
-          <WenyouIcon id="navigation.next" className="size-4.5" />
+          <ChevronRight className="size-4" aria-hidden="true" />
         </Button>
       </Tooltip>
     </div>

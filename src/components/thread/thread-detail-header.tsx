@@ -219,12 +219,13 @@ export function ThreadDetailHeader({
           </div>
           <div
             data-slot="thread-detail-toolbar"
-            className="mx-5 border-b border-border/60 pb-4 sm:mx-6"
+            className={onSubthreadChange && subthreads.length > 1
+              ? "mx-3 rounded-[var(--radius-control)] bg-muted/40 px-2 py-1.5 sm:mx-5"
+              : "mx-5 border-b border-border/60 pb-4 sm:mx-6"}
           >
             <div className="flex min-w-0 items-center gap-1.5">
               {onSubthreadChange ? (
                 <SubthreadSwitcher
-                  threadTitle={thread.title}
                   subthreads={subthreads}
                   selectedId={selectedSubthreadId}
                   onChange={onSubthreadChange}

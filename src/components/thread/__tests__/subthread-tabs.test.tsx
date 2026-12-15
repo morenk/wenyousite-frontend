@@ -31,28 +31,6 @@ function makeSub(overrides: Partial<SubthreadDetail> = {}): SubthreadDetail {
 afterEach(cleanup);
 
 describe("SubthreadSwitcher", () => {
-  test("排头只收起同名子贴标题，切换与脱离排头后恢复全名", async () => {
-    const user = userEvent.setup();
-    const props = {
-      subthreads: [makeSub({ title: "列车" }), makeSub({ id: "s2", title: "站台" })],
-      onChange: vi.fn(),
-    };
-    const { rerender } = render(
-      <SubthreadSwitcher {...props} threadTitle="列车" selectedId="s1" />,
-    );
-    const trigger = screen.getByRole("combobox", { name: "切换子贴，当前：列车" });
-    expect(trigger).toHaveTextContent("目录5 楼");
-    await user.click(trigger);
-    expect(screen.getByRole("option", { name: "列车 5 楼" })).toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: "站台 5 楼" }));
-    expect(props.onChange).toHaveBeenCalledWith("s2");
-
-    rerender(<SubthreadSwitcher {...props} threadTitle="列车" selectedId="s2" />);
-    expect(screen.getByRole("combobox")).toHaveTextContent("站台5 楼");
-    rerender(<SubthreadSwitcher {...props} selectedId="s1" />);
-    expect(screen.getByRole("combobox")).toHaveTextContent("列车5 楼");
-  });
-
   test("单子贴时不渲染切换按钮", () => {
     const { container } = render(
       <SubthreadSwitcher
