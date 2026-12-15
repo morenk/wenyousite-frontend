@@ -113,7 +113,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     const auditBefore = await (await directAuditRows(admin)).count();
     await admin.goto("/station/announcements");
     const direct = await edit(admin, title, content, "指定用户");
-    await direct.getByLabel("关联主题帖").fill(`https://wenyou.site${path}`);
+    await direct.getByRole("textbox", { name: "关联主题帖", exact: true }).fill(`https://wenyou.site${path}`);
     await addRecipient(direct, run.credentials.E2E_USERNAME);
     const capture = (item: Locator, label: string) => item.screenshot({
       path: `.artifacts/admin/evidence/${run.manifest.runId}/${label}.png`, animations: "disabled",
@@ -180,7 +180,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     await expect(cancelRow.getByText("已取消")).toBeVisible();
 
     const group = await edit(admin, roleTitle, roleContent, "普通用户");
-    await group.getByLabel("关联主题帖").fill(topic);
+    await group.getByRole("textbox", { name: "关联主题帖", exact: true }).fill(topic);
     const option = group.getByRole("button").filter({ hasText: topic });
     await option.focus();
     await admin.keyboard.press("Enter");
@@ -218,7 +218,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       ].join("\n");
       const draft = await edit(admin, closingTitle, message, "指定用户");
       await addRecipient(draft, run.credentials.E2E_USERNAME);
-      await draft.getByLabel("关联主题帖").fill(path);
+      await draft.getByRole("textbox", { name: "关联主题帖", exact: true }).fill(path);
       const review = await preview(draft, topic, path);
 
       // 只操作当前隔离账号刚刚发布并成功访问的主题，删除前核对路由、标题与所有者入口。
@@ -239,7 +239,7 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       const response = await rejected;
       expect(response.ok()).toBe(false);
       expect((await response.json()).code).toBe(40402);
-      await expect(draft.getByLabel("关联主题帖")).toHaveAccessibleDescription(/主题帖不可用/);
+      await expect(draft.getByRole("textbox", { name: "关联主题帖", exact: true })).toHaveAccessibleDescription(/主题帖不可用/);
       await expect(draft.getByLabel("标题", { exact: true })).toHaveValue(closingTitle);
       await expect(draft.getByLabel("正文", { exact: true })).toHaveValue(message);
       await expect(draft.getByRole("list", { name: "已选收件人" }).getByRole("listitem")).toHaveCount(1);
