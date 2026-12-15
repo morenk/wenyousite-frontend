@@ -31,7 +31,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
   const { markAllRead } = useNotificationActions();
   const notifications = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
   const hasUnread = notificationCount > 0;
-  const refreshFailed = isError && data && !query.isFetchNextPageError &&
+  const refreshFailed = isError && !!data?.pages.length && !query.isFetchNextPageError &&
     !isListAccessError(error) && !hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR);
   const loadFailed = isError && !refreshFailed && !canRetryNextPage(query, notifications.length);
   const showFooter = !refreshFailed && (query.hasNextPage || (data?.pages.length ?? 0) > 1);
@@ -80,7 +80,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
         <Button type="button" variant="outline" size="sm" className="self-center text-xs"
           disabled={isFetching} onClick={() => void refetch()}>更新失败，重试</Button>
       )}
-      {isLoading || (loadFailed && isFetching) ? (
+      {isLoading || (isFetching && (loadFailed || !data?.pages.length)) ? (
         <LoadingState label="" className="min-h-0 py-16" />
       ) : loadFailed ? (
         <LoadError title="通知加载失败" onRetry={() => void refetch()} className="py-16" />

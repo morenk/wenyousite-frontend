@@ -2,6 +2,7 @@
 
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import { MarkSystemMessageRead, messagePreview, readNotification, SystemMessage } from "./system-message";
 import {
@@ -41,6 +42,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
 
 function NotificationCard({ notification }: NotificationItemProps) {
   const { markRead, remove } = useNotificationActions();
+  const marking = useRef(false);
   const deletion = useConfirmedDelete();
   const deleting = deletion.pending || remove.isPending;
 
@@ -79,8 +81,11 @@ function NotificationCard({ notification }: NotificationItemProps) {
       event.preventDefault();
       return;
     }
-    if (!effectivelyRead && targetActive) {
-      void readNotification(() => markRead.mutateAsync(notification.id));
+    if (!effectivelyRead && targetActive && !marking.current && !markRead.isPending) {
+      marking.current = true;
+      void readNotification(() => markRead.mutateAsync(notification.id)).finally(() => {
+        marking.current = false;
+      });
     }
     if (unavailableHint) {
       toast.info(unavailableHint);
@@ -98,6 +103,8 @@ function NotificationCard({ notification }: NotificationItemProps) {
   };
 
   const contentClass = "flex min-w-0 flex-1 items-start gap-3 @max-[14rem]:flex-col @max-[14rem]:gap-2";
+  const action = notification.target.kind === "thread" ? "查看主题帖" : "查看详情";
+  const targetLabel = <>{action}<ArrowRight aria-hidden className="size-3.5" /></>;
   const inner = (
     <>
       <div className="relative shrink-0">
@@ -142,17 +149,22 @@ function NotificationCard({ notification }: NotificationItemProps) {
         )}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
           <WenyouTime value={notification.createdAt} />
-          {notification.type === "system" && href && preview ? (
-            <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center gap-1 font-semibold text-brand-strong hover:underline">
-              {notification.target.kind === "thread" ? "查看主题帖" : "查看详情"}<ArrowRight aria-hidden className="size-3.5" />
-            </Link>
-          ) : notification.type === "system" && href && notification.target.kind === "thread" ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-brand-strong">查看主题帖<ArrowRight aria-hidden className="size-3.5" /></span>
-          ) : null}
+          {notification.type === "system" && href && (preview || notification.target.kind === "thread") && (
+            preview && !deleting ? (
+              <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center gap-1 font-semibold text-brand-strong hover:underline">
+                {targetLabel}
+              </Link>
+            ) : (
+              <span aria-disabled={deleting || undefined}
+                className={cn("inline-flex items-center gap-1 font-semibold text-brand-strong aria-disabled:opacity-50", preview && "min-h-8")}>
+                {targetLabel}
+              </span>
+            )
+          )}
           {notification.type === "system" && !effectivelyRead && !href && (
             <MarkSystemMessageRead
               pending={markRead.isPending}
-              disabled={remove.isPending}
+              disabled={deleting}
               onRead={() => markRead.mutateAsync(notification.id)}
             />
           )}
@@ -161,12 +173,11 @@ function NotificationCard({ notification }: NotificationItemProps) {
     </>
   );
 
-  const content = href && !preview ? (
+  const content = href && !preview && !deleting ? (
     <Link
       href={href}
       onClick={handleOpen}
       className={contentClass}
-      aria-disabled={deleting || undefined}
     >
       {inner}
     </Link>
@@ -189,7 +200,6 @@ function NotificationCard({ notification }: NotificationItemProps) {
         effectivelyRead
           ? "border-border bg-card"
           : "border-brand-strong/35 bg-primary/[0.08]",
-        notification.type === "system" && "pr-10",
       )}
     >
       {content}

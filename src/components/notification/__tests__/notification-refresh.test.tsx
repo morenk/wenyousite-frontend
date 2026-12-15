@@ -154,6 +154,21 @@ describe("停留在收件箱时收到新通知", () => {
     expect(api.GET).toHaveBeenCalledTimes(2);
   });
 
+  it("已删除内容在更新失败时不能重新出现，其他通知保留", async () => {
+    api.DELETE.mockResolvedValueOnce({ data: { code: 0 } });
+    const original = records("删除项");
+    original.data.data.push(...records("仍保留").data.data);
+    api.GET.mockResolvedValueOnce(original).mockRejectedValueOnce(new TypeError("offline"));
+    render(inbox(2), { wrapper: Wrapper });
+    await screen.findByText("删除项");
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    act(() => result.current.remove.mutate("删除项"));
+    await screen.findByRole("button", { name: "更新失败，重试" });
+    expect(screen.queryByText("删除项")).toBeNull();
+    expect(screen.getByText("仍保留")).toBeVisible();
+    expect(api.DELETE).toHaveBeenCalledTimes(1);
+  });
+
   it("删除期间未读增加，删除失败后仍能看到原通知与新通知", async () => {
     let finish!: () => void;
     api.DELETE.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ error: { code: 50000 } }); }));
@@ -171,6 +186,68 @@ describe("停留在收件箱时收到新通知", () => {
     expect(await screen.findByText("新通知")).toBeVisible();
     expect(screen.getByText("原通知")).toBeVisible();
     expect(api.GET).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{ status: 403 }, { code: 40007 }])(
+    "续页失效 %o 后重试期间及临时失败均不再显示旧通知",
+    async error => {
+      let fail!: () => void;
+      api.GET.mockResolvedValueOnce(records("旧通知", "stale"))
+        .mockResolvedValueOnce({ error })
+        .mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new TypeError("offline")); }))
+        .mockResolvedValueOnce(records("新通知"));
+      render(inbox(1), { wrapper: Wrapper });
+      fireEvent.click(await screen.findByRole("button", { name: "加载更多" }));
+      fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+      await waitFor(() => expect(api.GET).toHaveBeenCalledTimes(3));
+      expect(screen.queryByText("旧通知")).toBeNull();
+      expect(api.GET.mock.calls[2][1].params.query).not.toHaveProperty("cursor");
+      fail();
+      await screen.findByRole("button", { name: /重试/ });
+      expect(screen.queryByText("旧通知")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "重试" }));
+      expect(await screen.findByText("新通知")).toBeVisible();
+      expect(api.GET.mock.calls[3][1].params.query).not.toHaveProperty("cursor");
+      expect(screen.queryByText("旧通知")).toBeNull();
+    },
+  );
+
+  it.each(["PATCH", "POST"] as const)("未出现其他操作时 %s 失败仍还原本人未读状态", async method => {
+    const unread = queryKeys.notifications.unread("u1");
+    client.setQueryData(unread, 2);
+    api[method].mockResolvedValueOnce({ error: { status: 503 } });
+    api.GET.mockResolvedValueOnce(records("未读项")).mockRejectedValueOnce(new TypeError("offline"));
+    render(inbox(2), { wrapper: Wrapper });
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    await screen.findByText("未读项");
+    act(() => {
+      if (method === "PATCH") result.current.markRead.mutate("未读项");
+      else result.current.markAllRead.mutate();
+    });
+    await screen.findByRole("button", { name: "更新失败，重试" });
+    expect(screen.getByText("未读项")).toBeVisible();
+    expect(client.getQueryData(unread)).toBe(2);
+  });
+
+  it("较晚的标读失败不能把已无权查看的旧列表回滚回来", async () => {
+    let fail!: () => void;
+    api.PATCH.mockReturnValueOnce(new Promise(resolve => { fail = () => resolve({ error: { status: 403 } }); }));
+    api.GET.mockResolvedValueOnce(records("旧通知", "stale"))
+      .mockResolvedValueOnce({ error: { status: 403 } })
+      .mockRejectedValueOnce(new TypeError("offline"));
+    render(inbox(1), { wrapper: Wrapper });
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    await screen.findByText("旧通知");
+    act(() => result.current.markRead.mutate("旧通知"));
+    await screen.findByText("旧通知（已读）");
+    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
+    await screen.findByText("通知加载失败");
+    expect(screen.queryByText(/旧通知/)).toBeNull();
+    fail();
+    await waitFor(() => expect(api.GET).toHaveBeenCalledTimes(3));
+    await screen.findByRole("button", { name: /重试/ });
+    expect(screen.queryByText(/旧通知/)).toBeNull();
+    expect(screen.getByText("通知加载失败")).toBeVisible();
   });
 
   it("更新失败保留已有内容，可原地重试", async () => {

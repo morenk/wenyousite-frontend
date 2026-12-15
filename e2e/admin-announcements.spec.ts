@@ -314,12 +314,42 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       await page.setViewportSize(size);
       await item.getByRole("button", { name: "收起全文" }).click();
+      const notificationPath = "/api/v1/notifications/" + posted[0].id;
+      const card = item.locator('xpath=ancestor::div[button[@aria-label="删除通知"]][1]');
+      const trigger = card.getByRole("button", { name: "删除通知" });
+      const confirmation = page.getByRole("alertdialog", { name: "删除这条通知？" });
+      let deletes = 0;
+      let receipts = 0;
+      page.on("request", request => {
+        if (new URL(request.url()).pathname !== notificationPath) return;
+        if (request.method() === "DELETE") deletes++;
+        if (request.method() === "PATCH") receipts++;
+      });
+      await trigger.press("Enter");
+      await expect(confirmation).toBeVisible();
+      await expect(item.locator("button", { hasText: "标为已读" })).toBeDisabled();
+      await capture(confirmation, "delete-confirm");
+      await confirmation.getByRole("button", { name: "取消" }).click();
+      await expect(trigger).toBeFocused();
+      await expect(item.getByRole("button", { name: "标为已读" })).toBeEnabled();
+      expect([deletes, receipts]).toEqual([0, 0]);
       const readReceipt = page.waitForResponse(result => result.request().method() === "PATCH" &&
-        new URL(result.url()).pathname === "/api/v1/notifications/" + posted[0].id);
+        new URL(result.url()).pathname === notificationPath);
       await item.getByRole("button", { name: "标为已读" }).click();
       expect((await readReceipt).ok()).toBe(true);
       expect((await openInbox(page)).find(record => record.id === posted[0].id)?.isRead).toBe(true);
       await expect(item.getByRole("button", { name: "标为已读" })).toHaveCount(0);
+
+      await trigger.click();
+      const deletion = page.waitForResponse(result => result.request().method() === "DELETE" &&
+        new URL(result.url()).pathname === notificationPath);
+      await confirmation.getByRole("button", { name: "删除", exact: true }).press("Enter");
+      expect((await deletion).ok()).toBe(true);
+      await expect(item).toHaveCount(0);
+      expect((await openInbox(page)).some(record => record.id === posted[0].id)).toBe(false);
+      await expect(page.getByText(title, { exact: true })).toBeVisible();
+      await expect(item).toHaveCount(0);
+      expect([deletes, receipts]).toEqual([1, 1]);
     });
 
     await admin.getByRole("tab", { name: "发送计划" }).click();

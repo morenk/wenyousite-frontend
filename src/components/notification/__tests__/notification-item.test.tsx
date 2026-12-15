@@ -548,7 +548,7 @@ describe("NotificationItem", () => {
     remove.mutateAsync.mockReturnValueOnce(request);
     renderWithQC(<NotificationItem notification={baseNotification()} />);
     const button = screen.getByRole("button", { name: "删除通知" });
-    const link = screen.getByRole("link");
+    expect(screen.getByRole("link")).toHaveAttribute("href");
     fireEvent.click(button);
     fireEvent.click(button);
     expect(remove.mutateAsync).not.toHaveBeenCalled();
@@ -557,7 +557,8 @@ describe("NotificationItem", () => {
     expect(remove.mutateAsync).toHaveBeenCalledWith("n1");
     expect(button).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(button);
-    expect(fireEvent.click(link)).toBe(false);
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByText("未读"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(markRead.mutateAsync).not.toHaveBeenCalled();
     expect(remove.mutateAsync).toHaveBeenCalledTimes(1);

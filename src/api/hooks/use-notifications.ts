@@ -1,8 +1,10 @@
 /** 通知列表 API hook（GET /notifications，cursor 分页，可选 type 过滤，按用户隔离缓存） */
 
 import { useCallback, useEffect, useRef } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
+import { API_ERROR_CODE, hasApiErrorCode } from "@/api/errors";
+import { isListAccessError } from "@/lib/list-query-state";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
 
@@ -59,25 +61,31 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
   const enabled = !!userId;
   const query = useInfiniteQuery({
     queryKey: queryKeys.notifications.list(type, userId),
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
+    queryFn: async ({ pageParam, queryKey, signal }) => {
       const queryParams: Record<string, string> = { limit: "20" };
       if (pageParam) queryParams.cursor = pageParam;
       if (type) queryParams.type = type;
 
-      const { data, error } = await apiClient.GET("/api/v1/notifications", {
-        params: { query: queryParams },
-      });
-      if (error) throw error;
-
-      if (!data?.data) {
+      try {
+        const { data, error } = await apiClient.GET("/api/v1/notifications", {
+          params: { query: queryParams },
+        });
+        if (error) throw error;
+        if (data?.data) return data;
         return {
           code: 0,
           message: "ok",
           data: [],
           meta: { cursor: null, hasMore: false },
         } satisfies NotificationsResponse;
+      } catch (error) {
+        // 旧页已无权读取或无法续读。即使随后断网，也不能用旧内容兜底。
+        if (!signal.aborted && (isListAccessError(error) || hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR))) {
+          client.setQueryData<InfiniteData<NotificationsResponse>>(queryKey,
+            current => current && { pages: [], pageParams: [] });
+        }
+        throw error;
       }
-      return data;
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => {
@@ -85,6 +93,7 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
       return lastPage.meta.cursor ?? undefined;
     },
     enabled,
+    retry: false,
     staleTime: 10 * 1000,
   });
 
