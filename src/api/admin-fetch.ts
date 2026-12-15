@@ -57,7 +57,13 @@ export async function fetchAdminRequest(
   request: Request,
   fetchImpl: typeof fetch,
 ): Promise<Response> {
-  const generation = getAdminSessionSnapshot().generation;
+  const { status, generation } = getAdminSessionSnapshot();
+  const path = new URL(request.url).pathname;
+  const sessionChange = request.method === "POST" && /^\/api\/v1\/admin\/auth\/(challenge|verify|logout)$/.test(path);
+  // 旧页面的弹窗或延迟确认不能在身份复核时写入。登录与退出本身会切换会话。
+  if (status !== "authenticated" && !sessionChange && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+    throw new DOMException("站务登录状态尚未确认", "AbortError");
+  }
   const controller = new AbortController();
   const unregister = registerAdminRequest(controller);
   const abort = () => controller.abort();

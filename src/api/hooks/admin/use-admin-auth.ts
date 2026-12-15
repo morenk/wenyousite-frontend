@@ -36,6 +36,7 @@ export function bindAdminClient(client: ReturnType<typeof useQueryClient>) {
     const dispose = registerAdminReset(() => {
       void client.cancelQueries({ queryKey: queryKeys.admin.root });
       client.removeQueries({ queryKey: queryKeys.admin.root });
+      client.getMutationCache().clear();
       clearAdminListPagination();
       clearAdminListPositions();
     });

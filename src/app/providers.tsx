@@ -24,9 +24,11 @@ import { EmbedEnvironment } from "@/components/tools/embed-environment";
 
 import { CoverPlaybackNavigation } from "@/components/layout/cover-playback-navigation";
 
-function createQueryClient() {
+function createQueryClient(scope: "community" | "station" = "community") {
   return new QueryClient({
     defaultOptions: {
+      // 站务写入只尝试一次。断网时直接报告失败，不允许恢复连接后沿用旧确认。
+      mutations: scope === "station" ? { networkMode: "always", retry: false, gcTime: 0 } : undefined,
       queries: {
         staleTime: 60 * 1000,
         refetchOnWindowFocus: false,
@@ -38,7 +40,7 @@ function createQueryClient() {
 function IdentityScopedQueries({ children }: { children: React.ReactNode }) {
   const { user, isInitialized } = useAuth();
   const isStation = (usePathname() ?? "").startsWith("/station");
-  const [adminClient] = useState(createQueryClient);
+  const [adminClient] = useState(() => createQueryClient("station"));
   useEffect(() => bindAdminClient(adminClient), [adminClient]);
   const { resolvedTheme } = useTheme();
   const [queryScope, setQueryScope] = useState(() => ({
