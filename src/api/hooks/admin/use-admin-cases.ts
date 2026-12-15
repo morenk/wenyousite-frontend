@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
@@ -15,6 +15,7 @@ import type {
   ReasonCode,
   TargetType,
 } from "@/api/admin-types";
+import { expireAdminSession, getAdminSessionSnapshot } from "@/lib/admin-session-store";
 import { envelope } from "@/api/hooks/admin/envelope";
 
 export interface CaseFilters {
@@ -34,18 +35,22 @@ export function useAdminCases(filters: CaseFilters) {
       });
       if (error) throw error;
       const result = envelope<CaseSummary[]>(data);
-      return { items: result.data, meta: result.meta };
+      // 证据只在打开案件后读取，队列缓存不保留每份举报附带的私聊快照。
+      const items = result.data.map(item => ({
+        ...item, reports: item.reports.map(report => ({ ...report, targetSnapshot: null })),
+      }));
+      return { items, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }
 
 export function useAdminCase(id?: string) {
   return useQuery({
     queryKey: queryKeys.admin.case(id),
-    queryFn: async () => {
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
       const { data, error } = await apiClient.GET("/api/v1/admin/cases/{id}", {
-        params: { path: { id: id! } },
+        signal, params: { path: { id: id! } },
       });
       if (error) throw error;
       return envelope<ModerationCaseDetail>(data).data;
@@ -64,9 +69,18 @@ export interface ResolveCaseInput {
   suspendUntil?: string;
 }
 
+function refreshDecisions(client: ReturnType<typeof useQueryClient>) {
+  for (const queryKey of [
+    queryKeys.admin.casesRoot, queryKeys.admin.caseDetails, queryKeys.admin.appealsRoot,
+    queryKeys.admin.usersRoot, queryKeys.admin.contentRoot, queryKeys.admin.hiddenContentRoot,
+    queryKeys.admin.auditsRoot, queryKeys.admin.dashboard,
+  ]) void client.invalidateQueries({ queryKey });
+}
+
 export function useResolveAdminCase() {
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: async ({ id, ...body }: ResolveCaseInput) => {
       const { data, error } = await apiClient.POST("/api/v1/admin/cases/{id}/resolve", {
         params: { path: { id } },
@@ -75,9 +89,9 @@ export function useResolveAdminCase() {
       if (error) throw error;
       return envelope<ModerationCaseDetail>(data).data;
     },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.casesRoot });
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.case(variables.id) });
+    onSuccess: (detail, variables) => {
+      if (detail?.id === variables.id) queryClient.setQueryData(queryKeys.admin.case(variables.id), detail);
+      refreshDecisions(queryClient);
     },
   });
 }
@@ -96,7 +110,12 @@ export function useAdminAccounts(enabled: boolean) {
 
 export function useAdminAccountActions() {
   const queryClient = useQueryClient();
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.admin.accounts });
+  const invalidate = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.admin.accounts }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditsRoot }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.admin.usersRoot }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.admin.userSearchRoot }),
+  ]);
   const invite = useMutation({
     mutationFn: async (userId: string) => {
       const { data, error } = await apiClient.POST("/api/v1/admin/accounts/invites", { body: { userId } });
@@ -129,18 +148,21 @@ export function useAdminAccountActions() {
   });
   const transfer = useMutation({
     mutationFn: async ({ userId, reason }: { userId: string; reason: string }) => {
+      const generation = getAdminSessionSnapshot().generation;
       const { data, error } = await apiClient.POST("/api/v1/admin/accounts/transfer-super-admin", {
         body: { userId, reason },
       });
       if (error) throw error;
+      // 后端同时撤销移交双方会话。只清除发出操作的会话，避免迟到响应登出新账号。
+      expireAdminSession(generation, "logout");
       return data;
     },
-    onSuccess: invalidate,
   });
   return { invite, cancelInvite, revoke, transfer };
 }
 
-export function useAdminUserSearch(query: string) {
+export function useAdminUserSearch(rawQuery: string) {
+  const query = rawQuery.trim();
   return useQuery({
     queryKey: queryKeys.admin.userSearch(query),
     queryFn: async () => {
@@ -150,7 +172,7 @@ export function useAdminUserSearch(query: string) {
       if (error) throw error;
       return data.data.data;
     },
-    enabled: query.trim().length >= 2,
+    enabled: Boolean(query) && Array.from(query).length <= 254,
     staleTime: 15_000,
   });
 }
@@ -174,7 +196,11 @@ export function useUpdateAdminSettings() {
       if (error) throw error;
       return envelope<OperationalSettings>(data).data;
     },
-    onSuccess: (settings) => queryClient.setQueryData(queryKeys.admin.settings, settings),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(queryKeys.admin.settings, settings);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditsRoot });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meta });
+    },
   });
 }
 
@@ -193,7 +219,6 @@ export function useAdminAppeals(filters: AdminAppealFilters) {
       const result = envelope<ModerationAppeal[]>(data);
       return { items: result.data, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -208,9 +233,6 @@ export function useResolveAdminAppeal() {
       if (error) throw error;
       return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.appealsRoot });
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.casesRoot });
-    },
+    onSuccess: () => refreshDecisions(queryClient),
   });
 }

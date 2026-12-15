@@ -284,9 +284,28 @@ export function createAuthenticatedFetch(fetchImpl: typeof fetch): typeof fetch 
 const authenticatedFetch = createAuthenticatedFetch((input, init) =>
   globalThis.fetch(input, init));
 
+/** 仅申诉登录及明确隔离的本人申诉请求不使用普通或站务会话。 */
+function appealRequest(request: Request) {
+  const { pathname } = new URL(request.url);
+  if (request.method === "POST" && pathname === "/api/v1/moderation/appeal-token") return "issue";
+  if (request.credentials !== "omit") return;
+  if ((request.method === "GET" && pathname === "/api/v1/moderation/decisions/mine") ||
+      (request.method === "POST" && pathname === "/api/v1/moderation/appeals")) return "restricted";
+}
+
 export const apiClient = createClient<paths>({
   baseUrl: getBaseUrl(),
   fetch: async (request) => {
+    const appeal = appealRequest(request);
+    if (appeal) {
+      if (typeof window === "undefined" || new URL(request.url).origin !== window.location.origin)
+        throw new Error("申诉核验仅支持站内请求");
+      const { headers } = request;
+      headers.delete("X-CSRF-Token");
+      if (appeal === "issue") headers.delete("Authorization");
+      else if (!headers.get("Authorization")?.startsWith("Bearer ")) throw new Error("请重新核验账号");
+      return globalThis.fetch(request, { credentials: "omit", redirect: "error", cache: "no-store" });
+    }
     const path=new URL(request.url).pathname;
     if(/^\/api\/v1\/meta\/text-fonts(?:\/runtime-policy|\/v2(?:\/runtime-policy|\/versions\/tfv_[a-f0-9]{32})?)?$/u.test(path))return fetchTextFontMetadata(request);
     if(/^\/api\/v1\/meta\/text-fonts\/v2\/versions\/tfv_[a-f0-9]{32}\/assets\//u.test(path)){
@@ -309,6 +328,10 @@ apiClient.use({
     if (typeof window === "undefined") return;
 
     const url = new URL(request.url);
+    if (appealRequest(request)) {
+      request.headers.set("X-Client-Platform", "web");
+      return;
+    }
     const admin = url.pathname.startsWith("/api/v1/admin/");
     const token = admin ? null : getAuthAccessToken();
     if (admin) request.headers.delete("Authorization");

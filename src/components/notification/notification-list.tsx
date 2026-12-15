@@ -2,9 +2,9 @@
 
 "use client";
 
-import { useEffect } from "react";
 import { CheckCheck } from "lucide-react";
 import { toast } from "sonner";
+import { API_ERROR_CODE, hasApiErrorCode } from "@/api/errors";
 import { useNotifications } from "@/api/hooks/use-notifications";
 import { useNotificationActions } from "@/api/hooks/use-notification-actions";
 import { useAuth } from "@/lib/auth";
@@ -15,7 +15,7 @@ import { LoadError } from "@/components/shared/load-error";
 import { LoadingState } from "@/components/shared/loading-state";
 import { Button } from "@/components/ui/button";
 import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
-import { canRetryNextPage } from "@/lib/list-query-state";
+import { canRetryNextPage, isListAccessError } from "@/lib/list-query-state";
 import { NOTIFICATION_FILTERS } from "@/lib/notification-filters";
 
 interface NotificationListProps {
@@ -25,18 +25,16 @@ interface NotificationListProps {
 
 export function NotificationList({ type, onTypeChange }: NotificationListProps) {
   const { user } = useAuth();
-  const query = useNotifications({ type, userId: user?.id });
-  const { data, isLoading, isError, refetch } = query;
   const { notificationCount } = useUnreadCounts();
+  const query = useNotifications({ type, userId: user?.id, unreadCount: notificationCount });
+  const { data, isLoading, isError, isFetching, error, refetch } = query;
   const { markAllRead } = useNotificationActions();
   const notifications = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
   const hasUnread = notificationCount > 0;
-
-  useEffect(() => {
-    const refresh = () => refetch();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, [refetch]);
+  const refreshFailed = isError && !!data?.pages.length && !query.isFetchNextPageError &&
+    !isListAccessError(error) && !hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR);
+  const loadFailed = isError && !refreshFailed && !canRetryNextPage(query, notifications.length);
+  const showFooter = !refreshFailed && (query.hasNextPage || (data?.pages.length ?? 0) > 1);
 
   const handleMarkAllRead = async () => {
     try {
@@ -54,9 +52,10 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
           {NOTIFICATION_FILTERS.map((filter) => (
             <Button
               key={filter.id}
+              aria-pressed={type === filter.value}
               variant={type === filter.value ? "secondary" : "ghost"}
               size="sm"
-              className="h-7 px-2 text-xs @max-[14rem]:flex-1 @max-[14rem]:px-0"
+              className="h-7 px-2 text-xs @max-[14rem]:flex-1 @max-[14rem]:px-0 aria-pressed:hover:border-secondary-foreground/25 aria-pressed:hover:bg-[color-mix(in_srgb,var(--secondary)_86%,var(--background))] aria-pressed:active:not-aria-[haspopup]:translate-y-0"
               onClick={() => onTypeChange(filter.value)}
             >
               {filter.label}
@@ -77,9 +76,13 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
         )}
       </div>
 
-      {isLoading ? (
+      {refreshFailed && (
+        <Button type="button" variant="outline" size="sm" className="self-center text-xs"
+          disabled={isFetching} onClick={() => void refetch()}>更新失败，重试</Button>
+      )}
+      {isLoading || (isFetching && (loadFailed || !data?.pages.length)) ? (
         <LoadingState label="" className="min-h-0 py-16" />
-      ) : isError && !canRetryNextPage(query, notifications.length) ? (
+      ) : loadFailed ? (
         <LoadError title="通知加载失败" onRetry={() => void refetch()} className="py-16" />
       ) : notifications.length === 0 ? (
         <EmptyState title="暂无通知" />
@@ -89,7 +92,7 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
             <NotificationItem key={notification.id} notification={notification} />
           ))}
 
-          <ListPaginationFooter query={query} />
+          {showFooter && <ListPaginationFooter query={query} />}
         </div>
       )}
     </div>

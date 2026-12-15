@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
@@ -23,7 +23,6 @@ export function useAdminUsers(filters: AdminUserFilters) {
       const result = envelope<AdminUser[]>(data);
       return { items: result.data, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -81,7 +80,6 @@ export function useAdminHiddenContent(filters: AdminHiddenContentFilters) {
       const result = envelope<AdminHiddenContent[]>(data);
       return { items: result.data, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -165,8 +163,9 @@ export type AdminAuditFilters = NonNullable<
   operations["adminModerationListAuditLogs"]["parameters"]["query"]
 >;
 
-export function useAdminAuditLogs(filters: AdminAuditFilters) {
+export function useAdminAuditLogs(filters: AdminAuditFilters, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.admin.audits(filters),
     queryFn: async () => {
       const { data, error } = await apiClient.GET("/api/v1/admin/audit-logs", {
@@ -176,6 +175,5 @@ export function useAdminAuditLogs(filters: AdminAuditFilters) {
       const result = envelope<AdminAuditLog[]>(data);
       return { items: result.data, meta: result.meta };
     },
-    placeholderData: keepPreviousData,
   });
 }

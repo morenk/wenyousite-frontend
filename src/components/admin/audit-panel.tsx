@@ -4,9 +4,10 @@ import { Download } from "lucide-react";
 import { useQueryStates } from "nuqs";
 import {
   type AdminAuditFilters,
+  type AdminAuditLog,
   useAdminAuditLogs,
 } from "@/api/hooks/use-admin";
-import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
+import { AdminListError, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import {
   AdminTable,
   AdminTableBody,
@@ -18,7 +19,8 @@ import {
 } from "./admin-table";
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { adminBeijingDate, dateRangeIssue } from "@/lib/admin-time";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WenyouTime } from "@/components/shared/wenyou-time";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -90,10 +92,15 @@ const targetLabels = {
   TEXT_FONT: "正文字体",
 } satisfies Record<NonNullable<AdminAuditFilters["targetType"]>, string>;
 
-function beijingDay(value: string, end = false) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
-  const date = new Date(`${value}T${end ? "23:59:59.999" : "00:00:00"}+08:00`);
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+function auditDetail(log: AdminAuditLog) {
+  if (log.reason?.trim()) return log.reason;
+  if (log.action !== "SYSTEM_NOTIFICATION_SENT" || log.targetType !== "SYSTEM_NOTIFICATION") return null;
+  const sent = log.metadata?.recipientCount;
+  const estimated = log.metadata?.estimatedCount;
+  if (typeof sent !== "number" || !Number.isSafeInteger(sent) || sent < 0) return null;
+  return typeof estimated === "number" && Number.isSafeInteger(estimated) && estimated >= 0 && estimated !== sent
+    ? `已发给 ${sent} 人，预计 ${estimated} 人`
+    : `已发给 ${sent} 人`;
 }
 
 export function AuditPanel() {
@@ -101,16 +108,18 @@ export function AuditPanel() {
     shallow: true,
     urlKeys: adminAuditUrlKeys,
   });
+  const issue = dateRangeIssue(dateFrom, dateTo);
   const scope = `${action ?? "ALL"}:${targetType ?? "ALL"}:${targetId.trim()}:${dateFrom}:${dateTo}`;
   const pagination = useCursorPagination(scope);
   const requestFilters: AdminAuditFilters = {
     action: action ?? undefined,
     targetType: targetType ?? undefined,
     targetId: targetId.trim() || undefined,
-    createdAfter: beijingDay(dateFrom),
-    createdBefore: beijingDay(dateTo, true),
+    createdAfter: adminBeijingDate(dateFrom),
+    createdBefore: adminBeijingDate(dateTo, true),
   };
-  const logs = useAdminAuditLogs({ ...requestFilters, cursor: pagination.cursor, limit: 20 });
+  const logs = useAdminAuditLogs({ ...requestFilters, cursor: pagination.cursor, limit: 20 }, !issue);
+  const records = logs.isError || issue ? undefined : logs.data;
   const exportParams = new URLSearchParams();
   for (const [key, value] of Object.entries(requestFilters)) {
     if (value) exportParams.set(key, String(value));
@@ -126,7 +135,11 @@ export function AuditPanel() {
   return (
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card">
       <div className="flex items-center justify-end gap-4 border-b border-border px-4 py-2">
-        <a className={buttonVariants({ variant: "outline", size: "compact" })} href={exportHref}><Download />导出当前结果</a>
+        {issue || logs.isError || logs.isLoading ? (
+          <Button type="button" variant="outline" size="compact" disabled><Download />导出当前结果</Button>
+        ) : (
+          <a className={buttonVariants({ variant: "outline", size: "compact" })} href={exportHref}><Download />导出当前结果</a>
+        )}
       </div>
       <AdminFilterBar
         activeCount={activeCount}
@@ -151,13 +164,13 @@ export function AuditPanel() {
           </Select>
         </AdminFilterField>
         <AdminFilterField label="目标编号" className="w-44">
-          <Input value={targetId} onChange={(event) => void setFilters({ targetId: event.target.value })} placeholder="精确匹配" />
+          <Input aria-label="目标编号" value={targetId} onChange={(event) => void setFilters({ targetId: event.target.value })} placeholder="精确匹配" />
         </AdminFilterField>
         <AdminFilterField label="起始日期（北京时间）" className="w-40">
-          <Input type="date" value={dateFrom} onChange={(event) => void setFilters({ dateFrom: event.target.value }, { history: "push" })} />
+          <Input type="date" aria-label="起始日期（北京时间）" aria-invalid={Boolean(issue)} value={dateFrom} onChange={(event) => void setFilters({ dateFrom: event.target.value }, { history: "push" })} />
         </AdminFilterField>
         <AdminFilterField label="截止日期（北京时间）" className="w-40">
-          <Input type="date" value={dateTo} onChange={(event) => void setFilters({ dateTo: event.target.value }, { history: "push" })} />
+          <Input type="date" aria-label="截止日期（北京时间）" aria-invalid={Boolean(issue)} value={dateTo} onChange={(event) => void setFilters({ dateTo: event.target.value }, { history: "push" })} />
         </AdminFilterField>
       </AdminFilterBar>
       <AdminTable aria-label="操作日志" className="min-w-[56rem]">
@@ -166,39 +179,40 @@ export function AuditPanel() {
             <AdminTableHeader>发生时间</AdminTableHeader>
             <AdminTableHeader>动作</AdminTableHeader>
             <AdminTableHeader>业务目标</AdminTableHeader>
-            <AdminTableHeader>操作理由</AdminTableHeader>
+            <AdminTableHeader>操作详情</AdminTableHeader>
             <AdminTableHeader className="text-right">操作人</AdminTableHeader>
           </tr>
         </AdminTableHead>
         <AdminTableBody>
-        {logs.isLoading ? <AdminTableEmpty colSpan={5}>正在读取操作日志…</AdminTableEmpty> : null}
-        {logs.isError ? <AdminTableEmpty colSpan={5}><span className="text-destructive">操作日志加载失败</span></AdminTableEmpty> : null}
-        {logs.data?.items.map((log) => (
+        {issue ? <AdminTableEmpty colSpan={5}><span role="alert" className="text-destructive">{issue}</span></AdminTableEmpty> : null}
+        {!issue && logs.isLoading ? <AdminTableEmpty colSpan={5}>正在读取操作日志…</AdminTableEmpty> : null}
+        {!issue && logs.isError ? <AdminTableEmpty colSpan={5}><AdminListError message="操作日志加载失败" busy={logs.isFetching} retry={logs.refetch} /></AdminTableEmpty> : null}
+        {records?.items.map((log) => (
           <AdminTableRow key={log.id}>
             <AdminTableCell className="text-xs whitespace-nowrap text-muted-foreground"><WenyouTime mode="exact" value={log.createdAt} /></AdminTableCell>
             <AdminTableCell><Badge tone="neutral">{actionLabels[log.action]}</Badge></AdminTableCell>
             <AdminTableCell>
               <p className="font-semibold">{targetLabels[log.targetType]}</p>
-              <p className="mt-0.5 max-w-64 truncate font-mono text-[0.6875rem] text-muted-foreground" title={log.targetId ?? undefined}>{log.targetId || "—"}</p>
+              {log.targetId && <p className="mt-0.5 max-w-64 truncate font-mono text-[0.6875rem] text-muted-foreground" title={log.targetId}>{log.targetId}</p>}
             </AdminTableCell>
-            <AdminTableCell className="max-w-md text-sm leading-6">{log.reason || <span className="text-muted-foreground">未填写</span>}</AdminTableCell>
+            <AdminTableCell className="max-w-md text-sm leading-6">{auditDetail(log) ?? <span className="text-muted-foreground">—</span>}</AdminTableCell>
             <AdminTableCell className="text-right font-bold whitespace-nowrap">{log.actor?.username ?? "系统"}</AdminTableCell>
           </AdminTableRow>
         ))}
-        {!logs.isLoading && !logs.isError && logs.data?.items.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有审计记录</AdminTableEmpty> : null}
+        {!logs.isLoading && !logs.isError && records?.items.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有审计记录</AdminTableEmpty> : null}
         </AdminTableBody>
       </AdminTable>
       <AdminPagination
         page={pagination.page}
         pageSize={20}
-        visibleCount={logs.data?.items.length ?? 0}
+        visibleCount={records?.items.length ?? 0}
         hasPrevious={pagination.hasPrevious}
-        hasNext={Boolean(logs.data?.meta?.hasMore && logs.data.meta.cursor)}
+        hasNext={Boolean(records?.meta?.hasMore && records.meta.cursor)}
         onPrevious={pagination.previous}
         onNext={() => {
-          if (logs.data?.meta?.cursor) pagination.next(logs.data.meta.cursor);
+          if (records?.meta?.cursor) pagination.next(records.meta.cursor);
         }}
-        busy={logs.isFetching}
+        busy={Boolean(issue) || logs.isFetching}
       />
     </section>
   );

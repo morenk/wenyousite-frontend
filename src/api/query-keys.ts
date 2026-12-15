@@ -147,6 +147,8 @@ export const queryKeys = {
     all: ["notifications"] as const,
     list: (type: string | undefined, userId: string | undefined) =>
       ["notifications", type, userId] as const,
+    actions: (userId: string | undefined) =>
+      ["notifications", "actions", userId] as const,
     unread: (userId: string | undefined) =>
       ["notifications", "unread", userId] as const,
   },
@@ -218,6 +220,7 @@ export const queryKeys = {
     session: ["admin", "session"] as const,
     casesRoot: ["admin", "cases"] as const,
     cases: (params: object) => ["admin", "cases", params] as const,
+    caseDetails: ["admin", "case"] as const,
     case: (id?: string) => ["admin", "case", id] as const,
     appealsRoot: ["admin", "appeals"] as const,
     appeals: (params: object) => ["admin", "appeals", params] as const,
@@ -232,6 +235,7 @@ export const queryKeys = {
     content: (params: object) => ["admin", "content", "list", params] as const,
     contentDetail: (type: string, id: string) => ["admin", "content", "detail", type, id] as const,
     users: (params: object) => ["admin", "users", params] as const,
+    userSearchRoot: ["admin", "user-search"] as const,
     userSearch: (query: string) => ["admin", "user-search", query] as const,
     hiddenContentRoot: ["admin", "hidden-content"] as const,
     hiddenContent: (params: object) => ["admin", "hidden-content", params] as const,
@@ -240,6 +244,7 @@ export const queryKeys = {
     taxonomy: ["admin", "taxonomy"] as const,
     announcementsRoot: ["admin", "announcements"] as const,
     announcements: (params: object) => ["admin", "announcements", params] as const,
+    directNotifications: (cursor?: string) => ["admin", "announcements", "direct", cursor] as const,
     mobileReleasesRoot: ["admin", "mobile-releases", "list"] as const,
     mobileReleases: (params: object) => ["admin", "mobile-releases", "list", params] as const,
     mobileRelease: (id?: string) => ["admin", "mobile-releases", "detail", id] as const,

@@ -1,5 +1,8 @@
 "use client";
 
+
+import { isFutureLocalMinute } from "@/lib/admin-time";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -21,10 +24,11 @@ import type {
   ReasonCode,
   TargetType,
 } from "@/api/admin-types";
-import { getApiErrorMessage } from "@/api/errors";
+import { getApiError } from "@/api/errors";
 import { useAdminCase, useAdminCases, useResolveAdminCase } from "@/api/hooks/use-admin";
 import {
   AdminFilterBar,
+  AdminListError,
   AdminFilterField,
   AdminPagination,
 } from "@/components/admin/admin-list-controls";
@@ -64,6 +68,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { WenyouTime } from "@/components/shared/wenyou-time";
 import { adminCaseFilterParsers, adminCaseUrlKeys } from "@/lib/admin-url-state";
 import { cn } from "@/lib/utils";
+import { ReportSnapshot } from "./report-snapshot";
 
 const targetLabels: Record<TargetType, string> = {
   USER: "用户",
@@ -133,6 +138,8 @@ export const resolutionSchema = z
     }
     if (value.action === "SUSPEND_USER" && !value.suspendUntil) {
       context.addIssue({ code: "custom", path: ["suspendUntil"], message: "请选择暂停结束时间" });
+    } else if (value.action === "SUSPEND_USER" && value.suspendUntil && !isFutureLocalMinute(value.suspendUntil)) {
+      context.addIssue({ code: "custom", path: ["suspendUntil"], message: "暂停结束时间必须晚于现在" });
     }
   });
 
@@ -147,23 +154,18 @@ function statusTone(status: CaseStatus) {
 function caseColumns(onSelect: (id: string) => void): ColumnDef<CaseSummary>[] {
   return [
     {
-      id: "status",
-      header: "状态",
-      cell: ({ row }) => <Badge tone={statusTone(row.original.status)}>{row.original.status === "OPEN" ? "待处理" : row.original.status === "RESOLVED" ? "已处置" : "已驳回"}</Badge>,
-    },
-    {
       id: "case",
       header: "案件摘要",
       cell: ({ row }) => {
         const item = row.original;
         const latest = item.reports[0];
         return (
-          <div className="max-w-56">
+          <div className="max-w-lg">
             <div className="flex items-center gap-2">
-              <p className="line-clamp-1 font-bold">{latest ? reasonLabels[latest.reasonCode] : "未分类举报"}</p>
+              <p className="line-clamp-1 font-semibold">{latest ? reasonLabels[latest.reasonCode] : "未分类举报"}</p>
               <span className="shrink-0 text-xs text-muted-foreground">{targetLabels[item.targetType]}</span>
             </div>
-            <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground">{latest?.details || `目标 ${item.targetId}`}</p>
+            <p className="line-clamp-1 text-xs leading-4 text-muted-foreground">{latest?.details || `目标 ${item.targetId}`}</p>
           </div>
         );
       },
@@ -197,7 +199,7 @@ export function CaseWorkbench() {
   // TanStack Table intentionally exposes mutable table methods; React Compiler skips this component.
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
-    data: cases.data?.items ?? emptyCases,
+    data: cases.isError ? emptyCases : cases.data?.items ?? emptyCases,
     columns,
     getCoreRowModel: getCoreRowModel(),
   });
@@ -210,14 +212,15 @@ export function CaseWorkbench() {
     <div data-slot="admin-cases-workspace" data-layout="full-table" className="h-full w-full overflow-hidden bg-card">
       <section className="flex h-full min-h-0 min-w-0 flex-col">
         <div className="border-b border-border p-4">
-          <div className="grid grid-cols-3 rounded-[var(--radius-control)] bg-muted p-1 text-xs font-bold">
+          <div role="group" aria-label="案件状态" className="grid grid-cols-3 rounded-[var(--radius-control)] bg-muted p-1 text-sm font-semibold">
             {(["OPEN", "RESOLVED", "DISMISSED"] as CaseStatus[]).map((value) => (
               <button
                 key={value}
                 type="button"
+                aria-pressed={status === value}
                 onClick={() => setStatus(value)}
                 className={cn(
-                  "rounded-[var(--radius-control)] px-2 py-2 transition-colors",
+                  "rounded-[var(--radius-control)] px-2 py-1.5 transition-colors duration-[var(--motion-fast)] focus-visible:ring-2 focus-visible:ring-ring",
                   status === value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
                 )}
               >
@@ -251,7 +254,7 @@ export function CaseWorkbench() {
           </AdminFilterField>
         </AdminFilterBar>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <AdminTable aria-label="治理案件队列" className="min-w-[56rem]">
+          <AdminTable aria-label="治理案件队列" className="min-w-[44rem]">
             <AdminTableHead className="sticky top-0 z-10">
               {table.getHeaderGroups().map((group) => (
                 <tr key={group.id}>
@@ -268,8 +271,8 @@ export function CaseWorkbench() {
               ))}
             </AdminTableHead>
             <AdminTableBody>
-              {cases.isLoading ? <AdminTableEmpty colSpan={5}>正在读取案件…</AdminTableEmpty> : null}
-              {cases.isError ? <AdminTableEmpty colSpan={5}><span className="text-destructive">案件队列加载失败</span></AdminTableEmpty> : null}
+              {cases.isLoading ? <AdminTableEmpty colSpan={columns.length}>正在读取案件…</AdminTableEmpty> : null}
+              {cases.isError ? <AdminTableEmpty colSpan={columns.length}><AdminListError message="案件队列加载失败" busy={cases.isFetching} retry={cases.refetch} /></AdminTableEmpty> : null}
               {table.getRowModel().rows.map((row) => (
                 <AdminTableRow key={row.id} data-selected={selectedId === row.original.id}>
                   {row.getVisibleCells().map((cell) => cell.column.id === "actions" ? (
@@ -283,16 +286,16 @@ export function CaseWorkbench() {
                   ))}
                 </AdminTableRow>
               ))}
-              {!cases.isLoading && !cases.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有案件</AdminTableEmpty> : null}
+              {!cases.isLoading && !cases.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={columns.length}>当前筛选下没有案件</AdminTableEmpty> : null}
             </AdminTableBody>
           </AdminTable>
         </div>
         <AdminPagination
           page={pagination.page}
           pageSize={20}
-          visibleCount={cases.data?.items.length ?? 0}
+          visibleCount={cases.isError ? 0 : cases.data?.items.length ?? 0}
           hasPrevious={pagination.hasPrevious}
-          hasNext={Boolean(cases.data?.meta?.hasMore && cases.data.meta.cursor)}
+          hasNext={!cases.isError && Boolean(cases.data?.meta?.hasMore && cases.data.meta.cursor)}
           onPrevious={pagination.previous}
           onNext={() => {
             if (cases.data?.meta?.cursor) pagination.next(cases.data.meta.cursor);
@@ -328,7 +331,7 @@ export function CaseWorkbench() {
                       </div>
                       <DialogCloseButton type="button" label="关闭案件操作" />
                     </div>
-                    <p className="px-7 py-10 text-sm text-destructive">案件详情加载失败，请关闭后重试。</p>
+                    <div className="px-7 py-10"><AdminListError message="案件详情加载失败" retry={detail.refetch} busy={detail.isFetching} /></div>
                   </>
                 ) : (
                   <CaseDetail key={detail.data.id} detail={detail.data} submission={submission} />
@@ -344,6 +347,7 @@ export function CaseWorkbench() {
 
 function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typeof useAdminCase>["data"]>; submission: ReturnType<typeof useSubmissionLock> }) {
   const resolve = useResolveAdminCase();
+  const confirm = useConfirm();
   const form = useForm<ResolutionValues>({
     resolver: zodResolver(resolutionSchema),
     defaultValues: {
@@ -398,26 +402,19 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                     </div>
                     <WenyouTime mode="exact" value={report.createdAt} className="text-xs text-muted-foreground" />
                   </div>
-                  {report.details ? <p className="mt-4 text-sm leading-6">{report.details}</p> : null}
-                  <details className="mt-4 rounded-[var(--radius-control)] bg-muted px-4 py-3">
-                    <summary className="cursor-pointer text-xs font-bold text-muted-foreground">查看举报时快照</summary>
-                    <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs leading-5 text-foreground">
-                      {JSON.stringify(report.targetSnapshot, null, 2)}
-                    </pre>
-                  </details>
+                  {report.details ? <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6">{report.details}</p> : null}
+                  <ReportSnapshot snapshot={report.targetSnapshot} type={detail.targetType} id={detail.targetId} />
                 </article>
               ))}
             </div>
           </section>
 
-          <section>
-            <div className="mb-3 flex items-center gap-2">
-              <Scale className="size-4 text-brand-strong" />
-              <h3 className="font-sans text-lg font-semibold">决定轨迹</h3>
-            </div>
-            {detail.decisions.length === 0 ? (
-              <div className="rounded-[var(--radius-card)] border border-dashed border-border p-5 text-sm text-muted-foreground">尚未作出治理决定。</div>
-            ) : (
+          {detail.decisions.length > 0 && (
+            <section>
+              <div className="mb-3 flex items-center gap-2">
+                <Scale className="size-4 text-brand-strong" />
+                <h3 className="font-sans text-lg font-semibold">决定轨迹</h3>
+              </div>
               <ol className="space-y-3">
                 {detail.decisions.map((decision) => (
                   <li key={decision.id} className="rounded-[var(--radius-card)] border border-border bg-card p-5">
@@ -430,36 +427,48 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                   </li>
                 ))}
               </ol>
-            )}
-          </section>
+            </section>
+          )}
         {detail.status === "OPEN" ? (
           <section data-slot="admin-popup-operation" className="rounded-[var(--radius-card)] border border-border bg-muted/35 p-4">
             <h3 className="font-sans text-xl font-semibold">形成治理决定</h3>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">公开说明会提供给被处置用户，并成为申诉依据。</p>
             <form
-              className="mt-6 space-y-5"
+              className="mt-4 space-y-4"
               onSubmit={form.handleSubmit(submission.guard(async (values) => {
+                if (values.action === "BAN_USER" && !await confirm({
+                  title: "永久封禁并结案？",
+                  description: `案件 ${detail.id.slice(-8).toUpperCase()} 的被举报账号将无法继续使用。`,
+                  confirmLabel: "确认封禁", destructive: true,
+                })) return;
                 try {
                   await resolve.mutateAsync({
                     id: detail.id,
-                    ...values,
-                    action: values.outcome === "DISMISSED" ? undefined : values.action,
-                    internalNote: values.internalNote || undefined,
-                    suspendUntil: values.suspendUntil ? new Date(values.suspendUntil).toISOString() : undefined,
+                    outcome: values.outcome,
+                    policyCode: values.policyCode,
+                    publicExplanation: values.publicExplanation,
+                    ...(values.action ? { action: values.action } : {}),
+                    ...(values.internalNote ? { internalNote: values.internalNote } : {}),
+                    ...(values.action === "SUSPEND_USER" && values.suspendUntil
+                      ? { suspendUntil: new Date(values.suspendUntil).toISOString() } : {}),
                   });
                   toast.success(values.outcome === "RESOLVED" ? "案件已处置" : "案件已驳回");
                 } catch (error) {
-                  toast.error(getApiErrorMessage(error, "结案失败，请刷新后重试"));
+                  const { code, message } = getApiError(error);
+                  const reason = code && code >= 40000 && code < 50000 ? message : undefined;
+                  form.setError("root", { message: reason || "结案失败，请稍后重试" });
                 }
               }))}
             >
               <div className="grid grid-cols-3 gap-4">
               <FormField id="case-outcome" label="案件结论" error={form.formState.errors.outcome?.message}>{(controlProps) => <Select
                   items={[{ value: "RESOLVED", label: "确认违规" }, { value: "DISMISSED", label: "驳回举报" }]}
-                  value={outcome}
+                  value={outcome} disabled={pending}
                   onValueChange={(value) => {
                     form.setValue("outcome", value as ResolutionValues["outcome"], { shouldValidate: true });
-                    if (value === "DISMISSED") form.setValue("action", undefined, { shouldValidate: true });
+                    if (value === "DISMISSED") {
+                      form.resetField("suspendUntil");
+                      form.setValue("action", undefined, { shouldValidate: true });
+                    }
                   }}
                 >
                   <SelectTrigger {...controlProps} className="w-full"><SelectValue /></SelectTrigger>
@@ -470,9 +479,12 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                 </Select>}</FormField>
               {outcome === "RESOLVED" ? (
                 <FormField id="case-action" label="处置动作" error={form.formState.errors.action?.message}>{(controlProps) => <Select
-                    items={allowedActions}
+                    items={allowedActions} disabled={pending}
                     value={action ?? null}
-                    onValueChange={(value) => form.setValue("action", value as DecisionAction, { shouldValidate: true })}
+                    onValueChange={(value) => {
+                      if (value !== "SUSPEND_USER") form.resetField("suspendUntil");
+                      form.setValue("action", value as DecisionAction, { shouldValidate: true });
+                    }}
                   >
                     <SelectTrigger {...controlProps} className="w-full"><SelectValue placeholder="选择处置" /></SelectTrigger>
                     <SelectContent layer="nested" align="start">
@@ -481,7 +493,7 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                   </Select>}</FormField>
               ) : null}
               <FormField id="case-policy" label="规则分类" error={form.formState.errors.policyCode?.message}>{(controlProps) => <Select
-                  items={reasonOptions}
+                  items={reasonOptions} disabled={pending}
                   value={policyCode}
                   onValueChange={(value) => form.setValue("policyCode", value as ReasonCode)}
                 >
@@ -492,20 +504,20 @@ function CaseDetail({ detail, submission }: { detail: NonNullable<ReturnType<typ
                 </Select>}</FormField>
               {action === "SUSPEND_USER" && outcome === "RESOLVED" ? (
                 <FormField id="suspend-until" label="暂停至" error={form.formState.errors.suspendUntil?.message}>
-                  {(controlProps) => <Input {...controlProps} type="datetime-local" {...form.register("suspendUntil")} />}
+                  {(controlProps) => <Input {...controlProps} type="datetime-local" readOnly={pending} {...form.register("suspendUntil")} />}
                 </FormField>
               ) : null}
               </div>
               <div className="grid grid-cols-2 gap-4">
-              <FormField id="public-explanation" label="公开说明" error={form.formState.errors.publicExplanation?.message}>
-                {(controlProps) => <Textarea {...controlProps} rows={4} placeholder="说明违反了什么规则，以及为什么采取这个动作。" {...form.register("publicExplanation")} />}
+              <FormField id="public-explanation" label="公开说明" description="被处置用户可见，可作为申诉依据。" error={form.formState.errors.publicExplanation?.message}>
+                {(controlProps) => <Textarea {...controlProps} readOnly={pending} rows={4} {...form.register("publicExplanation")} />}
               </FormField>
               <FormField id="internal-note" label="内部备注（可选）" error={form.formState.errors.internalNote?.message}>
-                {(controlProps) => <Textarea {...controlProps} rows={3} placeholder="交接信息、相似案件等，仅站务可见。" {...form.register("internalNote")} />}
+                {(controlProps) => <Textarea {...controlProps} readOnly={pending} rows={3} {...form.register("internalNote")} />}
               </FormField>
               </div>
-              <div className="flex items-center justify-between gap-5 border-t border-border pt-5">
-                <p className="text-xs leading-5 text-muted-foreground">提交后会写入决定轨迹，并按所选动作立即更新公开内容或账号状态。</p>
+              {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
+              <div className="flex items-center justify-end gap-5 border-t border-border pt-5">
                 <Button type="submit" pending={pending} pendingLabel="正在写入决定…">
                   {outcome === "RESOLVED" ? "确认并结案" : "驳回并结案"}
                 </Button>

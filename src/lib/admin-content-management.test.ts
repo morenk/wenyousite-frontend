@@ -14,6 +14,9 @@ describe("内容管理输入", () => {
     expect(adminBeijingDate("2026-09-20")).toBe("2026-09-19T16:00:00.000Z");
     expect(adminBeijingDate("2026-09-20", true)).toBe("2026-09-20T15:59:59.999Z");
     expect(adminBeijingDate("bad")).toBeUndefined();
+    expect(adminBeijingDate("2026-02-30")).toBeUndefined();
+    expect(adminBeijingDate("2023-02-29")).toBeUndefined();
+    expect(adminBeijingDate("2024-02-29")).toBe("2024-02-28T16:00:00.000Z");
   });
   it("分类不可清空，理由必填，标签允许清空且最多五个", () => {
     const valid = { category: "RPG", tagIds: [], reason: "整理分类" };

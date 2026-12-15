@@ -4,10 +4,9 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { fontLanguageLabels, type FontLanguage } from "@/lib/admin-text-font-upload";
-import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
+import { AdminFilterSelect, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import { AdminTable, AdminTableHead, AdminTableBody, AdminTableRow, AdminTableHeader, AdminTableCell, AdminTableActionHeader, AdminTableActionCell } from "./admin-table";
 
 export const fontStatusLabels = { all: "全部状态", draft: "草稿", enabled: "启用", disabled: "停用", withdrawn: "已撤回" } as const;
@@ -29,16 +28,6 @@ export interface FontListRow {
   submissionId?: string;
   processing?: "draft" | "queued" | "processing" | "ready" | "failed";
 }
-function FilterSelect<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: Record<T, string>; onChange: (value: T) => void;
-}) {
-  return <AdminFilterField label={label} className="w-32">
-    <Select value={value} onValueChange={(next) => { if (next && next in options) onChange(next as T); }}>
-      <SelectTrigger size="compact" aria-label={label} className="w-full"><SelectValue>{options[value]}</SelectValue></SelectTrigger>
-      <SelectContent>{Object.entries<string>(options).map(([key, text]) => <SelectItem key={key} value={key}>{text}</SelectItem>)}</SelectContent>
-    </Select>
-  </AdminFilterField>;
-}
 export function TextFontListView({ filters, onFiltersChange, rows, page, hasNext, loading, error, busy = false, onRetry, onPageChange, onReorder }: {
   filters: FontListFilters;
   onFiltersChange: (value: FontListFilters) => void;
@@ -58,9 +47,9 @@ export function TextFontListView({ filters, onFiltersChange, rows, page, hasNext
         <AdminFilterField label="名称搜索" className="min-w-40 flex-1">
           <span className="relative block"><Search aria-hidden className="pointer-events-none absolute top-2 left-3 size-4 text-muted-foreground" /><Input aria-label="名称搜索" placeholder="搜索字体名称" className="pl-9" value={filters.search} onChange={(event) => set({ search: event.target.value })} /></span>
         </AdminFilterField>
-        <FilterSelect label="语言" value={filters.language} options={{ all: "全部语言", ...fontLanguageLabels }} onChange={(language) => set({ language })} />
-        <FilterSelect label="状态" value={filters.status} options={fontStatusLabels} onChange={(status) => set({ status })} />
-        <FilterSelect label="排序" value={filters.sort} options={fontSortLabels} onChange={(sort) => set({ sort })} />
+        <AdminFilterSelect label="语言" value={filters.language} options={{ all: "全部语言", ...fontLanguageLabels }} onChange={(language) => set({ language })} />
+        <AdminFilterSelect label="状态" value={filters.status} options={fontStatusLabels} onChange={(status) => set({ status })} />
+        <AdminFilterSelect label="排序" value={filters.sort} options={fontSortLabels} onChange={(sort) => set({ sort })} />
         <Button size="compact" variant="outline" aria-label={filters.direction === "desc" ? "降序排列，切换为升序" : "升序排列，切换为降序"} onClick={() => set({ direction: filters.direction === "desc" ? "asc" : "desc" })}>
           {filters.direction === "desc" ? <ArrowDown /> : <ArrowUp />}{filters.direction === "desc" ? "降序" : "升序"}
         </Button>

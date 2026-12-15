@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminListError } from "./admin-list-controls";
+
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { getCoreRowModel, getPaginationRowModel, useReactTable } from "@tanstack/react-table";
@@ -8,7 +10,8 @@ import { useQueryStates } from "nuqs";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { TAG_NAME_PATTERN, TAG_NAME_MESSAGE } from "@/lib/tag-name";
+import { useConfirm } from "@/components/ui/confirm-provider";
+import { TagEditDialog, tagSchema } from "./tag-edit-dialog";
 import { z } from "zod";
 import { getApiErrorMessage } from "@/api/errors";
 import { useAdminTaxonomy, useAdminTaxonomyActions } from "@/api/hooks/use-admin";
@@ -51,10 +54,8 @@ export const categorySchema = z.object({
   ),
   name: z.string().trim().min(1, "请输入分类名称").refine((value) => Array.from(value).length <= 50, "最多 50 个字符"),
 });
-export const tagSchema = z.object({ name: z.string().trim().min(1, "请输入标签名称").max(20, "标签名称最多 20 个字符").regex(TAG_NAME_PATTERN, TAG_NAME_MESSAGE) });
-
 function nextSortOrder(items: Array<{ sortOrder: number }>) {
-  return items.reduce((highest, item) => Math.max(highest, item.sortOrder), -1) + 1;
+  return Math.min(items.reduce((highest, item) => Math.max(highest, item.sortOrder), -1) + 1, 2147483647);
 }
 
 export function TaxonomyPanel() {
@@ -62,7 +63,27 @@ export function TaxonomyPanel() {
   const actions = useAdminTaxonomyActions();
   const categorySubmission = useSubmissionLock();
   const tagSubmission = useSubmissionLock();
+  const statusChange = useSubmissionLock();
+  const confirm = useConfirm();
+  const statusPending = statusChange.pending || actions.updateCategory.isPending || actions.updateTag.isPending;
+  const [editingTag, setEditingTag] = useState<Tag>();
   const [editingCategory, setEditingCategory] = useState<Category>();
+  const toggle = (label: "分类" | "标签", item: Category | Tag) => statusChange.guard(async () => {
+    if (item.isActive && !await confirm({
+      title: `停用${label}？`,
+      description: `新主题帖将不能选择「${item.name}」。`,
+      confirmLabel: "确认停用",
+      destructive: true,
+    })) return;
+    try {
+      const payload = { id: item.id, isActive: !item.isActive, reason: `站务台调整${label}可用状态` };
+      if (label === "分类") await actions.updateCategory.mutateAsync(payload);
+      else await actions.updateTag.mutateAsync(payload);
+      toast.success(`${label}已${item.isActive ? "停用" : "启用"}`);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, `${label}状态更新失败`));
+    }
+  });
   const [{
     categoryQuery,
     categoryStatus,
@@ -133,7 +154,7 @@ export function TaxonomyPanel() {
   });
 
   if (taxonomy.isLoading) return <p className="text-sm text-muted-foreground">正在读取分类与标签…</p>;
-  if (taxonomy.isError || !taxonomy.data) return <p className="text-sm text-destructive">分类与标签加载失败，请刷新后重试。</p>;
+  if (taxonomy.isError || !taxonomy.data) return <AdminListError message="分类与标签加载失败" busy={taxonomy.isFetching} retry={taxonomy.refetch} />;
 
   return (
     <>
@@ -180,29 +201,22 @@ export function TaxonomyPanel() {
               <AdminTableRow key={category.id}>
                 <AdminTableCell className="max-w-lg">
                   <p className="font-bold">{category.name}</p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{category.description || "未填写分类说明"}</p>
+                  {category.description ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{category.description}</p> : null}
                 </AdminTableCell>
                 <AdminTableCell className="font-utility text-xs text-muted-foreground">{category.slug}</AdminTableCell>
                 <AdminTableCell className="text-right font-utility text-xs">{category.sortOrder}</AdminTableCell>
                 <AdminTableCell><Badge tone={category.isActive ? "success" : "neutral"}>{category.isActive ? "启用" : "停用"}</Badge></AdminTableCell>
                 <AdminTableActionCell className="min-w-28">
                   <div className="flex justify-end gap-1">
-                    <Button type="button" size="icon-compact" variant="ghost" title={`编辑 ${category.name}`} aria-label={`编辑 ${category.name}`} onClick={() => setEditingCategory(category)}>
+                    <Button type="button" size="icon-compact" variant="ghost" title={`编辑 ${category.name}`} aria-label={`编辑 ${category.name}`} disabled={statusPending} onClick={() => setEditingCategory(category)}>
                       <PencilLine />
                     </Button>
                     <Button
                       type="button"
                       size="compact"
                       variant="ghost"
-                      disabled={actions.updateCategory.isPending}
-                      onClick={async () => {
-                        try {
-                          await actions.updateCategory.mutateAsync({ id: category.id, isActive: !category.isActive, reason: "站务台调整分类可用状态" });
-                          toast.success(category.isActive ? "分类已停用" : "分类已启用");
-                        } catch (error) {
-                          toast.error(getApiErrorMessage(error, "分类状态更新失败"));
-                        }
-                      }}
+                      disabled={statusPending}
+                    onClick={toggle("分类", category)}
                     >
                       {category.isActive ? "停用" : "启用"}
                     </Button>
@@ -236,7 +250,7 @@ export function TaxonomyPanel() {
                 categoryForm.reset();
                 toast.success("分类已创建");
               } catch (error) {
-                toast.error(getApiErrorMessage(error, "分类创建失败"));
+                categoryForm.setError("root", { message: getApiErrorMessage(error, "分类创建失败") });
               }
             }))}
           >
@@ -252,6 +266,7 @@ export function TaxonomyPanel() {
                 }}
               />}</FormField>
             <Button type="submit" size="icon" aria-label="新增分类" title="新增分类" pending={categorySubmission.pending || categoryForm.formState.isSubmitting || actions.createCategory.isPending} pendingLabel={<span className="sr-only">新增分类</span>}><Plus /></Button>
+            {categoryForm.formState.errors.root ? <p role="alert" className="col-span-full text-sm text-destructive">{categoryForm.formState.errors.root.message}</p> : null}
           </form>
         </section>
 
@@ -293,20 +308,18 @@ export function TaxonomyPanel() {
                 <AdminTableCell className="font-bold">#{tag.name}</AdminTableCell>
                 <AdminTableCell className="text-right font-utility text-xs">{tag.sortOrder}</AdminTableCell>
                 <AdminTableCell><Badge tone={tag.isActive ? "success" : "neutral"}>{tag.isActive ? "启用" : "停用"}</Badge></AdminTableCell>
-                <AdminTableActionCell>
-                  <div className="flex justify-end">
+                <AdminTableActionCell className="min-w-28">
+                  <div className="flex justify-end gap-1">
+                  <Button type="button" size="icon-compact" variant="ghost" title={`编辑标签 ${tag.name}`}
+                    aria-label={`编辑标签 ${tag.name}`} disabled={statusPending} onClick={() => setEditingTag(tag)}>
+                    <PencilLine />
+                  </Button>
                   <Button
                     type="button"
                     size="compact"
                     variant="ghost"
-                    disabled={actions.updateTag.isPending}
-                    onClick={async () => {
-                      try {
-                        await actions.updateTag.mutateAsync({ id: tag.id, isActive: !tag.isActive, reason: "站务台调整标签可用状态" });
-                      } catch (error) {
-                        toast.error(getApiErrorMessage(error, "标签状态更新失败"));
-                      }
-                    }}
+                    disabled={statusPending}
+                    onClick={toggle("标签", tag)}
                   >
                     {tag.isActive ? "停用" : "启用"}
                   </Button>
@@ -334,7 +347,7 @@ export function TaxonomyPanel() {
                 tagForm.reset();
                 toast.success("标签已创建");
               } catch (error) {
-                toast.error(getApiErrorMessage(error, "标签创建失败"));
+                tagForm.setError("name", { message: getApiErrorMessage(error, "标签创建失败") });
               }
             }))}
           >
@@ -344,6 +357,7 @@ export function TaxonomyPanel() {
         </section>
       </div>
 
+      {editingTag ? <TagEditDialog key={editingTag.id} tag={editingTag} close={() => setEditingTag(undefined)} /> : null}
       {editingCategory ? (
         <CategoryEditDialog
           key={editingCategory.id}

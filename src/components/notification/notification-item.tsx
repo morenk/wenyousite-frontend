@@ -2,10 +2,13 @@
 
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
+import { MarkSystemMessageRead, messagePreview, readNotification, SystemMessage } from "./system-message";
 import {
   MessageSquare,
   AtSign,
+  ArrowRight,
   PenLine,
   FilePlus,
   UserPlus,
@@ -39,12 +42,14 @@ export function NotificationItem({ notification }: NotificationItemProps) {
 
 function NotificationCard({ notification }: NotificationItemProps) {
   const { markRead, remove } = useNotificationActions();
+  const marking = useRef(false);
   const deletion = useConfirmedDelete();
   const deleting = deletion.pending || remove.isPending;
 
   const Icon = typeIconMap[notification.type] ?? MessageSquare;
-  const displayContent = sanitizeNotificationContent(notification);
-  const structuredContent = getStructuredNotificationContent(notification);
+  const displayContent = notification.type === "system" ? "" : sanitizeNotificationContent(notification);
+  const preview = notification.type === "system" ? messagePreview(notification.content) : undefined;
+  const structuredContent = getStructuredNotificationContent(notification, preview);
   const unavailableHint = getUnavailableHint(notification);
   const targetActive = notification.target.state === "ACTIVE";
   const effectivelyRead = notification.isRead || unavailableHint !== null;
@@ -59,7 +64,7 @@ function NotificationCard({ notification }: NotificationItemProps) {
         postId: notification.target.postId,
         parentPostId: notification.post?.parentPostId,
       })
-    : notification.target.kind === "thread" && notification.target.threadId
+    : notification.target.kind === "thread" && typeof notification.target.threadId === "string" && /^[\w-]{1,200}$/.test(notification.target.threadId)
       ? `/threads/${notification.target.threadId}`
     : notification.target.kind === "moment" && targetMomentId
       ? getMomentNotificationHref(
@@ -76,8 +81,11 @@ function NotificationCard({ notification }: NotificationItemProps) {
       event.preventDefault();
       return;
     }
-    if (!effectivelyRead && targetActive) {
-      markRead.mutate(notification.id);
+    if (!effectivelyRead && targetActive && !marking.current && !markRead.isPending) {
+      marking.current = true;
+      void readNotification(() => markRead.mutateAsync(notification.id)).finally(() => {
+        marking.current = false;
+      });
     }
     if (unavailableHint) {
       toast.info(unavailableHint);
@@ -95,6 +103,8 @@ function NotificationCard({ notification }: NotificationItemProps) {
   };
 
   const contentClass = "flex min-w-0 flex-1 items-start gap-3 @max-[14rem]:flex-col @max-[14rem]:gap-2";
+  const action = notification.target.kind === "thread" ? "查看主题帖" : "查看详情";
+  const targetLabel = <>{action}<ArrowRight aria-hidden className="size-3.5" /></>;
   const inner = (
     <>
       <div className="relative shrink-0">
@@ -137,23 +147,41 @@ function NotificationCard({ notification }: NotificationItemProps) {
         {unavailableHint && (
           <p className="mt-1 text-xs font-medium text-destructive">{unavailableHint}</p>
         )}
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
           <WenyouTime value={notification.createdAt} />
+          {notification.type === "system" && href && (preview || notification.target.kind === "thread") && (
+            preview && !deleting ? (
+              <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center gap-1 font-semibold text-brand-strong hover:underline">
+                {targetLabel}
+              </Link>
+            ) : (
+              <span aria-disabled={deleting || undefined}
+                className={cn("inline-flex items-center gap-1 font-semibold text-brand-strong aria-disabled:opacity-50", preview && "min-h-8")}>
+                {targetLabel}
+              </span>
+            )
+          )}
+          {notification.type === "system" && !effectivelyRead && !href && (
+            <MarkSystemMessageRead
+              pending={markRead.isPending}
+              disabled={deleting}
+              onRead={() => markRead.mutateAsync(notification.id)}
+            />
+          )}
         </p>
       </div>
     </>
   );
 
-  const content = href ? (
+  const content = href && !preview && !deleting ? (
     <Link
       href={href}
       onClick={handleOpen}
       className={contentClass}
-      aria-disabled={deleting || undefined}
     >
       {inner}
     </Link>
-  ) : unavailableHint ? (
+  ) : unavailableHint && notification.type !== "system" ? (
     <div
       aria-disabled="true"
       onClick={handleOpen}
@@ -196,6 +224,9 @@ function NotificationCard({ notification }: NotificationItemProps) {
 function getUnavailableHint(notification: NotificationItemData): string | null {
   if (notification.target.state === "USER_DEACTIVATED") return "该用户已注销";
   if (notification.target.state !== "CONTENT_DELETED") return null;
+  if (notification.type === "system" && (notification.payload?.campaignId ||
+      (typeof notification.payload?.title === "string" && notification.payload.title.trim()) ||
+      notification.target.kind === "thread" || notification.threadId)) return "主题帖不可用";
   if (notification.momentComment || notification.momentCommentId) return "该评论已删除";
   if (notification.moment || notification.momentId) return "该动态已删除";
   if (notification.post || notification.postId) return "该内容已删除";
@@ -228,8 +259,11 @@ function sanitizeNotificationContent(notification: NotificationItemData): string
 }
 
 /** 结构化通知优先使用 payload，content 仅作为旧数据和未知类型的降级字段。 */
-function getStructuredNotificationContent(notification: NotificationItemData): React.ReactNode | null {
+function getStructuredNotificationContent(notification: NotificationItemData, systemPreview?: string): React.ReactNode | null {
   const payload = notification.payload;
+  if (notification.type === "system") {
+    return <SystemMessage key={notification.id} title={payload?.title} content={notification.content} preview={systemPreview} />;
+  }
   const actorName = typeof payload?.actorName === "string" ? payload.actorName.trim() : "";
   const rpValue = payload?.rpIdentity;
   const rpName = rpValue && typeof rpValue === "object" && "nickname" in rpValue && typeof rpValue.nickname === "string" ? rpValue.nickname : "";

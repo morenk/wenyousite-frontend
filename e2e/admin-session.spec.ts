@@ -31,6 +31,12 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByText("登录已失效，请重新登录")).toHaveCount(0);
     const checkbox = page.getByRole("checkbox", { name: "记住此设备（7天）" }); await expect(checkbox).not.toBeChecked();
     await page.getByLabel("账号", { exact: true }).fill("admin@example.test"); await page.getByLabel("密码", { exact: true }).fill("password123");
+    await page.emulateMedia({ colorScheme, reducedMotion: colorScheme === "dark" ? "reduce" : "no-preference" });
+    const password = page.getByLabel("密码", { exact: true });
+    await page.getByRole("button", { name: "显示密码", exact: true }).click({ timeout: 10_000 });
+    await expect(password).toHaveAttribute("type", "text");
+    await page.getByRole("button", { name: "隐藏密码", exact: true }).click({ timeout: 10_000 });
+    await expect(password).toHaveAttribute("type", "password");
     await checkbox.focus(); await page.keyboard.press("Space"); await expect(checkbox).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`admin-login-${colorScheme}.png`) });

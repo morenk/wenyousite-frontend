@@ -23,8 +23,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/api/hooks/use-admin", () => ({
   useAdminSession: () => mockSession(),
   useAdminLogin: () => ({
-    challenge: { mutateAsync: mockChallenge, isPending: false },
-    verify: { mutateAsync: mockVerify, isPending: false },
+    challenge: { mutateAsync: mockChallenge, isPending: false, reset: vi.fn() },
+    verify: { mutateAsync: mockVerify, isPending: false, reset: vi.fn() },
   }),
 }));
 
@@ -54,6 +54,24 @@ describe("StationLogin", () => {
       expect(mockChallenge).not.toHaveBeenCalled();
       expect(screen.getByLabelText("密码")).toHaveAttribute("aria-invalid", "true");
     }
+  });
+
+  test("密码和验证码提交时阻止回车连击与中途修改账号", async () => {
+    render(<StationLogin />);
+    fireEvent.change(screen.getByLabelText("账号"), { target: { value: "admin@example.com" } });
+    const password = screen.getByLabelText("密码");
+    fireEvent.change(password, { target: { value: "password123" } });
+    fireEvent.submit(password.closest("form")!);
+    fireEvent.submit(password.closest("form")!);
+    const code = await screen.findByLabelText("6 位验证码");
+    expect(mockChallenge).toHaveBeenCalledOnce();
+    mockVerify.mockReturnValueOnce(new Promise(() => {}));
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.submit(code.closest("form")!);
+    fireEvent.submit(code.closest("form")!);
+    await waitFor(() => expect(mockVerify).toHaveBeenCalled());
+    expect(mockVerify).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "返回修改账号" })).toBeDisabled();
   });
 
   test("完成密码与邮箱验证码两阶段登录", async () => {

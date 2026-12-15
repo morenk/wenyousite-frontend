@@ -269,7 +269,7 @@ describe("NotificationItem", () => {
     const user = userEvent.setup();
     const markReadMutate = vi.fn();
     mockUseNotificationActions.mockReturnValue({
-      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: vi.fn() },
+      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: markReadMutate },
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
       markAllRead: { mutate: vi.fn(), isPending: false },
     });
@@ -284,7 +284,7 @@ describe("NotificationItem", () => {
     const user = userEvent.setup();
     const markReadMutate = vi.fn();
     mockUseNotificationActions.mockReturnValue({
-      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: vi.fn() },
+      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: markReadMutate },
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
       markAllRead: { mutate: vi.fn(), isPending: false },
     });
@@ -457,7 +457,7 @@ describe("NotificationItem", () => {
     const user = userEvent.setup();
     const markReadMutate = vi.fn();
     mockUseNotificationActions.mockReturnValue({
-      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: vi.fn() },
+      markRead: { mutate: markReadMutate, isPending: false, mutateAsync: markReadMutate },
       remove: { mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() },
       markAllRead: { mutate: vi.fn(), isPending: false },
     });
@@ -533,11 +533,11 @@ describe("NotificationItem", () => {
     await waitFor(() => expect(button).toHaveFocus());
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(remove.mutateAsync).not.toHaveBeenCalled();
-    expect(markRead.mutate).not.toHaveBeenCalled();
+    expect(markRead.mutateAsync).not.toHaveBeenCalled();
     expect(screen.getByText("未读")).toBeInTheDocument();
 
     await user.click(screen.getByRole("link"));
-    expect(markRead.mutate).toHaveBeenCalledWith("n1");
+    expect(markRead.mutateAsync).toHaveBeenCalledWith("n1");
   });
 
   test("连续点删除只出现一次确认，等待期间不重复删除或打开", async () => {
@@ -548,7 +548,7 @@ describe("NotificationItem", () => {
     remove.mutateAsync.mockReturnValueOnce(request);
     renderWithQC(<NotificationItem notification={baseNotification()} />);
     const button = screen.getByRole("button", { name: "删除通知" });
-    const link = screen.getByRole("link");
+    expect(screen.getByRole("link")).toHaveAttribute("href");
     fireEvent.click(button);
     fireEvent.click(button);
     expect(remove.mutateAsync).not.toHaveBeenCalled();
@@ -557,9 +557,10 @@ describe("NotificationItem", () => {
     expect(remove.mutateAsync).toHaveBeenCalledWith("n1");
     expect(button).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(button);
-    expect(fireEvent.click(link)).toBe(false);
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByText("未读"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(markRead.mutate).not.toHaveBeenCalled();
+    expect(markRead.mutateAsync).not.toHaveBeenCalled();
     expect(remove.mutateAsync).toHaveBeenCalledTimes(1);
     await act(async () => { finish(); await request; });
   });

@@ -20,6 +20,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAdminListPagination } from "@/hooks/use-cursor-pagination";
 import { clearAdminListPositions } from "@/hooks/use-admin-list-return";
 import { getApiError } from "@/api/errors";
+import { AdminStepUpLimit } from "@/api/admin-step-up-limit";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components } from "@/api/types";
@@ -36,6 +37,7 @@ export function bindAdminClient(client: ReturnType<typeof useQueryClient>) {
     const dispose = registerAdminReset(() => {
       void client.cancelQueries({ queryKey: queryKeys.admin.root });
       client.removeQueries({ queryKey: queryKeys.admin.root });
+      client.getMutationCache().clear();
       clearAdminListPagination();
       clearAdminListPositions();
     });
@@ -164,6 +166,9 @@ export function useAdminLogin() {
   const queryClient = useQueryClient();
   useEffect(() => bindAdminClient(queryClient), [queryClient]);
   const challenge = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (
       body: components["schemas"]["AdminLoginChallengeDto"],
     ) => {
@@ -176,6 +181,9 @@ export function useAdminLogin() {
     },
   });
   const verify = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (body: components["schemas"]["AdminLoginVerifyDto"]) => {
       const generation = beginAdminSessionChange("login");
       try {
@@ -290,6 +298,9 @@ export function useAdminHealth() {
 
 export function useAcceptAdminInvite() {
   return useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (token: string) => {
       const { data, error } = await apiClient.POST(
         "/api/v1/admin-invitations/{token}/accept",
@@ -306,23 +317,31 @@ export function useAcceptAdminInvite() {
 export function useAdminStepUp() {
   const queryClient = useQueryClient();
   const challenge = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async () => {
-      const { data, error } = await apiClient.POST(
+      const { data, error, response } = await apiClient.POST(
         "/api/v1/admin/auth/step-up/challenge",
       );
+      if (response?.status === 429) throw new AdminStepUpLimit(response.headers.get("Retry-After"));
       if (error) throw error;
       return envelope<{ challengeId: string; expiresIn: number }>(data).data;
     },
   });
   const verify = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (
       body: components["schemas"]["AdminChallengeVerifyDto"],
     ) => {
       const generation = getAdminSessionSnapshot().generation;
-      const { data, error } = await apiClient.POST(
+      const { data, error, response } = await apiClient.POST(
         "/api/v1/admin/auth/step-up/verify",
         { body },
       );
+      if (response?.status === 429) throw new AdminStepUpLimit(response.headers.get("Retry-After"));
       if (error) throw error;
       return { ...envelope<{ elevatedUntil: string }>(data).data, generation };
     },

@@ -6,7 +6,7 @@ import { useQueryStates } from "nuqs";
 import { useMemo } from "react";
 import { useDebounce } from "use-debounce";
 import { type AdminUser, useAdminUsers } from "@/api/hooks/use-admin";
-import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
+import { AdminListError, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import {
   AdminTable,
   AdminTableActionCell,
@@ -41,19 +41,21 @@ export function UsersPanel() {
     shallow: true,
     urlKeys: adminUserUrlKeys,
   });
-  const [debounced] = useDebounce(query, 250);
+  const [debounced] = useDebounce(query.trim(), 250);
+  const searching = query.trim() !== debounced;
   const pagination = useCursorPagination(`${id}:${debounced}:${role ?? "ALL"}:${status ?? "ALL"}`, "admin-users");
   const users = useAdminUsers({
-    id: id || undefined,
+    id: id.trim() || undefined,
     q: debounced || undefined,
     role: role ?? undefined,
     status: status ?? undefined,
     cursor: pagination.cursor,
     limit: 20,
   });
-  useAdminListReturn(Boolean(users.data));
+  const records = searching || users.isError ? undefined : users.data;
+  useAdminListReturn(Boolean(records));
   const columns = useMemo<ColumnDef<AdminUser>[]>(() => [
-    { header: "用户", cell: ({ row }) => <div><p className="font-bold">{row.original.username}</p><p className="text-xs text-muted-foreground">{row.original.email}</p></div> },
+    { header: "用户", cell: ({ row }) => <div className="max-w-60 xl:max-w-sm"><p className="truncate font-semibold" title={row.original.username}>{row.original.username}</p><p className="truncate text-xs text-muted-foreground" title={row.original.email}>{row.original.email}</p></div> },
     { header: "角色", cell: ({ row }) => row.original.role === "USER" ? "普通用户" : row.original.role === "ADMIN" ? "管理员" : "超级管理员" },
     { header: "状态", cell: ({ row }) => <Badge tone={tone(row.original.moderationStatus)}>{row.original.moderationStatus === "ACTIVE" ? "正常" : row.original.moderationStatus === "SUSPENDED" ? "暂停" : "封禁"}</Badge> },
     { header: "加入时间", cell: ({ row }) => <WenyouTime value={row.original.createdAt} className="text-xs text-muted-foreground" /> },
@@ -69,7 +71,7 @@ export function UsersPanel() {
   ], []);
   // TanStack Table intentionally exposes mutable table methods; React Compiler skips this component.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({ data: users.data?.items ?? emptyUsers, columns, getCoreRowModel: getCoreRowModel() });
+  const table = useReactTable({ data: records?.items ?? emptyUsers, columns, getCoreRowModel: getCoreRowModel() });
   const activeCount = (id ? 1 : 0) + (query.trim() ? 1 : 0) + (role ? 1 : 0) + (status ? 1 : 0);
 
   return (
@@ -79,14 +81,14 @@ export function UsersPanel() {
           activeCount={activeCount}
           onReset={() => void setFilters(null, { history: "push" })}
         >
-          <AdminFilterField label="用户编号" className="w-44"><Input aria-label="用户编号" value={id} onChange={(event) => void setFilters({ id: event.target.value })} /></AdminFilterField>
-          <AdminFilterField label="关键词" className="w-64">
+          <AdminFilterField label="用户编号" className="w-36 xl:w-44"><Input aria-label="用户编号" value={id} onChange={(event) => void setFilters({ id: event.target.value })} /></AdminFilterField>
+          <AdminFilterField label="关键词" className="w-52 xl:w-64">
             <span className="relative block">
-              <Search className="pointer-events-none absolute top-2.5 left-3.5 size-4 text-muted-foreground" />
-              <Input value={query} onChange={(event) => void setFilters({ query: event.target.value })} className="pl-10" placeholder="用户名或邮箱" />
+              <Search className="pointer-events-none absolute top-2 left-3 size-4 text-muted-foreground" />
+              <Input aria-label="关键词" value={query} onChange={(event) => void setFilters({ query: event.target.value })} className="pl-9" placeholder="用户名或邮箱" />
             </span>
           </AdminFilterField>
-          <AdminFilterField label="账号角色" className="w-40">
+          <AdminFilterField label="账号角色" className="w-32 xl:w-40">
             <Select value={role ?? "ALL"} onValueChange={(value) => void setFilters({ role: value === "ALL" ? null : value as NonNullable<typeof role> }, { history: "push" })}>
               <SelectTrigger className="w-full"><SelectValue>{!role ? "全部角色" : role === "USER" ? "普通用户" : role === "ADMIN" ? "管理员" : "超级管理员"}</SelectValue></SelectTrigger>
               <SelectContent align="start">
@@ -97,7 +99,7 @@ export function UsersPanel() {
               </SelectContent>
             </Select>
           </AdminFilterField>
-          <AdminFilterField label="账号状态" className="w-36">
+          <AdminFilterField label="账号状态" className="w-32 xl:w-36">
             <Select value={status ?? "ALL"} onValueChange={(value) => void setFilters({ status: value === "ALL" ? null : value as NonNullable<typeof status> }, { history: "push" })}>
               <SelectTrigger className="w-full"><SelectValue>{!status ? "全部状态" : status === "ACTIVE" ? "正常" : status === "SUSPENDED" ? "暂停" : "封禁"}</SelectValue></SelectTrigger>
               <SelectContent align="start">
@@ -109,7 +111,7 @@ export function UsersPanel() {
             </Select>
           </AdminFilterField>
         </AdminFilterBar>
-        <AdminTable aria-label="用户列表" className="min-w-[56rem]">
+        <AdminTable aria-label="用户列表" className="min-w-[46rem]">
           <AdminTableHead>
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
@@ -126,8 +128,8 @@ export function UsersPanel() {
             ))}
           </AdminTableHead>
           <AdminTableBody>
-            {users.isLoading ? <AdminTableEmpty colSpan={5}>正在读取用户…</AdminTableEmpty> : null}
-            {users.isError ? <AdminTableEmpty colSpan={5}><span className="text-destructive">用户列表加载失败</span></AdminTableEmpty> : null}
+            {searching || users.isLoading ? <AdminTableEmpty colSpan={5}>正在读取用户…</AdminTableEmpty> : null}
+            {!searching && users.isError ? <AdminTableEmpty colSpan={5}><AdminListError message="用户列表加载失败" busy={users.isFetching} retry={users.refetch} /></AdminTableEmpty> : null}
             {table.getRowModel().rows.map((row) => (
               <AdminTableRow key={row.id}>
                 {row.getVisibleCells().map((cell) => cell.column.id === "actions" ? (
@@ -141,20 +143,20 @@ export function UsersPanel() {
                 ))}
               </AdminTableRow>
             ))}
-            {!users.isLoading && !users.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有用户</AdminTableEmpty> : null}
+            {!searching && !users.isLoading && !users.isError && table.getRowModel().rows.length === 0 ? <AdminTableEmpty colSpan={5}>当前筛选下没有用户</AdminTableEmpty> : null}
           </AdminTableBody>
         </AdminTable>
         <AdminPagination
           page={pagination.page}
           pageSize={20}
-          visibleCount={users.data?.items.length ?? 0}
+          visibleCount={records?.items.length ?? 0}
           hasPrevious={pagination.hasPrevious}
-          hasNext={Boolean(users.data?.meta?.hasMore && users.data.meta.cursor)}
+          hasNext={Boolean(records?.meta?.hasMore && records.meta.cursor)}
           onPrevious={pagination.previous}
           onNext={() => {
-            if (users.data?.meta?.cursor) pagination.next(users.data.meta.cursor);
+            if (records?.meta?.cursor) pagination.next(records.meta.cursor);
           }}
-          busy={users.isFetching}
+          busy={searching || users.isFetching}
         />
       </section>
 

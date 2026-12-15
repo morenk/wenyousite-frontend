@@ -1,6 +1,9 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useId } from "react";
+import { FormField } from "@/components/ui/form-field";
+import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { Scale } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -52,18 +55,34 @@ const appealStatusLabels = {
 export function ModerationDecisionsPanel() {
   const { user } = useAuth();
   const decisions = useMyModerationDecisions(user?.id);
+  const appeal = useSubmitModerationAppeal(user?.id);
   if (decisions.isLoading) return <p className="mt-8 text-sm text-muted-foreground">正在读取治理决定…</p>;
-  if (decisions.isError) return <p className="mt-8 text-sm text-destructive">治理决定加载失败</p>;
+  if (decisions.isError) return <p role="alert" className="mt-8 text-sm text-destructive">
+    治理决定加载失败 <Button type="button" size="compact" variant="outline" onClick={() => void decisions.refetch()}>重试</Button>
+  </p>;
+  return <DecisionList decisions={decisions.data ?? []} pending={appeal.isPending} submit={async body => {
+    await appeal.mutateAsync(body);
+    return true;
+  }} />;
+}
+
+type AppealActions = {
+  pending: boolean;
+  submit: (body: { decisionId: string; statement: string }) => Promise<boolean>;
+};
+
+export function DecisionList({ decisions, ...actions }: { decisions: UserModerationDecision[] } & AppealActions) {
   return (
     <div className="mx-auto mt-8 flex w-full max-w-3xl flex-col gap-[var(--collection-card-gap)]">
-      {decisions.data?.map((decision) => <DecisionCard key={decision.id} decision={decision} userId={user?.id} />)}
-      {decisions.data?.length === 0 ? <div className="rounded-[var(--radius-card)] border border-dashed border-border p-10 text-center"><Scale className="mx-auto size-7 text-muted-foreground" /><p className="mt-3 text-sm font-bold">近 30 天没有治理决定</p></div> : null}
+      {decisions.map((decision) => <DecisionCard key={decision.id} decision={decision} {...actions} />)}
+      {decisions.length === 0 ? <div className="rounded-[var(--radius-card)] border border-dashed border-border p-10 text-center"><Scale className="mx-auto size-7 text-muted-foreground" /><p className="mt-3 text-sm font-bold">近 30 天没有治理决定</p></div> : null}
     </div>
   );
 }
 
-function DecisionCard({ decision, userId }: { decision: UserModerationDecision; userId?: string }) {
-  const appeal = useSubmitModerationAppeal(userId);
+function DecisionCard({ decision, submit, pending }: { decision: UserModerationDecision } & AppealActions) {
+  const statementId = useId();
+  const submission = useSubmissionLock();
   const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), defaultValues: { statement: "" } });
   return (
     <article className="w-full rounded-[var(--radius-card)] border border-border bg-card p-6">
@@ -71,22 +90,28 @@ function DecisionCard({ decision, userId }: { decision: UserModerationDecision; 
         <div className="flex items-center gap-2"><Badge tone={decision.active ? "warning" : "neutral"}>{decision.active ? "生效中" : "已撤销"}</Badge><span className="text-sm font-bold">{actionLabels[decision.action] ?? "治理决定"}</span></div>
         <WenyouTime mode="exact" value={decision.createdAt} className="text-xs text-muted-foreground" />
       </div>
-      <p className="mt-4 text-sm leading-7">{decision.publicExplanation}</p>
+      <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7">{decision.publicExplanation}</p>
       <p className="mt-3 text-xs text-muted-foreground">{policyLabels[decision.policyCode] ?? "其他"} · {targetLabels[decision.targetType] ?? "相关内容"}</p>
       {decision.appeal ? (
         <div className="mt-5 rounded-[var(--radius-compact)] bg-muted p-4">
           <div className="flex items-center gap-2"><p className="text-sm font-bold">已提交申诉</p><Badge tone={decision.appeal.status === "PENDING" ? "info" : decision.appeal.status === "OVERTURNED" ? "success" : "neutral"}>{appealStatusLabels[decision.appeal.status]}</Badge></div>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">{decision.appeal.statement}</p>
-          {decision.appeal.handledNote ? <p className="mt-3 border-t border-border pt-3 text-sm">站务复核：{decision.appeal.handledNote}</p> : null}
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{decision.appeal.statement}</p>
+          {decision.appeal.handledNote ? <p className="mt-3 whitespace-pre-wrap break-words border-t border-border pt-3 text-sm">站务复核：{decision.appeal.handledNote}</p> : null}
         </div>
       ) : decision.active ? (
-        <form className="mt-5 border-t border-border pt-5" onSubmit={form.handleSubmit(async (values) => {
-          try { await appeal.mutateAsync({ decisionId: decision.id, statement: values.statement }); toast.success("申诉已提交"); }
-          catch (error) { toast.error(getApiErrorMessage(error, "申诉提交失败")); }
-        })}>
-          <Textarea rows={4} placeholder="说明你认为决定需要复核的事实和理由。每项决定只能申诉一次。" {...form.register("statement")} />
-          {form.formState.errors.statement ? <p className="mt-2 text-xs text-destructive">{form.formState.errors.statement.message}</p> : null}
-          <div className="mt-3 flex justify-end"><Button type="submit" variant="outline" disabled={appeal.isPending}>{appeal.isPending ? "正在提交…" : "提交申诉"}</Button></div>
+        <form className="mt-5 space-y-3 border-t border-border pt-5" onSubmit={form.handleSubmit(submission.guard(async ({ statement }) => {
+          if (pending) return;
+          try {
+            if (await submit({ decisionId: decision.id, statement })) toast.success("申诉已提交");
+          } catch (error) {
+            form.setError("root", { message: getApiErrorMessage(error, "申诉提交失败") });
+          }
+        }))}>
+          <FormField id={statementId} label="申诉理由" error={form.formState.errors.statement?.message} description="每项决定只能申诉一次">
+            {props => <Textarea {...props} rows={4} readOnly={pending || submission.pending} {...form.register("statement")} />}
+          </FormField>
+          {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
+          <div className="flex justify-end"><Button type="submit" variant="outline" pending={submission.pending} disabled={pending}>提交申诉</Button></div>
         </form>
       ) : null}
     </article>

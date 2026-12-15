@@ -1,6 +1,5 @@
 "use client";
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -20,7 +19,6 @@ export function useAdminTextFonts(after?: string) {
         signal,
       }));
     },
-    placeholderData: keepPreviousData,
     retry: false,
   });
 }

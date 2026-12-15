@@ -2,14 +2,19 @@
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { LANGUAGE_ACTIONS } from "@wenyousite/foundation/language";
-import type { ComponentProps } from "react";
+import { createContext, useContext, type ComponentProps } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
 import { WenyouIcon } from "@/components/ui/wenyou-icon";
 import { cn } from "@/lib/utils";
 
 const Dialog = DialogPrimitive.Root;
-const DialogPortal = DialogPrimitive.Portal;
+// 弹窗挂载在 body 下，外层工作区隐藏时仍需显式同步可见性。
+export const DialogSuspended = createContext(false);
+function DialogPortal({ hidden, ...props }: ComponentProps<typeof DialogPrimitive.Portal>) {
+  const suspended = useContext(DialogSuspended);
+  return <DialogPrimitive.Portal hidden={suspended || hidden} {...props} />;
+}
 
 function DialogBackdrop({
   className,

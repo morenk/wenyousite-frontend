@@ -30,7 +30,7 @@ type Category = components["schemas"]["ThreadCategoryResponseDto"];
 export const editSchema = z.object({
   name: z.string().trim().min(1, "请输入分类名称").refine((value) => Array.from(value).length <= 50, "名称最多 50 个字符"),
   description: z.string().trim().refine((value) => Array.from(value).length <= 200, "说明最多 200 个字符"),
-  sortOrder: z.number().int("排序必须是整数").min(0, "排序不能小于 0"),
+  sortOrder: z.number({ error: "请填写排序" }).int("排序必须是整数").min(0, "排序不能小于 0").max(2147483647, "排序数值过大"),
 });
 
 type EditValues = z.infer<typeof editSchema>;
@@ -63,21 +63,21 @@ export function CategoryEditDialog({
       <DialogPortal>
         <DialogBackdrop />
         <DialogViewport>
-          <DialogPopup className="max-w-2xl">
-            <form
+          <DialogPopup data-admin-action-dialog className="max-w-2xl">
+            <form noValidate
               onSubmit={form.handleSubmit(submission.guard(async (values) => {
                 try {
                   await actions.updateCategory.mutateAsync({
                     id: category.id,
-                    name: values.name,
-                    description: values.description || null,
-                    sortOrder: values.sortOrder,
+                    ...(values.name !== category.name ? { name: values.name } : {}),
+                    ...(values.description !== (category.description ?? "") ? { description: values.description || null } : {}),
+                    ...(values.sortOrder !== category.sortOrder ? { sortOrder: values.sortOrder } : {}),
                     reason: "站务台更新分类设置",
                   });
                   toast.success("分类设置已保存");
                   onOpenChange(false);
                 } catch (error) {
-                  toast.error(getApiErrorMessage(error, "分类设置保存失败"));
+                  form.setError("root", { message: getApiErrorMessage(error, "分类设置保存失败") });
                 }
               }))}
             >
@@ -102,18 +102,19 @@ export function CategoryEditDialog({
                 <div className="grid grid-cols-[1fr_9rem] gap-5">
                   <FormField id={`category-edit-name-${category.id}`} label="展示名称"
                     description="修改名称会同步显示在已有主题帖中。" error={form.formState.errors.name?.message}>
-                    {(controlProps) => <Input {...controlProps} {...form.register("name")} />}
+                    {(controlProps) => <Input {...controlProps} readOnly={pending} {...form.register("name")} />}
                   </FormField>
                   <FormField id={`category-edit-sort-${category.id}`} label="排序" error={form.formState.errors.sortOrder?.message}>
-                    {(controlProps) => <Input {...controlProps} type="number" min={0} {...form.register("sortOrder", { valueAsNumber: true })} />}
+                    {(controlProps) => <Input {...controlProps} readOnly={pending} type="number" min={0} {...form.register("sortOrder", { valueAsNumber: true })} />}
                   </FormField>
                 </div>
 
                 <FormField id={`category-edit-description-${category.id}`} label="分类说明"
                   description={<span className="block text-right">{Array.from(description).length}/200</span>} error={form.formState.errors.description?.message}>
-                  {(controlProps) => <Textarea {...controlProps} rows={3} placeholder="帮助创作者判断什么内容适合放在这里" {...form.register("description")} />}
+                  {(controlProps) => <Textarea {...controlProps} rows={3} readOnly={pending} {...form.register("description")} />}
                 </FormField>
 
+                {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
               </div>
 
               <DialogFooter className="border-t border-border bg-muted/45 px-7 py-4">

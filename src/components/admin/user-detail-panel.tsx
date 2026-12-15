@@ -22,15 +22,15 @@ export function UserDetailPanel({ id }: { id: string }) {
     {user.isError ? <p role="alert" className="text-sm text-destructive">用户加载失败 <Button size="compact" variant="ghost" onClick={() => void user.refetch()}>重试</Button></p> : null}
     {data ? <>
       <section className="rounded-[var(--radius-card)] border border-border bg-card p-4">
-        <h2 className="mb-3 text-lg font-semibold">{data.username}</h2>
-        <dl className="grid grid-cols-[7rem_minmax(0,1fr)_7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+        <h2 className="mb-3 text-lg font-semibold [overflow-wrap:anywhere]">{data.username}</h2>
+        <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm sm:grid-cols-[7rem_minmax(0,1fr)_7rem_minmax(0,1fr)]">
           <dt className="text-muted-foreground">用户编号</dt><dd className="break-all">{data.id}</dd>
           <dt className="text-muted-foreground">邮箱</dt><dd className="break-all">{data.email}</dd>
           <dt className="text-muted-foreground">等级</dt><dd>Lv.{data.level}</dd>
           <dt className="text-muted-foreground">角色</dt><dd>{data.role === "USER" ? "普通用户" : data.role === "ADMIN" ? "管理员" : "超级管理员"}</dd>
           <dt className="text-muted-foreground">注册时间</dt><dd><WenyouTime value={data.createdAt} /></dd>
           <dt className="text-muted-foreground">最近活跃日期</dt><dd>{data.lastActiveDate ?? "暂无记录"}</dd>
-          <dt className="text-muted-foreground">个人简介</dt><dd className="col-span-3 whitespace-pre-wrap break-words">{data.bio || "未填写"}</dd>
+          <dt className="text-muted-foreground">个人简介</dt><dd className="whitespace-pre-wrap break-words sm:col-span-3">{data.bio || "未填写"}</dd>
         </dl>
       </section>
       <section className="rounded-[var(--radius-card)] border border-border bg-card p-4">

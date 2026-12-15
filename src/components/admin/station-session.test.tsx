@@ -1,3 +1,7 @@
+import { createPortal } from "react-dom";
+import { useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-provider";
+import { Dialog, DialogPortal, DialogViewport, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -18,7 +22,7 @@ beforeEach(() => {
   client.setQueryData(queryKeys.admin.users({}), { sensitive: "旧用户信息" });
 });
 afterEach(() => { cleanup(); client.clear(); beginAdminSessionChange(); });
-function show() { return render(<QueryClientProvider client={client}><StationFrame title="用户管理"><input aria-label="未保存理由" defaultValue="待保存理由" /><p>旧用户信息</p></StationFrame></QueryClientProvider>); }
+function show() { return render(<QueryClientProvider client={client}><StationFrame title="用户管理"><input aria-label="未保存理由" defaultValue="待保存理由" /><p>旧用户信息</p>{createPortal(<p>弹窗中的证据</p>, document.body)}</StationFrame></QueryClientProvider>); }
 it.each([40117, 40118])("真实旧缓存存在时终态 %s 立即卸载后台并移除缓存", async (code) => {
   show(); expect(screen.getByText("旧用户信息")).toBeVisible();
   api.GET.mockResolvedValue({ error: { code }, response: { status: 401 } });
@@ -35,11 +39,23 @@ it("网络复核失败保留表单，禁用操作且重试成功后继续编辑"
   expect(getAdminSessionSnapshot().status).toBe("unavailable");
   expect(screen.getByLabelText("未保存理由")).toBe(input); expect(input).toHaveValue("仍在填写");
   expect(view.container.querySelector('[data-slot="station-workspace"]')).toHaveAttribute("inert");
+  expect(screen.getByText("旧用户信息")).not.toBeVisible();
+  expect(screen.getByText("弹窗中的证据")).not.toBeVisible();
   expect(api.replace).not.toHaveBeenCalled();
-  api.GET.mockResolvedValue({ data: { data: session } });
-  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  let renew!: () => void;
+  api.GET.mockImplementationOnce(() => new Promise(resolve => {
+    renew = () => resolve({ data: { data: session } });
+  }));
+  const retry = screen.getByRole("button", { name: "重试" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry).toBeDisabled());
+  expect(getAdminSessionSnapshot().status).toBe("unavailable");
+  expect(screen.getByText("弹窗中的证据")).not.toBeVisible();
+  await act(async () => renew());
   await waitFor(() => expect(view.container.querySelector('[data-slot="station-workspace"]')).not.toHaveAttribute("inert"));
   expect(input).toHaveValue("仍在填写");
+  expect(screen.getByText("弹窗中的证据")).toBeVisible();
 });
 
 it("页面离开后台后，在途请求确认过期仍清除Provider持有的缓存", () => {
@@ -50,4 +66,60 @@ it("页面离开后台后，在途请求确认过期仍清除Provider持有的�
   expect(client.getQueryData(queryKeys.admin.users({}))).toBeUndefined();
   expect(client.getQueryData(queryKeys.admin.session)).toBeUndefined();
   dispose();
+});
+
+it.each(["账号", "角色", "会话"])("同一标签切换%s后旧草稿、查询与已完成写入的缓存都清空", async kind => {
+  show();
+  fireEvent.change(screen.getByLabelText("未保存理由"), { target: { value: "旧会话草稿" } });
+  const mutation = client.getMutationCache().build(client, { mutationFn: async () => "旧权限的操作结果" });
+  await mutation.execute(undefined);
+  expect(client.getMutationCache().getAll()).toHaveLength(1);
+  act(() => {
+    acceptAdminSession({
+      ...session,
+      user: { ...session.user, ...(kind === "账号" ? { id: "other" } : {}), role: kind === "角色" ? "SUPER_ADMIN" : "ADMIN" },
+      session: { ...session.session, id: kind === "会话" ? "other" : "a" },
+    }, getAdminSessionSnapshot().generation);
+  });
+  expect(screen.getByLabelText("未保存理由")).toHaveValue("待保存理由");
+  expect(client.getQueryData(queryKeys.admin.users({}))).toBeUndefined();
+  expect(client.getMutationCache().getAll()).toHaveLength(0);
+});
+
+it("未确认的危险操作随复核失败取消，恢复时弹窗草稿保留但不会继续提交", async () => {
+  const commit = vi.fn();
+  function Editor() {
+    const confirm = useConfirm();
+    const [reason, setReason] = useState("");
+    return <section>
+      <Dialog open>
+        <DialogPortal>
+          <DialogViewport>
+            <DialogPopup>
+              <DialogTitle>账号处置</DialogTitle>
+              <input aria-label="操作理由" value={reason} onChange={event => setReason(event.target.value)} />
+              <button onClick={async () => {
+                if (await confirm({ title: "确认处罚", description: "确认本次操作？" })) commit();
+              }}>提交</button>
+            </DialogPopup>
+          </DialogViewport>
+        </DialogPortal>
+      </Dialog>
+    </section>;
+  }
+  render(<QueryClientProvider client={client}><StationFrame title="用户管理"><Editor /></StationFrame></QueryClientProvider>);
+  fireEvent.change(await screen.findByLabelText("操作理由"), { target: { value: "待核对理由" } });
+  fireEvent.click(screen.getByRole("button", { name: "提交" }));
+  await screen.findByRole("alertdialog");
+  api.GET.mockRejectedValueOnce(new TypeError("offline"));
+  await act(async () => { await client.refetchQueries({ queryKey: queryKeys.admin.session }); });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  api.GET.mockResolvedValueOnce({ data: { data: session } });
+  const retry = screen.getByRole("button", { name: "重试" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  expect(await screen.findByRole("textbox", { name: "操作理由" })).toHaveValue("待核对理由");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(commit).not.toHaveBeenCalled();
 });

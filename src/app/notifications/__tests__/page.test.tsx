@@ -30,6 +30,7 @@ describe("通知页 URL 筛选", () => {
         <NotificationsPage />
       </NuqsTestingAdapter>,
     );
+    expect(screen.getByRole("heading", { level: 1, name: "消息" })).toBeVisible();
     expect(screen.getByText("类型:reply,mention,follow,like")).toBeInTheDocument();
 
     unmount();
