@@ -167,6 +167,10 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
     expect((await openInbox(page)).find(item => item.id === received[0].id)?.isRead).toBe(true);
     await admin.getByRole("button", { name: "刷新记录" }).click();
     await expect(receipt.getByText("已读", { exact: true })).toBeVisible();
+    await receipt.getByRole("button", { name: "详情", exact: true }).click();
+    const detail = admin.getByRole("dialog", { name: "通知详情" });
+    await expect(detail.getByRole("link", { name: topic })).toHaveAttribute("href", path);
+    await detail.getByRole("button", { name: "关闭通知详情" }).click();
 
     const canceled = await edit(admin, canceledTitle, content, "普通用户");
     await selectOption(admin, "发送方式", "定时发送");
@@ -302,6 +306,12 @@ test("真实站内通知从后台指定、定时取消和角色发送到收件�
       expect((await openInbox(page)).find(record => record.id === posted[0].id)?.isRead).toBe(true);
       await expect(item.getByRole("button", { name: "标为已读" })).toHaveCount(0);
     });
+
+    await admin.getByRole("tab", { name: "发送计划" }).click();
+    await roleRow.getByRole("button", { name: "详情", exact: true }).click();
+    await expect(detail.getByText("主题帖不可用", { exact: true })).toBeVisible();
+    await expect(detail.getByRole("link")).toHaveCount(0);
+    await detail.getByRole("button", { name: "关闭通知详情" }).click();
 
     // 新增两次成功的指定发送，拒发和计划均不应额外记为直接投递。
     const directAudits = await directAuditRows(admin);

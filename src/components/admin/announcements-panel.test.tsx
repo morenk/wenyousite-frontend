@@ -236,24 +236,26 @@ describe("站内通知", () => {
     expect(hooks.useAdminContent.mock.calls.every(([filter]) => filter.q === "报名")).toBe(true);
   });
 
-  it.each(["post", "subthread"])("复制链接 %s 须手动关联，只核对所属主题", async key => {
-    const user = await compose();
-    await choose(user, "接收范围", "普通用户");
-    const link = `https://wenyou.site/threads/${threadId}?${key}=ck106mv4f000001l9b8nf6s95`;
-    field("关联主题帖", link);
-    await user.click(button("预览通知"));
-    expect(actions.preview.mutateAsync).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("关联主题帖")).toHaveValue(link);
-    button("关联所在主题帖").focus();
-    await user.keyboard("{Enter}");
-    expect(screen.getByLabelText("关联主题帖")).toHaveValue(threadId);
-    expect(screen.getByLabelText("关联主题帖")).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "关联所在主题帖" })).toBeNull();
-    await user.click(button("预览通知"));
-    await waitFor(() => expect(actions.preview.mutateAsync).toHaveBeenCalledWith({ ...role, ...target }));
-    expect(screen.getByRole("link", { name: thread.title })).toHaveAttribute("href", `/threads/${threadId}`);
-    expect(hooks.useAdminContent).not.toHaveBeenCalled();
-  });
+  it.each(["?post", "?subthread", "/posts/ck106mv4f000001l9b8nf6s96/replies?post"])(
+    "复制链接 %s 须手动关联，只核对所属主题", async suffix => {
+      const user = await compose();
+      await choose(user, "接收范围", "普通用户");
+      const link = `https://wenyou.site/threads/${threadId}${suffix}=ck106mv4f000001l9b8nf6s95`;
+      field("关联主题帖", link);
+      await user.click(button("预览通知"));
+      expect(actions.preview.mutateAsync).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("关联主题帖")).toHaveValue(link);
+      button("关联所在主题帖").focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByLabelText("关联主题帖")).toHaveValue(threadId);
+      expect(screen.getByLabelText("关联主题帖")).toHaveFocus();
+      expect(screen.queryByRole("button", { name: "关联所在主题帖" })).toBeNull();
+      await user.click(button("预览通知"));
+      await waitFor(() => expect(actions.preview.mutateAsync).toHaveBeenCalledWith({ ...role, ...target }));
+      expect(screen.getByRole("link", { name: thread.title })).toHaveAttribute("href", `/threads/${threadId}`);
+      expect(hooks.useAdminContent).not.toHaveBeenCalled();
+    },
+  );
 
   it("输入普通标题未选定时提示选帖，绝不按无主题发送", async () => {
     const user = await compose();
@@ -283,10 +285,83 @@ describe("站内通知", () => {
     expect(actions.cancel.mutateAsync).toHaveBeenCalledWith("campaign");
   });
 
+  it("计划详情打开才按编号核对当前公开标题，不暴露旧链接", async () => {
+    hooks.useNotificationCampaigns.mockReturnValue({ data: { items: [{ ...campaign, ...target }] } });
+    hooks.useAdminContent.mockReturnValue({ data: { items: [{ type: "thread", ...thread, title: "本期新主题" }] } });
+    const user = openPage();
+    expect(hooks.useAdminContent).not.toHaveBeenCalled();
+    await user.click(button("详情"));
+    expect(hooks.useAdminContent.mock.calls[0][0]).toEqual({ type: "thread", status: "ACTIVE", id: threadId });
+    const link = screen.getByRole("link", { name: "本期新主题" });
+    expect(link).toHaveAttribute("href", `/threads/${threadId}`);
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByText(new RegExp(threadId))).toBeNull();
+  });
+
+  it.each([
+    ["无内容", []], ["已隐藏", [{ ...thread, type: "thread", hidden: true }]],
+    ["上级隐藏", [{ ...thread, type: "thread", parentHidden: true }]],
+    ["编号不符", [{ ...thread, type: "thread", id: "other" }]],
+    ["对象类型不符", [{ ...thread, type: "post" }]],
+  ])("计划详情不向不可用的目标导航 %s", async (_, items) => {
+    hooks.useNotificationCampaigns.mockReturnValue({ data: { items: [{ ...campaign, ...target }] } });
+    hooks.useAdminContent.mockReturnValue({ data: { items } });
+    const user = openPage();
+    await user.click(button("详情"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("主题帖不可用")).toBeVisible();
+    expect(dialog.queryByRole("link")).toBeNull();
+    expect(dialog.getByText(campaign.content)).toBeVisible();
+  });
+
+  it("计划详情不把异常的历史目标当作编号或地址", async () => {
+    hooks.useNotificationCampaigns.mockReturnValue({ data: { items: [{
+      ...campaign, ...target, destinationId: `/threads/${threadId}`,
+    }] } });
+    const user = openPage();
+    await user.click(button("详情"));
+    expect(screen.getByText("主题帖不可用")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(hooks.useAdminContent).not.toHaveBeenCalled();
+  });
+
+  it.each([{ isPlaceholderData: true }, { isFetching: true }])("计划详情重新核对时不展示缓存目标", async flags => {
+    hooks.useNotificationCampaigns.mockReturnValue({ data: { items: [{ ...campaign, ...target }] } });
+    hooks.useAdminContent.mockReturnValue({ data: { items: [{ type: "thread", ...thread }] }, ...flags });
+    const user = openPage();
+    await user.click(button("详情"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("status")).toHaveTextContent("正在核对主题帖");
+    expect(dialog.queryByRole("link")).toBeNull();
+  });
+
+  it("即时详情核对失败允许重试，核实无标题时不展示随机编号", async () => {
+    hooks.useDirectNotificationHistory.mockReturnValue({ data: {
+      items: [{ id: "direct", payload: { title: "即发通知" }, content: "已投递", threadId,
+        user: { username: "听风" }, createdAt: "2026-12-01T10:00:00Z" }], meta: { hasMore: false },
+    } });
+    const refetch = vi.fn();
+    hooks.useAdminContent.mockReturnValue({ isError: true, data: { items: [{ ...thread, type: "thread" }] }, refetch });
+    const user = openPage();
+    await user.click(screen.getByRole("tab", { name: "即时记录" }));
+    expect(hooks.useAdminContent).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "详情" }));
+    expect(screen.queryByRole("link")).toBeNull();
+    const alert = within(screen.getByRole("alert"));
+    await user.click(alert.getByRole("button", { name: "重试" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    await user.click(button("关闭通知详情"));
+    hooks.useAdminContent.mockReturnValue({ data: { items: [{ ...thread, type: "thread", title: null }] } });
+    await user.click(button("详情"));
+    expect(screen.getByRole("link", { name: "查看主题帖" })).toHaveAttribute("href", `/threads/${threadId}`);
+    expect(screen.queryByText(new RegExp(threadId))).toBeNull();
+  });
+
   it("缺少创建人和旧计划的可选字段时仍可查看完整正文", async () => {
     hooks.useNotificationCampaigns.mockReturnValue({ data: { items: [{ ...campaign, createdBy: undefined, audience: undefined }] } });
     const user = openPage();
     await user.click(button("详情"));
     expect(within(screen.getByRole("dialog")).getByText(campaign.content)).toBeVisible();
+    expect(hooks.useAdminContent).not.toHaveBeenCalled();
   });
 });

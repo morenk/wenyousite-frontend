@@ -11,8 +11,13 @@ export type AdminContent = components["schemas"]["AdminContentResponseDto"];
 export type AdminContentDetail = components["schemas"]["AdminContentDetailResponseDto"];
 export type AdminContentFilters = NonNullable<operations["adminContentList"]["parameters"]["query"]>;
 
-export function useAdminContent(filters: AdminContentFilters, enabled = true) {
+export function useAdminContent(
+  filters: AdminContentFilters,
+  enabled = true,
+  options: { refetchOnMount?: "always"; retry?: boolean } = {},
+) {
   return useQuery({
+    ...options,
     enabled,
     queryKey: queryKeys.admin.content(filters),
     queryFn: async () => {
