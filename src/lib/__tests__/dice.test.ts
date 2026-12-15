@@ -21,14 +21,29 @@ describe("parseDiceNotation", () => {
   });
 
   test("结构化输入省略零修正并规范化正负修正", () => {
+    expect(composeDiceNotation({ quantity: "02", sides: " 6 ", modifier: "  " })).toBe("2d6");
     expect(composeDiceNotation({ quantity: "2", sides: "6", modifier: "0" })).toBe("2d6");
     expect(composeDiceNotation({ quantity: "2", sides: "6", modifier: "+3" })).toBe("2d6+3");
     expect(composeDiceNotation({ quantity: "2", sides: "6", modifier: "-3" })).toBe("2d6-3");
   });
 
-  test("结构化输入拒绝小数、空字段和超出后端范围的数值", () => {
-    expect(composeDiceNotation({ quantity: "2.5", sides: "6", modifier: "0" })).toBeNull();
-    expect(composeDiceNotation({ quantity: "", sides: "6", modifier: "0" })).toBeNull();
-    expect(composeDiceNotation({ quantity: "101", sides: "6", modifier: "0" })).toBeNull();
+  test.each([
+    [" 001 ", "002", " -0 ", "1d2"],
+    ["100", "1000", " +10000 ", "100d1000+10000"],
+    ["100", "1000", "-10000", "100d1000-10000"],
+  ])("规范边界 %s / %s / %s 并与正文解析一致", (quantity, sides, modifier, expected) => {
+    const notation = composeDiceNotation({ quantity, sides, modifier });
+    expect(notation).toBe(expected);
+    expect(parseDiceNotation(notation!)?.notation).toBe(expected);
+  });
+
+  test.each([
+    ["quantity", ["", " ", "0", "2.5", "+2", "101", "00000000000000000123"]],
+    ["sides", ["", " ", "1", "1e2", "0x20", "1001", "6d6"]],
+    ["modifier", ["+", "-", "- 7", "1e2", "1.2", "-10001", "+10001", "1+2"]],
+  ] as const)("%s 拒绝非整数和超范围输入", (field, invalid) => {
+    for (const raw of invalid) {
+      expect(composeDiceNotation({ quantity: "2", sides: "6", modifier: "0", [field]: raw })).toBeNull();
+    }
   });
 });
