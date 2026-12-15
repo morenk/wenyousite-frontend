@@ -11,7 +11,7 @@ const schema = new Schema({
     audio: { group: "block", atom: true },
     code_block: { content: "text*", group: "block", marks: "" },
   },
-  marks: { strong: {}, emphasis: {}, strike_through: {}, inlineCode: {}, link: { attrs: { href: {} } } },
+  marks: { strong: {}, emphasis: {}, strike_through: {}, inlineCode: {}, link: { attrs: { href: {}, sourceUserLink: { default: false } } } },
 });
 
 for (const name of ["strong", "emphasis", "strike_through", "inlineCode"]) {
@@ -44,6 +44,64 @@ for (const name of ["strong", "emphasis", "strike_through", "inlineCode"]) {
     for (const selection of [NodeSelection.create(doc, 1), NodeSelection.create(doc, 3), TextSelection.create(doc, 5, 7)]) {
       const state = EditorState.create({ doc, selection });
       expect(toggleInlineStyle(name)(state, () => { throw new Error("不应修改非文字节点"); })).toBe(false);
+    }
+  });
+}
+
+for (const name of ["strong", "emphasis", "strike_through", "inlineCode"]) {
+  const format = schema.marks[name]!.create();
+  const link = (href: string) => schema.mark("link", { href });
+  const role = link("/users/u?rpIdentityId=c00000000000000000000000b");
+  const portal = link("/threads/cmsewdo0h000x7qv6aa77ll1v");
+  const external = link("https://example.com");
+
+  test(`${name} 同址同名时只排版原文中的普通链接`, () => {
+    const label = "@同名";
+    const plain = schema.mark("link", { href: role.attrs.href, sourceUserLink: true });
+    const mention = schema.text(label, [role]);
+    const invalid = schema.text(label, [schema.mark("link", { href: role.attrs.href, sourceUserLink: "true" })]);
+    const doc = schema.node("doc", null, schema.node("paragraph", null, [
+      mention, schema.text(label, [plain]), invalid,
+    ]));
+    let state = EditorState.create({ doc, selection: new AllSelection(doc) });
+    const dispatch = (tr: Transaction) => { state = state.apply(tr); };
+    expect(toggleInlineStyle(name)(state, dispatch)).toBe(true);
+    expect(state.doc.firstChild!.firstChild!.eq(mention)).toBe(true);
+    expect(state.doc.firstChild!.child(1).eq(schema.text(label, [plain, format]))).toBe(true);
+    expect(state.doc.firstChild!.lastChild!.eq(invalid)).toBe(true);
+    expect(isInlineStyleActive(state, name)).toBe(true);
+    expect(toggleInlineStyle(name)(state, dispatch)).toBe(true);
+    expect(state.doc.eq(doc)).toBe(true);
+  });
+
+  test(`${name} 反选首尾的部分提及和传送门不被拆开，外链即使以 @ 开头也可排版`, () => {
+    const mention = schema.text("@同名", [role, format]);
+    const reference = schema.text("坐标", [portal]);
+    const doc = schema.node("doc", null, schema.node("paragraph", null, [
+      mention, schema.text("@外链", [external]), reference,
+    ]));
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, 8, 2) });
+    const dispatch = (tr: Transaction) => { state = state.apply(tr); };
+    expect(isInlineStyleActive(state, name)).toBe(false);
+    expect(toggleInlineStyle(name)(state, dispatch)).toBe(true);
+    expect(state.doc.firstChild!.firstChild!.eq(mention)).toBe(true);
+    expect(state.doc.firstChild!.lastChild!.eq(reference)).toBe(true);
+    expect(state.doc.firstChild!.child(1).eq(schema.text("@外链", [external, format]))).toBe(true);
+    expect(isInlineStyleActive(state, name)).toBe(true);
+    expect(toggleInlineStyle(name)(state, dispatch)).toBe(true);
+    expect(state.doc.eq(doc)).toBe(true);
+  });
+
+  test(`${name} 仅部分提及、原有样式的提及或传送门时不高亮、不写正文`, () => {
+    for (const target of [role, link("/users/u"), link("/users/u?identityMode=ACCOUNT"),
+      portal, link("https://wenyou.site/join/AbCdEfGh_123-XYZ")]) {
+      const text = target.attrs.href.startsWith("/users") ? "@同名" : "传送门";
+      const doc = schema.node("doc", null, schema.node("paragraph", null, schema.text(text, [target, format])));
+      for (const selection of [new AllSelection(doc), TextSelection.create(doc, 3, 2)]) {
+        const state = EditorState.create({ doc, selection });
+        expect(isInlineStyleActive(state, name)).toBe(false);
+        expect(toggleInlineStyle(name)(state, () => { throw new Error("不应修改提及或传送门"); })).toBe(false);
+      }
     }
   });
 }
