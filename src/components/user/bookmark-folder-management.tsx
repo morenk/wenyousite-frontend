@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { useRef, useState, type RefObject } from "react";
 import { Menu } from "@/components/ui/menu";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -66,12 +67,16 @@ export function BookmarkFolderManagement({ folder, kind, viewerScope, onRenamed,
             const origin = event?.target;
             if (pending || !(origin instanceof HTMLFormElement) || !origin.isConnected) return;
             const address = window.location.href;
+            const session = getAuthSessionSignal();
+            if (!isAuthSessionCurrent(session)) return;
             setSubmitting(true);
             try {
               await rename.mutateAsync({ id: folder.id, name });
+              if (!isAuthSessionCurrent(session)) return;
               if (origin.isConnected && window.location.href === address) onRenamed();
               setAction(null);
             } catch (error) {
+              if (!isAuthSessionCurrent(session)) return;
               const info = getApiError(error);
               form.setError(info.code === 40001 || info.code === 40900 || info.status === 400 || info.status === 409 ? "name" : "root", {
                 message: getApiErrorMessage(error, "重命名失败，请重试"),
@@ -99,19 +104,23 @@ export function BookmarkFolderManagement({ folder, kind, viewerScope, onRenamed,
                 if (pending) return;
                 const address = window.location.href;
                 const heading = headingRef.current;
+                const session = getAuthSessionSignal();
+                if (!isAuthSessionCurrent(session)) return;
                 setSubmitting(true);
                 setDeleteError(undefined);
                 onDeletePendingChange?.(true);
                 try {
                   const result = await remove.mutateAsync(folder.id);
+                  if (!isAuthSessionCurrent(session)) return;
                   // 正常删除时目录缓存可能先移除管理菜单，页面标题仍属于原地址。
                   if (window.location.href === address && headingRef.current === heading) {
                     onDeleted(result.destinationFolderId);
                     toast.success("收藏夹已删除，收藏已移到默认收藏夹");
                   }
                   setAction(null);
-                } catch (error) { setDeleteError(getApiErrorMessage(error, "删除收藏夹失败，请重试")); }
-                finally {
+                } catch (error) {
+                  if (isAuthSessionCurrent(session)) setDeleteError(getApiErrorMessage(error, "删除收藏夹失败，请重试"));
+                } finally {
                   onDeletePendingChange?.(false);
                   setSubmitting(false);
                 }

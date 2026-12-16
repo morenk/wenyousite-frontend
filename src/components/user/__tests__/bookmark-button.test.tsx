@@ -1,8 +1,9 @@
 /** BookmarkButton 组件测试：收藏/取消切换 */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { act, render, screen, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AUTH_SESSION_MARKER_KEY, clearAuthSession, setAuthSession } from "@/lib/auth-store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const { mockUseBookmarkActions } = vi.hoisted(() => ({
@@ -49,6 +50,7 @@ function renderWithQC(ui: React.ReactElement) {
 
 describe("BookmarkButton", () => {
   beforeEach(() => {
+    setAuthSession({ id: "viewer", username: "本人", email: "me@example.test", role: "USER", avatar: null }, "test-token");
     vi.clearAllMocks();
     mockUseBookmarkActions.mockReturnValue({
       add: { isPending: false, mutateAsync: vi.fn().mockResolvedValue(undefined) },
@@ -56,7 +58,7 @@ describe("BookmarkButton", () => {
     });
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => { cleanup(); clearAuthSession(); });
 
   test("未收藏先打开选择弹窗，确认后带收藏夹调用 add", async () => {
     const user = userEvent.setup();
@@ -99,6 +101,33 @@ describe("BookmarkButton", () => {
 
     expect(removeMutate).toHaveBeenCalledWith("bm1");
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])("退出后忽略主题帖收藏操作的错误，原收藏状态 %s", async (active) => {
+    const user = userEvent.setup();
+    let fail!: () => void;
+    const mutation = { isPending: false, mutateAsync: () => new Promise((_, reject) => {
+      fail = () => reject(new Error("旧账号错误"));
+    }) };
+    mockUseBookmarkActions.mockReturnValue({ add: mutation, remove: mutation });
+    renderWithQC(<BookmarkButton threadId="t1" isBookmarked={active} bookmarkId={active ? "bm1" : null} />);
+    await user.click(screen.getByRole("button", { name: "收藏" }));
+    if (!active) await user.click(screen.getByRole("button", { name: "确认收藏" }));
+    clearAuthSession();
+    await act(async () => fail());
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])("跨标签换号后不提交主题帖收藏变更，原收藏状态 %s", async (active) => {
+    const user = userEvent.setup();
+    const mutateAsync = vi.fn();
+    const mutation = { isPending: false, mutateAsync };
+    mockUseBookmarkActions.mockReturnValue({ add: mutation, remove: mutation });
+    renderWithQC(<BookmarkButton threadId="t1" isBookmarked={active} bookmarkId={active ? "bm1" : null} />);
+    if (!active) await user.click(screen.getByRole("button", { name: "收藏" }));
+    localStorage.setItem(AUTH_SESSION_MARKER_KEY, JSON.stringify({ userId: "another" }));
+    await user.click(screen.getByRole("button", { name: active ? "收藏" : "确认收藏" }));
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   test("收藏失败时保留错误提示", async () => {

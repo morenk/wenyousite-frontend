@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Plus } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -46,7 +47,9 @@ export function BookmarkFolderForm({
         if (!(origin instanceof HTMLFormElement) || !origin.isConnected) return;
         const address = window.location.href;
         // 写操作和缓存同步照常完成，关闭或重新打开的表单不接收旧结果。
-        const active = () => origin.isConnected && window.location.href === address;
+        const session = getAuthSessionSignal();
+        if (!isAuthSessionCurrent(session)) return;
+        const active = () => isAuthSessionCurrent(session) && origin.isConnected && window.location.href === address;
         try {
           const folder = await createFolder.mutateAsync(name.trim());
           if (!active()) return;

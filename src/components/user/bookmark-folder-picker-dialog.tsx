@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { Loader2, Plus, RotateCw } from "lucide-react";
 import { useState } from "react";
 import {
@@ -75,11 +76,14 @@ export function BookmarkFolderPickerDialog({
 
   const submit = async () => {
     if (!effectiveSelectedId || isPending || (intent === "move" && effectiveSelectedId === initialFolderId)) return;
+    const session = getAuthSessionSignal();
+    if (!isAuthSessionCurrent(session)) return;
     setError(undefined);
     try {
       await onConfirm(effectiveSelectedId);
-      changeOpen(false);
+      if (isAuthSessionCurrent(session)) changeOpen(false);
     } catch (error) {
+      if (!isAuthSessionCurrent(session)) return;
       setError(getApiErrorMessage(error, intent === "move" ? "移动收藏失败，请重试" : "收藏失败，请重试"));
     }
   };

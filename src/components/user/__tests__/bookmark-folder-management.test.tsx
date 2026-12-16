@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AUTH_SESSION_MARKER_KEY, clearAuthSession, setAuthSession } from "@/lib/auth-store";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createRef } from "react";
 import { BookmarkFolderManagement } from "../bookmark-folder-management";
@@ -11,8 +12,11 @@ vi.mock("@/api/hooks/use-bookmark-folders", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success } }));
 const folder = { id: "custom", name: "原名称", isDefault: false, itemCount: 2, createdAt: "2026-09-01" };
-afterEach(cleanup);
-beforeEach(() => vi.resetAllMocks());
+afterEach(() => { cleanup(); clearAuthSession(); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  setAuthSession({ id: "viewer", username: "本人", email: "me@example.test", role: "USER", avatar: null }, "test-token");
+});
 function setup(kind: "threads" | "moments" = "threads") {
   const onRenamed = vi.fn();
   const onDeleted = vi.fn();
@@ -96,6 +100,19 @@ for (const kind of ["threads", "moments"] as const) {
   });
 }
 
+test("重命名回执晚于退出时不重置目录", async () => {
+  const { user, onRenamed } = setup();
+  let finish!: () => void;
+  rename.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve({ ...folder, name: "新名称" });
+  }));
+  await open(user, "重命名");
+  await user.type(screen.getByRole("textbox"), "新名称{Enter}");
+  clearAuthSession();
+  await act(async () => finish());
+  expect(onRenamed).not.toHaveBeenCalled();
+});
+
 test("名称长度按 Unicode 字符计数，与后端一致", async () => {
   const { user, onRenamed } = setup();
   rename.mockResolvedValue({ ...folder, name: "🌷".repeat(24) });
@@ -106,7 +123,7 @@ test("名称长度按 Unicode 字符计数，与后端一致", async () => {
   expect(onRenamed).toHaveBeenCalledOnce();
 });
 
-test("删除期间浏览器已改变地址时不替换目录或显示旧提示", async () => {
+test.each(["切换地址", "退出账号", "跨标签换号"])("删除期间%s不替换目录或显示旧提示", async (change) => {
   const { user, onDeleted } = setup();
   const previous = window.location.href;
   let finish!: () => void;
@@ -116,7 +133,9 @@ test("删除期间浏览器已改变地址时不替换目录或显示旧提示",
   try {
     await open(user, "删除收藏夹");
     await user.click(screen.getByRole("button", { name: "删除收藏夹" }));
-    window.history.replaceState(null, "", "?folder=another");
+    if (change === "切换地址") window.history.replaceState(null, "", "?folder=another");
+    else if (change === "跨标签换号") localStorage.setItem(AUTH_SESSION_MARKER_KEY, JSON.stringify({ userId: "another" }));
+    else clearAuthSession();
     await act(async () => finish());
     expect(onDeleted).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();

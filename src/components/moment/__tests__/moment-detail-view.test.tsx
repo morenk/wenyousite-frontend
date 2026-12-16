@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { AUTH_SESSION_MARKER_KEY, clearAuthSession, setAuthSession } from "@/lib/auth-store";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const {
@@ -139,7 +140,12 @@ describe("MomentDetailView", () => {
     mockBookmark.mockResolvedValue({});
     mockConfirm.mockResolvedValue(true);
   });
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); clearAuthSession(); });
+
+  function signIn(id: string) {
+    mockUseAuth.mockReturnValue({ user: { id } });
+    setAuthSession({ id, username: "本人", email: "me@example.test", role: "USER", avatar: null }, "test-token");
+  }
 
   test("作者可以编辑普通文本并删除动态", async () => {
     const { container } = render(<MomentDetailView momentId="moment-1" />);
@@ -326,7 +332,7 @@ describe("MomentDetailView", () => {
   });
 
   test("历史动态仅禁用新互动，保留取消旧状态", async () => {
-    mockUseAuth.mockReturnValue({ user: { id: "viewer-1" } });
+    signIn("viewer-1");
     mockUseMoment.mockReturnValue({
       data: { ...detail, canEdit: false, canDelete: false, canInteract: false },
       isLoading: false,
@@ -456,8 +462,33 @@ describe("MomentDetailView", () => {
     expect(screen.getByRole("textbox", { name: "动态标题" })).toHaveValue("合法标题");
   });
 
+  test.each([false, true])("跨标签换号后不提交动态收藏变更，原收藏状态 %s", (viewerBookmarked) => {
+    signIn("author-1");
+    mockUseMoment.mockReturnValue({ data: { ...detail, viewerBookmarked }, isLoading: false, isError: false, refetch: vi.fn() });
+    render(<MomentDetailView momentId="moment-1" />);
+    if (!viewerBookmarked) fireEvent.click(screen.getByRole("button", { name: "收藏" }));
+    localStorage.setItem(AUTH_SESSION_MARKER_KEY, JSON.stringify({ userId: "another" }));
+    fireEvent.click(screen.getByRole("button", { name: viewerBookmarked ? "收藏" : "确认收藏" }));
+    expect(mockBookmark).not.toHaveBeenCalled();
+  });
+
+  test.each([false, true])("退出后忽略动态收藏操作的错误，原收藏状态 %s", async (viewerBookmarked) => {
+    signIn("author-1");
+    let fail!: () => void;
+    mockBookmark.mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => reject(new Error("旧账号错误"));
+    }));
+    mockUseMoment.mockReturnValue({ data: { ...detail, viewerBookmarked }, isLoading: false, isError: false, refetch: vi.fn() });
+    render(<MomentDetailView momentId="moment-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "收藏" }));
+    if (!viewerBookmarked) fireEvent.click(screen.getByRole("button", { name: "确认收藏" }));
+    clearAuthSession();
+    await act(async () => fail());
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
   test("登录用户可点赞收藏，点击详情图打开原图", async () => {
-    mockUseAuth.mockReturnValue({ user: { id: "viewer-1" } });
+    signIn("viewer-1");
     mockUseMoment.mockReturnValue({
       data: {
         ...detail,
