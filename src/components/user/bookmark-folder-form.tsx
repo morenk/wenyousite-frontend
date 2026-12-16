@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Plus } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -41,14 +42,22 @@ export function BookmarkFolderForm({
   return (
     <form
       className="space-y-3"
-      onSubmit={form.handleSubmit(async ({ name }) => {
+      onSubmit={form.handleSubmit(async ({ name }, event) => {
+        const origin = event?.target;
+        if (!(origin instanceof HTMLFormElement) || !origin.isConnected) return;
+        const address = window.location.href;
+        // 写操作和缓存同步照常完成，关闭或重新打开的表单不接收旧结果。
+        const session = getAuthSessionSignal();
+        if (!isAuthSessionCurrent(session)) return;
+        const active = () => isAuthSessionCurrent(session) && origin.isConnected && window.location.href === address;
         try {
           const folder = await createFolder.mutateAsync(name.trim());
+          if (!active()) return;
           toast.success(`已新建“${folder.name}”`);
           form.reset();
           onCreated(folder);
         } catch (error) {
-          toast.error(getApiErrorMessage(error, "新建收藏夹失败"));
+          if (active()) toast.error(getApiErrorMessage(error, "新建收藏夹失败"));
         }
       })}
     >

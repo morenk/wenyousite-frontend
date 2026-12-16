@@ -45,7 +45,7 @@ describe("停留在收件箱时收到新通知", () => {
     vi.unstubAllGlobals();
   });
 
-  it("开发模式短时重挂复用未完成的首屏请求", async () => {
+  it("开发模式同步重挂只发送一次首屏请求", async () => {
     api.GET.mockResolvedValue(records("首屏"));
     render(inbox(0), { wrapper: Wrapper, reactStrictMode: true });
     await screen.findByText("首屏");
@@ -88,7 +88,10 @@ describe("停留在收件箱时收到新通知", () => {
     await screen.findByText("暂无通知");
     view.rerender(inbox(1, system));
     expect(await screen.findByText("系统公告")).toBeVisible();
-    expect(api.GET).toHaveBeenLastCalledWith("/api/v1/notifications", { params: { query: { limit: "20", type: system } } });
+    expect(api.GET).toHaveBeenLastCalledWith("/api/v1/notifications", {
+      signal: expect.any(AbortSignal),
+      params: { query: { limit: "20", type: system } },
+    });
     expect(client.getQueryState(current)?.isInvalidated).toBe(true);
     expect(client.getQueryState(other)?.isInvalidated).toBe(false);
     expect(api.GET).toHaveBeenCalledTimes(2);

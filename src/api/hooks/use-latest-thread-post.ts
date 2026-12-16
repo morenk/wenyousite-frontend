@@ -10,10 +10,13 @@ export type LatestThreadPost =
 
 export function useLatestThreadPost() {
   return useMutation({
-    mutationFn: async (threadId: string) => {
+    // 只响应眼前的点击，不在重连时重放已经过期的跳转。
+    networkMode: "always",
+    mutationFn: async ({ threadId, signal }: { threadId: string; signal: AbortSignal }) => {
+      signal.throwIfAborted();
       const { data, error } = await apiClient.GET(
         "/api/v1/threads/{threadId}/posts/latest",
-        { params: { path: { threadId } } },
+        { params: { path: { threadId } }, signal },
       );
       if (error) throw error;
       if (!data) throw new Error("最新发言响应为空");

@@ -451,6 +451,36 @@ describe("moment hooks", () => {
     expect(mockGET).not.toHaveBeenCalled();
   });
 
+  test("动态收藏切换目录及离开时只取消旧查询，不改变公开动态缓存策略", async () => {
+    const { client, wrapper } = harness();
+    const response = { data: [card], meta: { cursor: null, hasMore: false } };
+    mockGET.mockResolvedValueOnce({ data: response });
+    const profile = renderHook(() => useUserMoments("author", "viewer"), { wrapper });
+    profile.unmount();
+    await waitFor(() => expect(client.getQueryData(queryKeys.moments.user("author", "viewer", 20)))
+      .toMatchObject({ pages: [response] }));
+
+    const pending = (_path: string, { signal }: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    mockGET.mockImplementationOnce(pending).mockImplementationOnce(pending);
+    const bookmarks = renderHook((folder) => useMomentBookmarks("viewer", folder), {
+      initialProps: "prompt",
+      reactStrictMode: true,
+      wrapper,
+    });
+    await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(2));
+    const firstSignal = mockGET.mock.lastCall![1].signal;
+    bookmarks.rerender("characters");
+    await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(3));
+    const currentSignal = mockGET.mock.lastCall![1].signal;
+    expect(firstSignal.aborted).toBe(true);
+    expect(currentSignal.aborted).toBe(false);
+    bookmarks.unmount();
+    expect(currentSignal.aborted).toBe(true);
+  });
+
   test("用户动态与收藏都原样传递下一页 cursor", async () => {
     mockGET
       .mockResolvedValueOnce({ data: { data: [card], meta: { cursor: "user-next", hasMore: true } } })
@@ -477,6 +507,7 @@ describe("moment hooks", () => {
       params: { path: { id: "author-1" }, query: { limit: 20, cursor: "user-next" } },
     });
     expect(mockGET).toHaveBeenNthCalledWith(4, "/api/v1/moments/bookmarks", {
+      signal: expect.any(AbortSignal),
       params: { query: { limit: 20, cursor: "bookmark-next" } },
     });
   });

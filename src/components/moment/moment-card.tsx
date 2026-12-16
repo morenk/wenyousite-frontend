@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
 import { usePathname } from "next/navigation";
@@ -16,7 +17,12 @@ import { useAuth } from "@/lib/auth";
 import { markMomentFeedReturn } from "@/lib/moment-navigation";
 import { useLoginRedirect } from "@/hooks/use-login-redirect";
 
-export function MomentCard({ moment, priority = false }: { moment: MomentCardData; priority?: boolean }) {
+export function MomentCard({ moment, priority = false, compactTextCover = false, children }: {
+  moment: MomentCardData;
+  priority?: boolean;
+  compactTextCover?: boolean;
+  children?: ReactNode;
+}) {
   const { user } = useAuth();
   const pathname = usePathname();
   const redirectToLogin = useLoginRedirect();
@@ -50,12 +56,23 @@ export function MomentCard({ moment, priority = false }: { moment: MomentCardDat
         onNavigate={() => markMomentFeedReturn(moment.id, pathname)}
         className="block rounded-[var(--radius-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
       >
-        <MomentCover moment={moment} priority={priority} />
-        <div className="px-0.5 pt-2">
-          <h2 className="line-clamp-2 text-[0.9375rem] font-semibold leading-[1.45] text-foreground">
+        {compactTextCover && moment.coverType === "TEXT" ? (
+          <h2
+            data-cover-theme={moment.textCoverTheme}
+            className="moment-text-cover flex min-h-36 items-center rounded-[var(--radius-card)] px-4 py-5 text-lg font-medium text-balance [overflow-wrap:anywhere]"
+          >
             {moment.title}
           </h2>
-        </div>
+        ) : (
+          <>
+            <MomentCover moment={moment} priority={priority} />
+            <div className="px-0.5 pt-2">
+              <h2 className="line-clamp-2 text-[0.9375rem] font-semibold leading-[1.45] text-foreground">
+                {moment.title}
+              </h2>
+            </div>
+          </>
+        )}
       </Link>
 
       <div className="mt-2 flex min-w-0 items-center gap-2 px-0.5">
@@ -92,6 +109,7 @@ export function MomentCard({ moment, priority = false }: { moment: MomentCardDat
           ) : null}
         </InteractionToggle>
       </div>
+      {children}
     </article>
   );
 }

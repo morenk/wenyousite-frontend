@@ -72,6 +72,15 @@ describe("讨论目标几何", () => {
     expect(element.getBoundingClientRect().top).toBeLessThanOrEqual(24);
     expect(element.getBoundingClientRect().top).toBeGreaterThan(23);
   });
+  test("从小数滚动位置出发时保留已有的对齐精度，重新测量不会多滚一像素", () => {
+    y = 120.25;
+    absoluteTop += 0.25;
+    const element = target();
+    start();
+    resize(); tick();
+    expect(element.getBoundingClientRect().top).toBe(24);
+    expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1176.25, behavior: "instant" });
+  });
   test("无关 DOM 持续更新不推迟已稳定目标揭示", () => {
     target();
     const onStable = vi.fn();
@@ -84,7 +93,8 @@ describe("讨论目标几何", () => {
     const element = target(height);
     start();
     expect(element.getBoundingClientRect().top).toBe(24);
-    expect(element.scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+    expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1176, behavior: "instant" });
+    expect(element.scrollIntoView).not.toHaveBeenCalled();
   });
   test("末尾短目标受自然底部限制，整页很短时不滚动", () => {
     absoluteTop = 11700;
@@ -98,6 +108,38 @@ describe("讨论目标几何", () => {
     vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(300);
     resize(); tick();
     expect(y).toBe(0);
+  });
+  test("双阅读栏同帧各量一次，取较大的实际避让高度", () => {
+    const element = target();
+    const measures = ["thread-reading", "discussion-position"].map((subject, index) => {
+      const anchor = document.createElement("div");
+      anchor.dataset.slot = subject === "thread-reading" ? "thread-reading-bar-anchor" : "discussion-position-anchor";
+      anchor.style.top = "8px";
+      const bar = document.createElement("nav");
+      bar.dataset.slot = `${subject}-bar`;
+      anchor.append(bar);
+      document.body.prepend(anchor);
+      return vi.spyOn(bar, "offsetHeight", "get").mockReturnValue(48 + index * 8);
+    });
+
+    start();
+
+    expect(element.getBoundingClientRect().top).toBe(88);
+    for (const measure of measures) expect(measure).toHaveBeenCalledOnce();
+  });
+  test("揭开前复核虚拟行位移，未触发尺寸变化时也先校准再显示", () => {
+    const element = target();
+    const onStable = vi.fn();
+    sessions.push(startDiscussionTargetReveal("target", { onStable, stableMs: 100 }));
+    tick();
+    absoluteTop += 300;
+
+    vi.advanceTimersByTime(100);
+    expect(element.getBoundingClientRect().top).toBe(24);
+    expect(onStable).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(100);
+    expect(onStable).toHaveBeenCalledOnce();
   });
   test("阅读栏延迟出现和高度改变时避让最终高度", () => {
     const element = target(); start();

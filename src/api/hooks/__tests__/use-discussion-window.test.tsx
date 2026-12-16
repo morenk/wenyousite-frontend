@@ -31,6 +31,57 @@ describe("讨论小窗口", () => {
     expect(result.current.data?.pages).toHaveLength(1);
     await waitFor(() => expect(result.current.data?.pages[0].window.target?.number).toBe(10_000));
   });
+  test.each([
+    ["楼层", useFloorWindow],
+    ["回复", useReplyWindow],
+  ] as const)("%s数字跳转后重开原定位链接只重取一页，复用仍包含目标的缓存", async (_, useWindow) => {
+    const { wrapper } = setup();
+    const useTarget = () => useWindow("s", filters, "p5000");
+    get.mockResolvedValueOnce(response(4991, 5000));
+    const first = renderHook(useTarget, { wrapper });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    first.unmount();
+
+    const second = renderHook(useTarget, { wrapper });
+    expect(second.result.current.data?.pages[0].window.target?.id).toBe("p5000");
+    expect(get).toHaveBeenCalledOnce();
+    get.mockResolvedValueOnce(response(9991, 10_000));
+    await act(async () => { await second.result.current.locate({ number: 10_000 }); });
+    await waitFor(() => expect(second.result.current.data?.pages[0].window.target?.id).toBe("p10000"));
+    second.unmount();
+
+    get.mockResolvedValueOnce(response(4991, 5000));
+    const back = renderHook(useTarget, { wrapper });
+    await waitFor(() => expect(back.result.current.data?.pages[0].window.target?.id).toBe("p5000"));
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(get.mock.calls.at(-1)?.[1].params.query).toEqual({ postId: "p5000", order: "OLDEST", limit: 20 });
+  });
+
+  test("精确定位条目被裁剪后切换链接再返回，不从已裁剪的游标重新起步", async () => {
+    const { wrapper } = setup();
+    get.mockResolvedValueOnce(response(4991, 5000));
+    const { result, rerender } = renderHook(({ target }) => useFloorWindow("s", filters, target), {
+      wrapper, initialProps: { target: "p5000" },
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    for (let start = 5011; start <= 5091; start += 20) {
+      get.mockResolvedValueOnce(response(start));
+      await act(async () => { await result.current.fetchNextPage(); });
+      await waitFor(() => expect(result.current.data?.pages.at(-1)?.data[0].id).toBe(`p${start}`));
+    }
+    expect(result.current.data?.pages[0].data[0].id).toBe("p5011");
+    get.mockResolvedValueOnce(response(1, 2));
+    rerender({ target: "p2" });
+    await waitFor(() => expect(result.current.data?.pages[0].window.target?.id).toBe("p2"));
+
+    get.mockClear();
+    get.mockResolvedValueOnce(response(4991, 5000));
+    rerender({ target: "p5000" });
+    await waitFor(() => expect(result.current.data?.pages[0].window.target?.id).toBe("p5000"));
+    expect(get).toHaveBeenCalledOnce();
+    expect(get.mock.calls[0][1].params.query).toEqual({ postId: "p5000", order: "OLDEST", limit: 20 });
+  });
+
   test("前后游标续读最多五页，置顶抑制集合跨裁剪保留，跳转清空", async () => {
     const first = response(); first.data.data.pinnedItems = [{ id: "p8", floorNumber: 8, replyNumber: 8 }] as never[];
     get.mockResolvedValueOnce(first);
@@ -106,6 +157,19 @@ describe("讨论小窗口", () => {
     await expect(result.current.locate({ postId: "deleted" })).rejects.toMatchObject({ code: 40403 });
     expect(result.current.data).toBe(old);
   });
+  test("响应未命中请求的真实条目时保留上一窗口", async () => {
+    get.mockResolvedValueOnce(response(1, 3));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useFloorWindow("s", filters), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const before = result.current.data;
+    get.mockResolvedValueOnce(response(4991, 5000));
+    await expect(result.current.locate({ postId: "p5001" })).rejects.toThrow("未找到该楼层");
+    get.mockResolvedValueOnce(response(4991, 50));
+    await expect(result.current.locate({ number: 50 })).rejects.toThrow("未找到该楼层");
+    expect(result.current.data).toBe(before);
+  });
+
   test("删除数字定位目标会移除条目并以邻居刷新，不继续请求已删编号", async () => {
     get.mockResolvedValue(response(4991, 5000));
     const { client, wrapper } = setup();

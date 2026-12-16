@@ -1,9 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const {
   mockReplace,
+  mockParams,
   mockUseAuth,
   mockUseUserProfile,
   mockUseLookup,
@@ -13,6 +14,7 @@ const {
   mockToastSuccess,
 } = vi.hoisted(() => ({
   mockReplace: vi.fn(),
+  mockParams: vi.fn(),
   mockUseAuth: vi.fn(),
   mockUseUserProfile: vi.fn(),
   mockUseLookup: vi.fn(),
@@ -23,7 +25,7 @@ const {
 }));
 
 vi.mock("next/navigation", () => ({
-  useParams: () => ({ userId: "u2" }),
+  useParams: mockParams,
   useRouter: () => ({ replace: mockReplace }),
 }));
 vi.mock("next/link", () => ({
@@ -64,8 +66,10 @@ vi.mock("@/components/shared/user-avatar", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: mockToastSuccess } }));
 
+import { clearAuthSession, setAuthSession } from "@/lib/auth-store";
 import NewDirectConversationPage from "@/app/messages/new/[userId]/page";
 
+const viewer = { id: "u1", username: "本人", role: "USER", email: "me@example.test", avatar: null };
 const profile = {
   id: "u2",
   username: "对方用户",
@@ -79,7 +83,9 @@ const profile = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockUseAuth.mockReturnValue({ user: { id: "u1" } });
+  setAuthSession(viewer, "test-token");
+  mockParams.mockReturnValue({ userId: "u2" });
+  mockUseAuth.mockReturnValue({ user: viewer });
   mockUseUserProfile.mockReturnValue({ data: profile, isLoading: false, isError: false });
   mockUseLookup.mockReturnValue({ data: { conversation: null, contactState: "NONE", canInitiate: true }, isLoading: false, isError: false });
   mockUseStart.mockReturnValue({ mutateAsync: mockMutateAsync });
@@ -90,7 +96,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  clearAuthSession();
+});
 
 describe("新建私聊页", () => {
   test("资料或关系查询期间显示加载态", () => {
@@ -136,6 +145,30 @@ describe("新建私聊页", () => {
     expect(screen.getByText("暂时不能发起私聊")).toBeInTheDocument();
     expect(screen.getByText("需要先互相关注")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "返回用户主页" })).toHaveAttribute("href", "/users/u2");
+  });
+
+  test.each(["离页", "更换收件人", "切换账号再返回"])("%s后首条消息迟到，不再跳转或提示成功", async (change) => {
+    let finish!: () => void;
+    mockMutateAsync.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ conversation: { id: "late", status: "ACCEPTED" } });
+    }));
+    const view = render(<NewDirectConversationPage />);
+    await userEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    expect(mockMutateAsync).toHaveBeenCalledOnce();
+
+    if (change === "离页") view.unmount();
+    else if (change === "更换收件人") {
+      mockParams.mockReturnValue({ userId: "u3" });
+      mockUseUserProfile.mockReturnValue({ data: { ...profile, id: "u3" }, isLoading: false, isError: false });
+      view.rerender(<NewDirectConversationPage />);
+    } else {
+      setAuthSession({ ...viewer, id: "other" }, "other-token");
+      setAuthSession(viewer, "new-token");
+    }
+
+    await act(async () => { finish(); });
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 
   test("发送首条消息后提示并进入返回的会话", async () => {

@@ -2,6 +2,7 @@
 
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { toast } from "sonner";
 import { useBookmarkActions } from "@/api/hooks/use-bookmark-actions";
 import { BookmarkFolderPickerDialog } from "@/components/user/bookmark-folder-picker-dialog";
@@ -32,6 +33,8 @@ export function BookmarkButton({
   const isPending = add.isPending || remove.isPending;
 
   const handleClick = async () => {
+    const session = getAuthSessionSignal();
+    if (!isAuthSessionCurrent(session)) return;
     try {
       if (isBookmarked) {
         if (!bookmarkId) return;
@@ -40,7 +43,7 @@ export function BookmarkButton({
         setPickerOpen(true);
       }
     } catch {
-      toast.error("操作失败，请稍后重试");
+      if (isAuthSessionCurrent(session)) toast.error("操作失败，请稍后重试");
     }
   };
 
@@ -68,10 +71,12 @@ export function BookmarkButton({
         contentLabel={contentLabel}
         isPending={add.isPending}
         onConfirm={async (folderId) => {
+          const session = getAuthSessionSignal();
+          if (!isAuthSessionCurrent(session)) return;
           try {
             await add.mutateAsync(folderId);
           } catch (error) {
-            toast.error("操作失败，请稍后重试");
+            if (isAuthSessionCurrent(session)) toast.error("操作失败，请稍后重试");
             throw error;
           }
         }}

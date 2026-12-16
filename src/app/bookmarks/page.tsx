@@ -1,89 +1,168 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createRef, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazyWithRetry } from "@/components/shared/lazy-with-retry";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { BookmarkList } from "@/components/user/bookmark-list";
+import { useBookmarkFolders, type BookmarkFolderKind } from "@/api/hooks/use-bookmark-folders";
+import { useMomentBookmarks } from "@/api/hooks/use-moments";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageShell } from "@/components/layout/page-shell";
-import { useMomentBookmarks } from "@/api/hooks/use-moments";
-import { MomentMasonry } from "@/components/moment/moment-masonry";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAuth } from "@/lib/auth";
-import { useBookmarkFolders, type BookmarkFolder, type BookmarkFolderKind } from "@/api/hooks/use-bookmark-folders";
-import { BookmarkFolderBar } from "@/components/user/bookmark-folder-bar";
 import { LoadError } from "@/components/shared/load-error";
-import { Skeleton } from "@/components/ui/skeleton";
-import { BookmarkMomentCard } from "@/components/user/bookmark-moment-card";
 import { WenyouCount } from "@/components/shared/wenyou-count";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BookmarkFolderBar } from "@/components/user/bookmark-folder-bar";
 import { BookmarkFolderManagement } from "@/components/user/bookmark-folder-management";
+import { BookmarkList } from "@/components/user/bookmark-list";
+import { useAuth } from "@/lib/auth";
+
+// 默认主题帖页不加载动态瀑布流。切换时数据请求与组件加载同时开始。
+const BookmarkMomentList = lazyWithRetry(
+  () => import("@/components/user/bookmark-moment-list"),
+  (_, action) => (
+    <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-sm">
+      动态收藏加载失败
+      {action}
+    </div>
+  ),
+);
 
 export default function BookmarksPage() {
   const { user } = useAuth();
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const [directoryRevision, setDirectoryRevision] = useState(0);
   const [{ type, folder }, setLocation] = useQueryStates({
     type: parseAsStringLiteral(["threads", "moments"]).withDefault("threads"),
     folder: parseAsString,
   }, { history: "push", scroll: false });
+  // 使用地址中的原始目录。删除成功时目录缓存会先更新，但仍是同一次访问。
+  const view = useMemo(() => ({
+    type, folder, viewer: user?.id, headingRef: createRef<HTMLHeadingElement>(),
+  }), [type, folder, user?.id]);
+  const { headingRef } = view;
+  const [deleting, setDeleting] = useState<typeof view>();
+  const focusAfterDelete = useRef<Pick<typeof view, "type" | "folder" | "viewer"> | null>(null);
   const remembered = useRef<Partial<Record<BookmarkFolderKind, string | null>>>({});
   const foldersQuery = useBookmarkFolders(type);
-  const folders = foldersQuery.data ?? [];
-  const selected = folders.find((item) => item.id === folder);
-  const invalidFolder = !!folder && !!foldersQuery.data && !foldersQuery.isError && !selected;
-  const folderId = invalidFolder ? undefined : folder ?? undefined;
+  const folders = foldersQuery.data;
+  const names = useMemo(() => new Map(folders?.map((item) => [item.id, item.name])), [folders]);
+  const selected = folders?.find((item) => item.id === folder);
+  const invalidFolder = folder !== null && !!folders && !foldersQuery.isError && !selected;
+  const folderId = invalidFolder || !folder ? undefined : folder;
+  const itemCount = selected?.itemCount ?? folders?.reduce((sum, item) => sum + item.itemCount, 0);
 
   useEffect(() => {
-    if (invalidFolder) void setLocation({ folder: null }, { history: "replace" });
-  }, [invalidFolder, setLocation]);
+    if (invalidFolder && deleting !== view) void setLocation({ folder: null }, { history: "replace" });
+  }, [deleting, invalidFolder, setLocation, view]);
+
+  useEffect(() => {
+    const target = focusAfterDelete.current;
+    focusAfterDelete.current = null;
+    if (!target || target.type !== view.type || target.folder !== view.folder || target.viewer !== view.viewer) return;
+    const frame = requestAnimationFrame(() => view.headingRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [view]);
+
+  function selectType(next: BookmarkFolderKind) {
+    if (type === next) return;
+    remembered.current[type] = folderId ?? null;
+    void setLocation({ type: next, folder: remembered.current[next] ?? null }, { scroll: true });
+  }
+
+  function selectFolder(id?: string) {
+    // 新分类已显示时，上一笔浅路由仍可能在提交。将分类和目录作为一次选择写入。
+    if (headingRef.current && id !== folderId) void setLocation({ type, folder: id ?? null }, { scroll: true });
+  }
 
   return (
     <PageShell width="workspace">
-      <PageHeader purpose="functional" title="我的收藏" />
-      <div className="grid grid-cols-[clamp(5rem,24%,11rem)_minmax(0,1fr)] items-start gap-3">
-        <aside className="sticky top-5 flex h-[calc(100dvh-7rem)] min-h-64 min-w-0 flex-col gap-3 border-r border-border pr-2" aria-label="收藏目录">
-          <Tabs value={type} onValueChange={(value) => {
-            remembered.current[type] = folderId ?? null;
-            void setLocation({ type: value as BookmarkFolderKind, folder: remembered.current[value as BookmarkFolderKind] ?? null });
-          }} className="gap-0">
-            <TabsList variant="line" aria-label="收藏分类" className="h-auto min-h-10 w-full flex-wrap p-0 group-data-[orientation=horizontal]/tabs:h-auto">
-              <TabsTrigger value="threads" className="min-w-0 flex-[1_1_4rem] whitespace-normal px-1 text-xs">主题帖</TabsTrigger>
-              <TabsTrigger value="moments" className="min-w-0 flex-[1_1_4rem] whitespace-normal px-1 text-xs">动态</TabsTrigger>
+      <PageHeader
+        purpose="functional"
+        title="我的收藏"
+        className="mb-4"
+        actions={
+          <Tabs value={type} onValueChange={(value) => selectType(value as BookmarkFolderKind)} className="gap-0 text-sm">
+            <TabsList variant="line" aria-label="收藏分类" className="p-0">
+              <TabsTrigger value="threads" className="px-3"><span className="font-semibold">主题帖</span></TabsTrigger>
+              <TabsTrigger value="moments" className="px-3"><span className="font-semibold">动态</span></TabsTrigger>
             </TabsList>
           </Tabs>
-          {foldersQuery.isLoading ? <Skeleton className="h-64 w-full rounded-[var(--radius-card)]" /> : foldersQuery.isError ? (
+        }
+      />
+
+      <div className="grid grid-cols-[clamp(5rem,24%,11rem)_minmax(0,1fr)] items-start gap-3">
+        <aside
+          aria-label="收藏目录"
+          className="sticky top-5 flex max-h-[calc(100dvh-7rem)] min-h-0 min-w-0 flex-col text-sm"
+        >
+          {foldersQuery.isLoading ? (
+            <div role="status" aria-label="正在加载收藏夹" className="space-y-2">
+              {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-10 rounded-[var(--radius-control)]" />)}
+            </div>
+          ) : foldersQuery.isError ? (
             <LoadError title="收藏夹加载失败" onRetry={() => void foldersQuery.refetch()} className="px-0 py-6" />
           ) : (
-            <BookmarkFolderBar key={`${type}-${directoryRevision}`} folders={folders} selectedFolderId={folderId} onSelect={(id) => void setLocation({ folder: id ?? null })} kind={type} />
+            <BookmarkFolderBar
+              key={`${user?.id}:${type}:${directoryRevision}`}
+              folders={folders ?? []}
+              selectedFolderId={folderId}
+              onSelect={selectFolder}
+              kind={type}
+            />
           )}
         </aside>
+
         <section className="min-w-0" aria-label="收藏内容">
-          <div className="mb-2 flex min-h-10 items-start justify-between gap-4 border-b border-border pb-4">
-            <div className="flex min-w-0 items-start gap-2">
-              <h2 ref={headingRef} tabIndex={-1} className="min-w-0 break-words font-display text-xl">{selected?.name ?? "全部收藏"}</h2>
-              {selected && !selected.isDefault && !foldersQuery.isError ? <BookmarkFolderManagement key={`${type}-${selected.id}`} folder={selected} kind={type} viewerScope={user?.id ?? "anonymous"} headingRef={headingRef}
+          <div className="mb-2 flex min-h-10 items-center gap-2 px-1">
+            <h2 ref={headingRef} tabIndex={-1} className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
+              {selected?.name ?? (folderId ? "当前收藏夹" : "全部收藏")}
+            </h2>
+            {itemCount !== undefined && !foldersQuery.isError ? (
+              <span className="shrink-0 text-sm text-muted-foreground">
+                <WenyouCount value={itemCount} label="收藏数量" /> 条
+              </span>
+            ) : null}
+            {selected && !selected.isDefault && !foldersQuery.isError ? (
+              <BookmarkFolderManagement
+                key={`${type}-${selected.id}`}
+                folder={selected}
+                kind={type}
+                viewerScope={user?.id ?? "anonymous"}
+                headingRef={headingRef}
                 onRenamed={() => setDirectoryRevision((value) => value + 1)}
+                onDeletePendingChange={(pending) => {
+                  if (pending) setDeleting(view);
+                  else setDeleting((current) => current === view ? undefined : current);
+                }}
                 onDeleted={(destinationFolderId) => {
+                  if (!headingRef.current) return;
                   remembered.current[type] = destinationFolderId;
                   setDirectoryRevision((value) => value + 1);
-                  void setLocation({ folder: destinationFolderId }, { history: "replace" });
-                  requestAnimationFrame(() => headingRef.current?.focus());
-                }} /> : null}
-            </div>
-            {foldersQuery.data && !foldersQuery.isError ? <span className="shrink-0 pt-1 text-sm text-muted-foreground"><WenyouCount value={selected?.itemCount ?? folders.reduce((sum, item) => sum + item.itemCount, 0)} label="收藏数量" /> 条</span> : null}
+                  focusAfterDelete.current = { viewer: user?.id, type, folder: destinationFolderId };
+                  void setLocation({ type, folder: destinationFolderId }, { history: "replace" });
+                }}
+              />
+            ) : null}
           </div>
-          {type === "threads" ? <BookmarkList folderId={folderId} folders={folders} /> : <MomentBookmarks folderId={folderId} folders={folders} />}
+          {type === "threads" ? (
+            <BookmarkList folderId={folderId} folderNames={folderId ? undefined : names} />
+          ) : (
+            <MomentBookmarks folderId={folderId} folderNames={folderId ? undefined : names} />
+          )}
         </section>
       </div>
     </PageShell>
   );
 }
 
-function MomentBookmarks({ folderId, folders }: { folderId?: string; folders: BookmarkFolder[] }) {
+function MomentBookmarks({ folderId, folderNames }: {
+  folderId?: string;
+  folderNames?: ReadonlyMap<string, string>;
+}) {
   const { user } = useAuth();
   const query = useMomentBookmarks(user?.id, folderId);
-  return <MomentMasonry moments={query.data?.pages.flatMap((page) => page.data) ?? []} maxLanes={3}
-    isLoading={query.isLoading} error={query.error} hasNextPage={!!query.hasNextPage} isFetchingNextPage={query.isFetchingNextPage}
-    onLoadMore={() => void query.fetchNextPage()} onRetry={() => void query.refetch()}
-    emptyTitle={folderId ? "这个收藏夹还没有动态" : "还没有收藏动态"}
-    renderMoment={(moment) => <BookmarkMomentCard moment={moment as typeof moment & { bookmarkFolderId: string }} folders={folders} showFolder={!folderId} />} />;
+  return (
+    <Suspense fallback={<Skeleton role="status" aria-label="正在加载动态收藏" className="h-36 rounded-[var(--radius-card)]" />}>
+      <BookmarkMomentList query={query} folderId={folderId} folderNames={folderNames} />
+    </Suspense>
+  );
 }

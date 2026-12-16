@@ -1,3 +1,4 @@
+import type { PropsWithChildren } from "react";
 import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -9,7 +10,9 @@ vi.mock("@/api/hooks/use-bookmark-folders", () => ({
   useMoveMomentBookmark: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@/components/moment/moment-card", () => ({
-  MomentCard: ({ moment }: { moment: { title: string } }) => <div>{moment.title}</div>,
+  MomentCard: ({ moment, children }: PropsWithChildren<{ moment: { title: string } }>) => (
+    <article>{moment.title}{children}</article>
+  ),
 }));
 
 import { BookmarkMomentCard } from "@/components/user/bookmark-moment-card";
@@ -35,8 +38,9 @@ describe("BookmarkMomentCard", () => {
   afterEach(cleanup);
 
   test("历史动态不能移动收藏夹，但仍可取消收藏", async () => {
-    render(<BookmarkMomentCard moment={moment as never} folders={folders as never} />);
+    render(<BookmarkMomentCard moment={moment as never} folderName={folders[0].name} />);
 
+    expect(screen.getByRole("article")).toContainElement(screen.getByText("默认收藏夹"));
     await userEvent.click(screen.getByRole("button", { name: `更多收藏操作：${moment.title}` }));
     expect(screen.getByRole("menuitem", { name: "移动到收藏夹" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("menuitem", { name: "取消收藏" })).not.toHaveAttribute("aria-disabled", "true");

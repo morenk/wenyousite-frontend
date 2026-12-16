@@ -21,6 +21,7 @@ interface DockMetrics {
 interface FloatingInputDockProps {
   children: ReactNode;
   visible?: boolean;
+  compact?: boolean;
   layerClassName?: string;
   slotPrefix?: string;
 }
@@ -28,6 +29,7 @@ interface FloatingInputDockProps {
 export function FloatingInputDock({
   children,
   visible = true,
+  compact = false,
   layerClassName = "z-[var(--layer-floating)]",
   slotPrefix = "floating-composer",
 }: FloatingInputDockProps) {
@@ -103,7 +105,10 @@ export function FloatingInputDock({
           className={cn("pointer-events-none fixed bottom-4", layerClassName)}
           style={{ left: metrics.left, width: metrics.width }}
         >
-          <div className="pointer-events-auto rounded-[var(--radius-panel)] shadow-floating">
+          <div className={cn(
+            "pointer-events-auto shadow-floating",
+            compact ? "ml-auto w-fit max-w-full rounded-[var(--radius-control)] text-sm" : "rounded-[var(--radius-panel)]",
+          )}>
             {children}
           </div>
         </div>,

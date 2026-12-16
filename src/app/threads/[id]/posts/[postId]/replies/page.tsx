@@ -9,10 +9,8 @@ import { usePost } from "@/api/hooks/use-post";
 import { isContentUnavailableError } from "@/api/errors";
 import { useContentAccessCache } from "@/api/hooks/use-content-access-cache";
 import { ReplyDiscussion } from "@/components/thread/reply-discussion";
-import {
-  ThreadComposerProvider,
-  useThreadComposerSession,
-} from "@/components/thread/thread-composer-context";
+import { ThreadComposerProvider } from "@/components/thread/thread-composer-context";
+import { useThreadComposerNavigation } from "@/components/thread/use-thread-composer-navigation";
 import { ThreadPermissionsProvider } from "@/components/thread/thread-permissions-context";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -38,24 +36,37 @@ function ReplyDiscussionPageContent() {
   const searchParams = useSearchParams();
   const { clearPost, clearThread } = useContentAccessCache();
   const { isInitialized } = useAuth();
-  const { close: closeComposer } = useThreadComposerSession();
+  const { close: closeComposer } = useThreadComposerNavigation();
   const focusedReplyId = searchParams.get("post") ?? undefined;
   const rootPostQuery = usePost(params.postId);
   const focusedReplyQuery = usePost(focusedReplyId);
   const { data: rootPost, isLoading, error } = rootPostQuery;
   const { data: focusedReply } = focusedReplyQuery;
 
+  const awaitingRootValidation =
+    (rootPostQuery.isFetching || rootPostQuery.isPaused) && !rootPostQuery.isFetchedAfterMount;
+  const awaitingFocusedValidation = Boolean(
+    focusedReplyId &&
+      (focusedReplyQuery.isFetching || focusedReplyQuery.isPaused) &&
+      !focusedReplyQuery.isFetchedAfterMount,
+  );
+
+  // 详情的两个请求可能先后返回。旧缓存不能替新响应判定归属并清除草稿。
+  const rootValidated = isInitialized && !awaitingRootValidation && !error;
   const invalidRoot = Boolean(
-    rootPost &&
-      (rootPost.thread.id !== params.id ||
+    rootValidated && rootPost &&
+      (rootPost.id !== params.postId ||
+        rootPost.thread.id !== params.id ||
         rootPost.parentPostId !== null ||
         rootPost.kind !== "FLOOR" ||
         rootPost.floorNumber === null),
   );
   const invalidFocusedReply = Boolean(
-    focusedReplyId &&
+    rootValidated && !invalidRoot && !awaitingFocusedValidation && !focusedReplyQuery.error &&
+      focusedReplyId &&
       focusedReply &&
-      (!rootPost ||
+      rootPost &&
+      (focusedReply.id !== focusedReplyId ||
         focusedReply.thread.id !== params.id ||
         focusedReply.subthreadId !== rootPost.subthreadId ||
         focusedReply.parentPostId !== rootPost.id ||
@@ -85,13 +96,6 @@ function ReplyDiscussionPageContent() {
     focusedReplyUnavailable,
   ]);
 
-  const awaitingRootValidation = rootPostQuery.isFetching && !rootPostQuery.isFetchedAfterMount;
-  const awaitingFocusedValidation = Boolean(
-    focusedReplyId &&
-      focusedReplyQuery.isFetching &&
-      !focusedReplyQuery.isFetchedAfterMount,
-  );
-
   if (isLoading || awaitingRootValidation || awaitingFocusedValidation || !isInitialized) {
     return focusedReplyId ? <DiscussionTargetRouteFallback /> : <PageRouteFallback variant="discussion" />;
   }
@@ -101,6 +105,7 @@ function ReplyDiscussionPageContent() {
     invalidRoot ||
     focusedReplyQuery.error ||
     invalidFocusedReply ||
+    (focusedReplyId && !focusedReply) ||
     !rootPost
   ) {
     return (
@@ -136,10 +141,15 @@ function ReplyDiscussionPageContent() {
         focusedReplyId && focusedReplyQuery.isFetching,
       )}
       onTargetRetry={() => Promise.all([
-        focusedReplyQuery.refetch(),
         rootPostQuery.refetch(),
+        focusedReplyId ? focusedReplyQuery.refetch() : undefined,
       ])}
       onTargetBack={() => router.back()}
+      onClearTarget={() => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("post");
+        window.history.replaceState(null, "", url);
+      }}
     />
   );
 }

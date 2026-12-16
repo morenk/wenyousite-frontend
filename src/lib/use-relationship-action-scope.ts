@@ -1,19 +1,19 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { getAuthSnapshot, subscribeAuthStore } from "./auth-store";
 
-/** 仅为关系操作等待确认的阶段绑定身份、目标与挂载生命周期。 */
+/** 等待确认或异步回执时，绑定发起人、目标和当前挂载周期。 */
 export function useRelationshipActionScope(targetKey: string) {
-  const generation = useRef(Symbol());
+  const generation = useRef<{ targetKey: string } | undefined>(undefined);
   useLayoutEffect(() => {
-    generation.current = Symbol();
-    return () => { generation.current = Symbol(); };
+    generation.current = { targetKey };
+    return () => { generation.current = undefined; };
   }, [targetKey]);
-  return () => {
+  return useCallback(() => {
     const opened = generation.current;
     const viewer = getAuthSnapshot().user?.id;
-    let valid = !!viewer;
+    let valid = !!viewer && opened?.targetKey === targetKey;
     const dispose = subscribeAuthStore(() => {
       if (getAuthSnapshot().user?.id !== viewer) valid = false;
     });
@@ -21,5 +21,5 @@ export function useRelationshipActionScope(targetKey: string) {
       isCurrent: () => valid && generation.current === opened && getAuthSnapshot().user?.id === viewer,
       dispose,
     };
-  };
+  }, [targetKey]);
 }

@@ -24,6 +24,7 @@ import { FormField } from "@/components/ui/form-field";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/ui/confirm-provider";
 import { SettingsDialog, type SettingsDialogProps } from "./settings-controls";
+import { useSettingsActionScope } from "./use-settings-action-scope";
 
 type DialogProps = Pick<SettingsDialogProps, "onClose" | "returnFocus">;
 export function AccountSecurityPanel({
@@ -39,19 +40,23 @@ function LoginSessions(props: DialogProps) {
   const { user } = useAuth();
   const sessions = useAccountSessions(user?.id);
   const revoke = useRevokeSession(user?.id);
+  const begin = useSettingsActionScope();
   const [failure, setFailure] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const busy = revoke.isPending || revoking !== null;
   async function handleRevoke(id: string) {
     if (busy) return;
+    const scope = begin();
+    if (!scope) return;
     setFailure(null);
     setRevoking(id);
     try {
       await revoke.mutateAsync(id);
-      toast.success("登录终端已退出");
+      if (scope.isCurrent()) toast.success("登录终端已退出");
     } catch (error) {
-      setFailure(getApiErrorMessage(error, "退出失败，请稍后重试"));
+      if (scope.isCurrent()) setFailure(getApiErrorMessage(error, "退出失败，请稍后重试"));
     } finally {
+      scope.dispose();
       setRevoking(null);
     }
   }
@@ -140,18 +145,22 @@ function BlockedUsers(props: DialogProps) {
   const { user } = useAuth();
   const blocked = useBlockedUsers(user?.id);
   const unblock = useUnblockUser();
+  const begin = useSettingsActionScope();
   const [unblocking, setUnblocking] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const busy = unblock.isPending || unblocking !== null;
   async function handleUnblock(id: string) {
     if (busy) return;
+    const scope = begin();
+    if (!scope) return;
     setFailure(null);
     setUnblocking(id);
     try {
       await unblock.mutateAsync(id);
     } catch (error) {
-      setFailure(getApiErrorMessage(error, "操作失败，请稍后重试"));
+      if (scope.isCurrent()) setFailure(getApiErrorMessage(error, "操作失败，请稍后重试"));
     } finally {
+      scope.dispose();
       setUnblocking(null);
     }
   }
@@ -220,7 +229,7 @@ const deleteSchema = z.object({
     .refine((value): boolean => value === "注销账号", "请输入“注销账号”"),
 });
 function DeleteAccount(props: DialogProps) {
-  const { logout } = useAuth();
+  const begin = useSettingsActionScope();
   const mutation = useDeleteAccount();
   const confirm = useConfirm();
   const form = useForm<z.infer<typeof deleteSchema>>({
@@ -234,23 +243,25 @@ function DeleteAccount(props: DialogProps) {
   const busy = mutation.isPending || form.formState.isSubmitting;
   const save = form.handleSubmit(async () => {
     if (mutation.isPending) return;
-    if (
-      !(await confirm({
+    const scope = begin();
+    if (!scope) return;
+    try {
+      const confirmed = await confirm({
         title: "注销账号",
         description: "账号注销后无法恢复，确定继续吗？",
         confirmLabel: "永久注销",
         destructive: true,
-      }))
-    )
-      return;
-    try {
+      });
+      if (!confirmed || !scope.isCurrent()) return;
       await mutation.mutateAsync();
-      logout({ redirectTo: "/" });
-      toast.success("账号已注销");
+      scope.endSession("/", "账号已注销");
     } catch (error) {
+      if (!scope.isCurrent()) return;
       form.setError("root", {
         message: getApiErrorMessage(error, "注销失败，请稍后重试"),
       });
+    } finally {
+      scope.dispose();
     }
   });
   return (

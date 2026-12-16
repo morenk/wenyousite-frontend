@@ -318,13 +318,13 @@ describe("MomentComments", () => {
       isError: false,
       refetch: mockRefetchContext,
     });
-    const scrollIntoView = vi
-      .spyOn(HTMLElement.prototype, "scrollIntoView")
-      .mockImplementation(() => {});
-
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(4000);
     const { container } = render(<MomentComments momentId="moment-1" />);
 
-    const target = container.querySelector("#moment-comment-reply-1");
+    const target = container.querySelector<HTMLElement>("#moment-comment-reply-1")!;
+    target.style.scrollMarginTop = "24px";
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 1200, 500, 80));
     expect(target).toHaveAttribute("aria-current", "location");
     expect(mockUseMomentReplies).toHaveBeenLastCalledWith(
       "moment-1",
@@ -338,10 +338,7 @@ describe("MomentComments", () => {
       "reply-1",
       "viewer-1",
     );
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({
-      behavior: "auto",
-      block: "start",
-    }));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1176, behavior: "instant" }));
   });
 
   test("通知目标不在首批主评论时直接注入且不扫描后续分页", async () => {

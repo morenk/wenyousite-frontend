@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { defaultRangeExtractor, useWindowVirtualizer } from "@tanstack/react-virtual";
 import { getDiscussionReadingTop, startDiscussionTargetReveal } from "@/lib/discussion-target-reveal";
 
-export interface DiscussionPosition { id: string; number: number; offset: number }
+export interface DiscussionPosition { id: string; number: number; offset: number; viewportTop?: number }
 interface Props<T extends { id: string }> {
   items: T[];
   numberOf: (item: T) => number;
@@ -80,17 +80,27 @@ export function DiscussionVirtualList<T extends { id: string }>({ items, numberO
     return () => { observer.disconnect(); window.removeEventListener("resize", update); };
   }, []);
 
-  const recordPosition = useCallback(() => {
-    const nodes = Array.from(container.current?.querySelectorAll<HTMLElement>("[data-discussion-item]") ?? []);
-    const visible = nodes.find((node) => node.getBoundingClientRect().bottom > getDiscussionReadingTop());
-    const item = items.find((item) => item.id === visible?.dataset.discussionItem);
-    if (!visible || !item) return;
-    const viewportTop = visible.getBoundingClientRect().top;
-    const next = { id: item.id, number: numberOf(item), offset: viewportTop - getDiscussionReadingTop(), viewportTop };
-    position.current = next;
-    setAnchorId((old) => old === next.id ? old : next.id);
-    onPosition?.(next);
-  }, [items, numberOf, onPosition]);
+  const firstId = items[0]?.id;
+  const lastId = items.at(-1)?.id;
+  const recordPosition = useCallback((top = getDiscussionReadingTop()) => {
+    const nodes = container.current?.querySelectorAll<HTMLElement>(":scope > [data-discussion-item]");
+    if (!nodes) return;
+    for (const node of nodes) {
+      const { bottom, top: viewportTop } = node.getBoundingClientRect();
+      if (bottom <= top) continue;
+      // 以本帧实际挂载的行和编号为准，不为每一行再次测量吸顶栏。
+      const next = {
+        id: node.dataset.discussionItem!,
+        number: Number(node.dataset.discussionNumber),
+        offset: viewportTop - top,
+        viewportTop,
+      };
+      position.current = next;
+      setAnchorId((old) => old === next.id ? old : next.id);
+      onPosition?.(next);
+      return;
+    }
+  }, [onPosition]);
 
   useLayoutEffect(() => {
     const leadingChanged = previousLeading.current !== leadingContentKey;
@@ -149,11 +159,12 @@ export function DiscussionVirtualList<T extends { id: string }>({ items, numberO
     };
     document.addEventListener("selectionchange", selection);
     return () => { cancelAnimationFrame(frame); window.removeEventListener("scroll", scroll); document.removeEventListener("selectionchange", selection); };
-  }, [recordPosition, onProtectedIdsChange]);
+  }, [recordPosition, onProtectedIdsChange, firstId, lastId, items.length]);
 
   useEffect(() => {
-    if (fetching || loading.current || !items.length || !virtualItems.length) return;
-    const top = window.scrollY + getDiscussionReadingTop();
+    if (fetching || loading.current || (!hasAfter && !hasBefore) || !items.length || !virtualItems.length) return;
+    const currentReadingTop = getDiscussionReadingTop();
+    const top = window.scrollY + currentReadingTop;
     const visible = virtualItems.filter((item) => item.end >= top && item.start <= window.scrollY + window.innerHeight);
     if (!visible.length) return;
     const first = visible[0].index;
@@ -161,12 +172,12 @@ export function DiscussionVirtualList<T extends { id: string }>({ items, numberO
     // 靠近边缘才读取一页；两端均近时按阅读方向优先向后。
     const load = last >= items.length - 3 && hasAfter ? onAfter : first <= 2 && hasBefore ? onBefore : undefined;
     if (!load) return;
-    recordPosition();
+    recordPosition(currentReadingTop);
     loading.current = true;
     void Promise.resolve(load()).finally(() => { loading.current = false; });
   }, [fetching, hasAfter, hasBefore, items.length, onAfter, onBefore, recordPosition, virtualItems]);
 
-  return <div ref={container} className="relative w-full" data-slot="discussion-virtual-list" style={{ height: virtualizer.getTotalSize(), overflowAnchor: "none" }}>
+  return <div ref={container} className="relative w-full motion-reduce:transition-none motion-reduce:*:transition-none" data-slot="discussion-virtual-list" style={{ height: virtualizer.getTotalSize(), overflowAnchor: "none" }}>
     {virtualItems.map((row) => <div key={row.key} ref={virtualizer.measureElement} data-index={row.index} data-discussion-item={items[row.index].id} data-discussion-number={numberOf(items[row.index])} className="absolute left-0 top-0 w-full" style={{ transform: `translateY(${row.start - margin}px)` }}>{renderItem(items[row.index])}</div>)}
   </div>;
 }

@@ -2,10 +2,11 @@
 
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type MouseEvent } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
-import type { useSearchPosts } from "@/api/hooks/use-search";
+import type { SearchPost, useSearchPosts } from "@/api/hooks/use-search";
+import type { FloorOrder } from "@/api/floor-query";
 import { API_ERROR_CODE, hasApiErrorCode } from "@/api/errors";
 import { isListAccessError } from "@/lib/list-query-state";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -16,16 +17,20 @@ import { threadAppearance } from "@/lib/thread-identity";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
 import { Button } from "@/components/ui/button";
 
+export type PostSearchSelection = (post: SearchPost, event: MouseEvent<HTMLAnchorElement>) => void;
+
 interface PostSearchResultListProps {
   query: ReturnType<typeof useSearchPosts>;
   context?: "global" | "thread";
-  onSelect?: () => void;
+  onSelect?: PostSearchSelection;
+  floorOrder?: FloorOrder;
 }
 
 export function PostSearchResultList({
   query,
   context = "global",
   onSelect,
+  floorOrder,
 }: PostSearchResultListProps) {
   const { data, isFetchingNextPage, isPlaceholderData, error } = query;
   const links = useMemo(
@@ -33,13 +38,22 @@ export function PostSearchResultList({
       page.data.map((post) => (
         <Link
           key={post.id}
-          href={post.kind === "BODY" ? getSubthreadHref(post.thread.id, post.subthread.id) : getPostHref({
+          href={post.kind === "BODY" ? getSubthreadHref(post.thread.id, post.subthread.id, undefined, floorOrder) : getPostHref({
             threadId: post.thread.id,
             postId: post.id,
             parentPostId: post.parentPostId,
+            floorOrder,
           })}
-          onClick={onSelect}
-          className="block w-full rounded-[var(--radius-card)] border border-border bg-card p-4 transition-colors hover:bg-accent/20"
+          data-thread-search-result={context === "thread" && onSelect ? "" : undefined}
+          prefetch={context === "thread" && !post.parentPostId ? false : undefined}
+          onClick={onSelect && ((event) => {
+            // 保留系统的新标签页、下载和辅助键行为，不扰动当前阅读位置。
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            onSelect(post, event);
+          })}
+          className={context === "thread"
+            ? "block w-full min-w-0 px-2 py-3 [overflow-wrap:anywhere] hover:bg-muted focus-visible:bg-muted focus-visible:outline-offset-[-2px]"
+            : "block w-full rounded-[var(--radius-card)] border border-border bg-card p-4 transition-colors hover:bg-accent/20"}
         >
           <p className="mb-1.5 line-clamp-2 text-sm text-foreground/90">
             {formatMarkdownPreview(post.content, { mentionIdentities: post.mentionIdentities })}
@@ -53,7 +67,7 @@ export function PostSearchResultList({
         </Link>
       )),
     ),
-    [data, context, onSelect],
+    [data, context, onSelect, floorOrder],
   );
 
   if (query.isLoading) {
@@ -70,7 +84,9 @@ export function PostSearchResultList({
   }
 
   return (
-    <div className="flex w-full flex-col gap-[var(--collection-card-gap)]">
+    <div className={context === "thread"
+      ? "flex w-full flex-col divide-y divide-border/60"
+      : "flex w-full flex-col gap-[var(--collection-card-gap)]"}>
       {links}
       {!isPlaceholderData && query.hasNextPage && (
         <div className="flex justify-center pt-2">

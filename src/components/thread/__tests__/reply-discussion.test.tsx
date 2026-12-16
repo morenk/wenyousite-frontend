@@ -137,6 +137,9 @@ describe("ReplyDiscussion", () => {
     );
 
     expect(screen.getByText("原楼层长文")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "返回原楼层" })).toHaveAttribute("href", "/threads/t1?post=p1");
+    expect(screen.getByText("剧情子贴")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "剧情子贴" })).toBeNull();
     expect(screen.getByRole("link", { name: "查看作者的用户主页" })).toHaveAttribute(
       "href",
       "/users/u1",

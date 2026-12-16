@@ -8,7 +8,7 @@ import {
   useLogout,
   useResetPassword,
 } from "@/api/hooks/use-auth-actions";
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { queryKeys } from "@/api/query-keys";
 import { createQueryWrapper } from "@/test/query-client";
 
@@ -55,7 +55,37 @@ describe("认证动作 hooks", () => {
         newPassword: "new-password",
       },
     });
-    expect(mockPOST).toHaveBeenNthCalledWith(3, "/api/v1/auth/logout", { body: {} });
+    expect(mockPOST).toHaveBeenNthCalledWith(3, "/api/v1/auth/logout", {
+      body: {},
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  test.each(["退出", "修改密码", "发送换绑验证码", "确认换绑"])("断网%s立即报告失败，恢复联网不重放旧请求", async (action) => {
+    const { Wrapper } = createQueryWrapper();
+    const { result } = renderHook(() => ({
+      logout: useLogout(),
+      password: useChangePassword(),
+      email: useChangeEmailRequest(),
+      verify: useChangeEmailVerify(),
+    }), { wrapper: Wrapper });
+    mockPOST.mockRejectedValueOnce(new TypeError("offline"));
+    const online = onlineManager.isOnline();
+    onlineManager.setOnline(false);
+    try {
+      act(() => {
+        const newEmail = "test@example.test";
+        if (action === "退出") result.current.logout.mutate();
+        if (action === "修改密码") result.current.password.mutate({ oldPassword: "a", newPassword: "b" });
+        if (action === "发送换绑验证码") result.current.email.mutate({ newEmail, oldPassword: "a" });
+        if (action === "确认换绑") result.current.verify.mutate({ newEmail, code: "123456" });
+      });
+      await waitFor(() => expect(Object.values(result.current).some((item) => item.isError)).toBe(true));
+      expect(Object.values(result.current).some((item) => item.isPaused)).toBe(false);
+    } finally {
+      await act(async () => { onlineManager.setOnline(online); });
+    }
+    expect(mockPOST).toHaveBeenCalledOnce();
   });
 
   test("修改密码和邮箱请求完整转发敏感字段", async () => {
