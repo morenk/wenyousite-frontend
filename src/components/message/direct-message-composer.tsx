@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ImagePlus, Loader2, Send, X } from "lucide-react";
+import { ImagePlus, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ImageUploadProgress } from "@/components/shared/image-upload-progress";
@@ -247,6 +247,7 @@ export function DirectMessageComposer({
   };
 
   const isPending = disabled || isSending;
+  const characterCount = Array.from(content).length;
 
   const handleSticker = async (sticker: UserSticker) => {
     setIsSending(true);
@@ -266,118 +267,129 @@ export function DirectMessageComposer({
   };
 
   return (
-    <div className="min-w-0 border-t border-border bg-muted/35 p-2.5">
-      {requestHint && (
-        <p className="mb-2 text-xs text-muted-foreground">
-          {typeof requestHint === "string"
-            ? requestHint
-            : "这是首条消息。对方接受前，你不能继续发送。"}
-        </p>
-      )}
-      {previewUrl && (
-        <div className="relative mb-3 w-fit">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={previewUrl}
-            alt="待发送图片预览"
-            className="max-h-32 max-w-52 rounded-[var(--radius-compact)] border border-border object-cover"
-          />
-          <button
-            type="button"
-            onClick={clearImage}
-            disabled={isPending}
-            aria-label="移除图片"
-            className="absolute -right-2 -top-2 rounded-[var(--radius-control)] bg-foreground p-1 text-background shadow"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      )}
-      <textarea
-        ref={textareaRef}
-        value={content}
-        onChange={(event) => {
-          setContent(Array.from(event.target.value).slice(0, 1000).join(""));
-          resetPendingRequest();
-        }}
-        onPaste={(event) => {
-          const textarea = event.currentTarget;
-          const start = textarea.selectionStart ?? content.length;
-          const end = textarea.selectionEnd ?? start;
-          const paste = resolveInternalReferencePaste({
-            clipboardText: event.clipboardData.getData("text/plain"),
-            selectedText: content.slice(start, end),
-          });
-          if (!paste) return;
-          const inserted = insertTextAtSelection(content, paste.serialized, start, end);
-          if (Array.from(inserted.value).length > 1000) {
+    <div className="@container max-h-[55dvh] min-w-0 shrink-0 overflow-y-auto overscroll-contain bg-card px-4 pb-3 pt-1 text-sm @max-[20rem]:px-2 @max-[10rem]:px-1">
+      <div className="rounded-[var(--radius-card)] border border-border bg-muted/30 p-2 @max-[10rem]:p-1 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/15">
+        {requestHint && (
+          <p className="mb-1 px-1 text-xs text-muted-foreground">
+            {typeof requestHint === "string"
+              ? requestHint
+              : "这是首条消息。对方接受前，你不能继续发送。"}
+          </p>
+        )}
+        {previewUrl && (
+          <div className="relative mb-2 w-fit max-w-full">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewUrl}
+              alt="待发送图片预览"
+              className="max-h-24 max-w-full rounded-[var(--radius-compact)] border border-border object-contain"
+            />
+            <button
+              type="button"
+              onClick={clearImage}
+              disabled={isPending}
+              aria-label="移除图片"
+              className="absolute -right-1 -top-1 rounded-[var(--radius-control)] bg-foreground p-1.5 text-background shadow focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+        <textarea
+          ref={textareaRef}
+          value={content}
+          onChange={(event) => {
+            setContent(Array.from(event.target.value).slice(0, 1000).join(""));
+            resetPendingRequest();
+          }}
+          onPaste={(event) => {
+            const textarea = event.currentTarget;
+            const start = textarea.selectionStart ?? content.length;
+            const end = textarea.selectionEnd ?? start;
+            const paste = resolveInternalReferencePaste({
+              clipboardText: event.clipboardData.getData("text/plain"),
+              selectedText: content.slice(start, end),
+            });
+            if (!paste) return;
+            const inserted = insertTextAtSelection(content, paste.serialized, start, end);
+            if (Array.from(inserted.value).length > 1000) {
+              event.preventDefault();
+              toast.error("消息最多 1000 个字");
+              return;
+            }
             event.preventDefault();
-            toast.error("消息最多 1000 个字");
-            return;
-          }
-          event.preventDefault();
-          setContent(inserted.value);
-          resetPendingRequest();
-          window.requestAnimationFrame(() => {
-            textareaRef.current?.setSelectionRange(inserted.cursor, inserted.cursor);
-          });
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            void handleSubmit();
-          }
-        }}
-        rows={3}
-        disabled={isPending}
-        placeholder={placeholder}
-        className="w-full resize-none rounded-[var(--radius-control)] border border-input bg-card px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20 disabled:opacity-60"
-      />
-      {uploadProgress ? (
-        <ImageUploadProgress
-          progress={uploadProgress}
-          onCancel={() => uploadAbortRef.current?.abort()}
-          className="mt-2"
-          compact
+            setContent(inserted.value);
+            resetPendingRequest();
+            window.requestAnimationFrame(() => {
+              textareaRef.current?.setSelectionRange(inserted.cursor, inserted.cursor);
+            });
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void handleSubmit();
+            }
+          }}
+          rows={2}
+          aria-label="消息内容"
+          aria-keyshortcuts="Enter"
+          disabled={isPending}
+          placeholder={placeholder}
+          className="block max-h-36 min-h-12 w-full resize-none bg-transparent px-1 py-1 outline-none placeholder:text-muted-foreground disabled:opacity-60 [field-sizing:content]"
         />
-      ) : null}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/gif,image/webp,image/avif"
-            className="hidden"
-            onChange={(event) => handleImage(event.target.files?.[0])}
+        {uploadProgress ? (
+          <ImageUploadProgress
+            progress={uploadProgress}
+            onCancel={() => uploadAbortRef.current?.abort()}
+            className="mt-2"
+            compact
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={isPending || !!image}
-            onClick={() => imageInputRef.current?.click()}
-          >
-            <ImagePlus className="h-4 w-4" />
-            图片
-          </Button>
-          <StickerPickerPopover
-            disabled={isPending}
-            onSelect={handleSticker}
-          />
-          <span className="text-xs text-muted-foreground">
-            {Array.from(content).length}/1000
-          </span>
+        ) : null}
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 @max-[14rem]:gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-0.5 text-muted-foreground [&>button]:px-2 [&>button]:text-muted-foreground [&>button]:hover:text-foreground @max-[20rem]:[&>button]:px-1">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp,image/avif"
+              className="hidden"
+              onChange={(event) => handleImage(event.target.files?.[0])}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isPending || !!image}
+              onClick={() => imageInputRef.current?.click()}
+            >
+              <ImagePlus aria-hidden className="size-4" />
+              <span className="@max-[14rem]:sr-only">图片</span>
+            </Button>
+            <StickerPickerPopover
+              label={<span className="@max-[14rem]:sr-only">表情</span>}
+              disabled={isPending}
+              onSelect={handleSticker}
+            />
+          </div>
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+            {characterCount >= 900 && (
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {characterCount}/1000
+              </span>
+            )}
+            <Button
+              type="button"
+              size="compact"
+              className="min-h-8 h-auto max-w-full whitespace-normal px-3 py-1 @max-[14rem]:px-1.5"
+              onClick={() => void handleSubmit()}
+              disabled={isPending}
+            >
+              {isSending && <Loader2 aria-hidden className="size-4 animate-spin" />}
+              {uploadProgress?.stage === "uploading" && uploadProgress.percent !== null
+                ? `上传 ${uploadProgress.percent}%`
+                : submitLabel}
+            </Button>
+          </div>
         </div>
-        <Button type="button" onClick={() => void handleSubmit()} disabled={isPending}>
-          {isSending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Send className="h-4 w-4" />
-          )}
-          {uploadProgress?.stage === "uploading" && uploadProgress.percent !== null
-            ? `上传 ${uploadProgress.percent}%`
-            : submitLabel}
-        </Button>
       </div>
       {image && (
         <p className="mt-2 text-xs text-warning">

@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
 
@@ -13,10 +14,10 @@ type ReplyAuthorListResponse = operations["postsFindReplyAuthors"]["responses"][
 export function useFloorAuthors(subthreadId: string | undefined, userId?: string) {
   return useQuery({
     queryKey: queryKeys.floors.authors(subthreadId, userId ?? "anonymous"),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await apiClient.GET(
         "/api/v1/subthreads/{subthreadId}/posts/authors",
-        { params: { path: { subthreadId: subthreadId! } } },
+        { signal: await activeQuerySignal(signal), params: { path: { subthreadId: subthreadId! } } },
       );
       if (error) throw error;
       return (data?.data ?? []) satisfies FloorAuthorListResponse["data"];
@@ -29,10 +30,10 @@ export function useFloorAuthors(subthreadId: string | undefined, userId?: string
 export function useReplyAuthors(postId: string | undefined, userId?: string) {
   return useQuery({
     queryKey: queryKeys.replies.authors(postId, userId ?? "anonymous"),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await apiClient.GET(
         "/api/v1/posts/{id}/replies/authors",
-        { params: { path: { id: postId! } } },
+        { signal: await activeQuerySignal(signal), params: { path: { id: postId! } } },
       );
       if (error) throw error;
       return (data?.data ?? []) satisfies ReplyAuthorListResponse["data"];

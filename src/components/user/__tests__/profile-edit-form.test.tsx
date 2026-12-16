@@ -107,7 +107,7 @@ describe("设置首页", () => {
     expect(refetch).toHaveBeenCalled();
   });
 
-  test("首页只显示分组摘要，编辑器与危险表单按需挂载", () => {
+  test("首页只显示分组摘要，编辑器与危险表单按需挂载", async () => {
     render(<ProfileEditForm />, { wrapper: createWrapper() });
     expect(screen.getByRole("region", { name: "个人资料" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "隐私与关系" })).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe("设置首页", () => {
     expect(screen.getByText("a***@example.com")).toBeInTheDocument();
     expect(screen.queryByText(baseMe.email)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "头像" }));
-    expect(screen.getByTestId("avatar-uploader")).toBeInTheDocument();
+    expect(await screen.findByTestId("avatar-uploader")).toBeInTheDocument();
     expect(screen.queryByTestId("profile-cover-uploader")).not.toBeInTheDocument();
   });
 
@@ -256,6 +256,21 @@ describe("设置首页", () => {
     expect(screen.getByText("已达最高等级")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
     expect(screen.getByText("累计收到 9,007,199,254,740,993 升温油，共 7 次投入")).toBeInTheDocument();
+  });
+
+  test("深链首次定位后，资料刷新不会把用户拉回旧锚点", async () => {
+    window.history.replaceState(null, "", "/me#security");
+    const view = render(<ProfileEditForm />, { wrapper: createWrapper() });
+    const section = screen.getByRole("region", { name: "账号与安全" });
+    const scroll = vi.fn();
+    section.scrollIntoView = scroll;
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+
+    mockMe.mockReturnValue({ data: { ...baseMe, bio: "更新后的简介" } });
+    view.rerender(<ProfileEditForm />);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(screen.getByText("更新后的简介")).toBeInTheDocument();
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 
   test("同页进入旧外观锚点时规范化地址", async () => {

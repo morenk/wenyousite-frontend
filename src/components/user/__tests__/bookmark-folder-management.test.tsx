@@ -105,3 +105,22 @@ test("名称长度按 Unicode 字符计数，与后端一致", async () => {
   expect(rename).toHaveBeenCalledWith({ id: "custom", name: "🌷".repeat(24) });
   expect(onRenamed).toHaveBeenCalledOnce();
 });
+
+test("删除期间浏览器已改变地址时不替换目录或显示旧提示", async () => {
+  const { user, onDeleted } = setup();
+  const previous = window.location.href;
+  let finish!: () => void;
+  remove.mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve({ deletedFolderId: "custom", destinationFolderId: "server-default" });
+  }));
+  try {
+    await open(user, "删除收藏夹");
+    await user.click(screen.getByRole("button", { name: "删除收藏夹" }));
+    window.history.replaceState(null, "", "?folder=another");
+    await act(async () => finish());
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(success).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
+});

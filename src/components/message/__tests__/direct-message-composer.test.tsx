@@ -77,6 +77,18 @@ afterEach(() => {
 });
 
 describe("DirectMessageComposer", () => {
+  test("短消息不显示计数，剩余一百字内按 Unicode 码点提醒", () => {
+    render(<DirectMessageComposer onSend={vi.fn()} />);
+    const input = screen.getByRole("textbox", { name: "消息内容" });
+    expect(screen.queryByText(/\/1000$/)).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "😀".repeat(899) } });
+    expect(screen.queryByText(/\/1000$/)).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "😀".repeat(900) } });
+    expect(screen.getByText("900/1000")).toBeVisible();
+    fireEvent.change(input, { target: { value: "短句" } });
+    expect(screen.queryByText(/\/1000$/)).not.toBeInTheDocument();
+  });
+
   test("私聊接受1000个emoji，超限截取不会切断代理对", async () => {
     const onSend = vi.fn().mockResolvedValue(undefined);
     render(<DirectMessageComposer onSend={onSend} />);

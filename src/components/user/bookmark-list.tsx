@@ -1,30 +1,34 @@
-/** 我的收藏管理列表：无限滚动 + 取消收藏 */
-
 "use client";
 
+import { useMemo } from "react";
 import { useBookmarks } from "@/api/hooks/use-bookmarks";
 import { BookmarkThreadCard } from "@/components/user/bookmark-thread-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LoadError } from "@/components/shared/load-error";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StackList, StackListRow } from "@/components/ui/stack-list";
 import { canRetryNextPage } from "@/lib/list-query-state";
-import type { BookmarkFolder } from "@/api/hooks/use-bookmark-folders";
 
-export function BookmarkList({
-  folderId,
-  folders = [],
-}: {
+export function BookmarkList({ folderId, folderNames }: {
   folderId?: string;
-  folders?: BookmarkFolder[];
+  folderNames?: ReadonlyMap<string, string>;
 }) {
   const query = useBookmarks(folderId);
   const { data, isLoading, isError, refetch } = query;
-
-  const bookmarks = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
+  const bookmarks = useMemo(() => data?.pages.flatMap((page) => page.data) ?? [], [data]);
 
   if (isLoading) {
-    return <div aria-label="正在加载收藏" role="status" className="divide-y divide-border py-5">{[0, 1, 2].map((item) => <Skeleton key={item} className="h-20 w-full rounded-none" />)}</div>;
+    return (
+      <StackList aria-label="正在加载收藏" role="status" className="border-0">
+        {[0, 1, 2].map((item) => (
+          <StackListRow key={item} className="space-y-3 py-4">
+            <Skeleton className="h-5 w-3/5 rounded-[var(--radius-compact)]" />
+            <Skeleton className="h-4 w-2/5 rounded-[var(--radius-compact)]" />
+          </StackListRow>
+        ))}
+      </StackList>
+    );
   }
 
   if (isError && !canRetryNextPage(query, bookmarks.length)) {
@@ -32,22 +36,20 @@ export function BookmarkList({
   }
 
   if (bookmarks.length === 0) {
-    return (
-      <EmptyState title={folderId ? "这个收藏夹还是空的" : "还没有收藏"} />
-    );
+    return <EmptyState title={folderId ? "这个收藏夹还是空的" : "还没有收藏"} />;
   }
 
   return (
     <div className="w-full">
-      {bookmarks.map((bookmark) => (
-        <BookmarkThreadCard
-          key={bookmark.id}
-          thread={bookmark}
-          folders={folders}
-          showFolder={!folderId}
-        />
-      ))}
-
+      <StackList role="list" aria-label="收藏的主题帖" className="divide-y-0 border-0">
+        {bookmarks.map((thread) => (
+          <BookmarkThreadCard
+            key={thread.id}
+            thread={thread}
+            folderName={folderNames?.get(thread.bookmarkFolderId)}
+          />
+        ))}
+      </StackList>
       <ListPaginationFooter query={query} />
     </div>
   );

@@ -63,7 +63,8 @@ describe("FloorListControls", () => {
     );
 
     const authorFilter = screen.getByRole("combobox", { name: "只看某人的楼层" });
-    expect(authorFilter).toHaveTextContent("全部发言者");
+    expect(authorFilter).toHaveTextContent("发言者");
+    expect(authorFilter).toHaveAccessibleDescription("全部发言者");
     await user.click(authorFilter);
     expect(screen.getByRole("option", { name: "全部发言者" })).toBeVisible();
     await user.click(screen.getByRole("option", { name: "玩家乙 玩家" }));
@@ -89,12 +90,15 @@ describe("FloorListControls", () => {
     expect(onRetryAuthors).toHaveBeenCalledOnce();
   });
 
-  test("候选加载和空结果都有明确的禁用状态", () => {
+  test("打开后才请求候选，加载和空结果均不能误选", async () => {
+    const user = userEvent.setup();
+    const onRequestAuthors = vi.fn();
     const commonProps = {
       order: "OLDEST" as const,
       onOrderChange: vi.fn(),
       onAuthorChange: vi.fn(),
       authors: [],
+      onRequestAuthors,
       authorsError: false,
       onRetryAuthors: vi.fn(),
     };
@@ -102,11 +106,29 @@ describe("FloorListControls", () => {
       <FloorListControls {...commonProps} authorsLoading />,
     );
 
-    expect(screen.getByRole("button", { name: "正在加载楼层作者" })).toBeDisabled();
+    expect(onRequestAuthors).not.toHaveBeenCalled();
+    const trigger = screen.getByRole("combobox", { name: "只看某人的楼层" });
+    await user.click(trigger);
+    expect(onRequestAuthors).toHaveBeenCalledOnce();
+    expect(screen.getByRole("option", { name: "正在加载作者" })).toHaveAttribute("aria-disabled", "true");
     rerender(<FloorListControls {...commonProps} authorsLoading={false} />);
-    expect(
-      screen.getByRole("button", { name: "当前楼层暂无可筛选作者" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("option", { name: "暂无可筛选作者" })).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+    expect(commonProps.onAuthorChange).not.toHaveBeenCalled();
+  });
+
+  test("只剩一层时仍显示选中账号，能一键取消并把焦点留在筛选上", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    render(<FloorListControls order="OLDEST" onOrderChange={vi.fn()} authorId="player-1"
+      onAuthorChange={change} authors={authors} authorsLoading={false} authorsError={false}
+      canSort={false} onRetryAuthors={vi.fn()} />);
+    const trigger = screen.getByRole("combobox", { name: "只看某人的楼层" });
+    expect(trigger).toHaveTextContent("玩家乙");
+    expect(screen.queryByRole("button", { name: "楼层排序" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "清除发言者筛选" }));
+    expect(change).toHaveBeenCalledWith(undefined);
+    expect(trigger).toHaveFocus();
   });
 });
 

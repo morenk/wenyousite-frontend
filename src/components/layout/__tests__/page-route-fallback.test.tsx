@@ -17,6 +17,14 @@ describe("PageRouteFallback", () => {
     },
   );
 
+  test("讨论加载只保留一个阅读区，不显示帖子卡片或虚假操作", () => {
+    const { container } = render(<PageRouteFallback variant="discussion" />);
+    expect(container.querySelectorAll('[data-slot="page-shell"]')).toHaveLength(1);
+    expect(container.querySelector('[data-slot="panel"]')).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   test("资料页骨架的贴边封面和内容外框使用卡片圆角", () => {
     const { container } = render(<PageRouteFallback variant="profile" />);
     const panels = container.querySelectorAll('[data-slot="panel"]');

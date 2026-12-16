@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import Link from "next/link";
 import { MarkSystemMessageRead, messagePreview, readNotification, SystemMessage } from "./system-message";
 import {
@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { StackListRow } from "@/components/ui/stack-list";
 import { useConfirmedDelete } from "@/hooks/use-confirmed-delete";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -34,20 +35,19 @@ interface NotificationItemProps {
   notification: NotificationItemData;
 }
 
-export function NotificationItem({ notification }: NotificationItemProps) {
+export const NotificationItem = memo(function NotificationItem({ notification }: NotificationItemProps) {
   const { user } = useAuth();
   // 账号或通知变化时卸载旧操作，未完成的确认不再有权删除。
-  return <NotificationCard key={`${user?.id}:${notification.id}`} notification={notification} />;
-}
+  return <NotificationRow key={`${user?.id}:${notification.id}`} notification={notification} />;
+});
 
-function NotificationCard({ notification }: NotificationItemProps) {
+function NotificationRow({ notification }: NotificationItemProps) {
   const { markRead, remove } = useNotificationActions();
   const marking = useRef(false);
   const deletion = useConfirmedDelete();
   const deleting = deletion.pending || remove.isPending;
 
   const Icon = typeIconMap[notification.type] ?? MessageSquare;
-  const displayContent = notification.type === "system" ? "" : sanitizeNotificationContent(notification);
   const preview = notification.type === "system" ? messagePreview(notification.content) : undefined;
   const structuredContent = getStructuredNotificationContent(notification, preview);
   const unavailableHint = getUnavailableHint(notification);
@@ -102,7 +102,11 @@ function NotificationCard({ notification }: NotificationItemProps) {
     }, () => remove.mutateAsync(notification.id));
   };
 
-  const contentClass = "flex min-w-0 flex-1 items-start gap-3 @max-[14rem]:flex-col @max-[14rem]:gap-2";
+  const contentClass = "flex min-w-0 flex-1 items-start gap-3 rounded-[var(--radius-compact)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring @max-[15rem]:flex-col @max-[15rem]:gap-2";
+  const topic = href && notification.target.kind === "post" && notification.thread
+    && notification.thread.id === notification.target.threadId && !notification.thread.deletedAt
+    ? notification.thread.title?.trim() : undefined;
+  const hasSource = typeof notification.payload?.subthreadTitle === "string" && !!notification.payload.subthreadTitle.trim();
   const action = notification.target.kind === "thread" ? "查看主题帖" : "查看详情";
   const targetLabel = <>{action}<ArrowRight aria-hidden className="size-3.5" /></>;
   const inner = (
@@ -133,7 +137,7 @@ function NotificationCard({ notification }: NotificationItemProps) {
           </span>
         )}
       </div>
-      <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
+      <div className="min-w-0 max-w-full flex-1 [overflow-wrap:anywhere] @max-[15rem]:w-full">
         <p
           className={cn(
             "text-sm leading-relaxed",
@@ -142,13 +146,19 @@ function NotificationCard({ notification }: NotificationItemProps) {
               : "text-foreground",
           )}
         >
-          {structuredContent ?? (displayContent || "（图片内容）")}
+          {structuredContent ?? (sanitizeNotificationContent(notification) || "（图片内容）")}
         </p>
         {unavailableHint && (
           <p className="mt-1 text-xs font-medium text-destructive">{unavailableHint}</p>
         )}
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-          <WenyouTime value={notification.createdAt} />
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
+          <WenyouTime value={notification.createdAt} className="shrink-0" />
+          {topic && !hasSource && !notification.content?.includes(topic) && (
+            <span className="min-w-0 flex-1 truncate" title={topic}>
+              <span aria-hidden className="mr-2">·</span>
+              {topic}
+            </span>
+          )}
           {notification.type === "system" && href && (preview || notification.target.kind === "thread") && (
             preview && !deleting ? (
               <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center gap-1 font-semibold text-brand-strong hover:underline">
@@ -194,29 +204,28 @@ function NotificationCard({ notification }: NotificationItemProps) {
   );
 
   return (
-    <div
+    <StackListRow
+      role="listitem"
       className={cn(
-        "@container relative flex w-full items-start gap-2 rounded-[var(--radius-card)] border p-3",
-        effectivelyRead
-          ? "border-border bg-card"
-          : "border-brand-strong/35 bg-primary/[0.08]",
+        "group/notice @container flex w-full items-start gap-2 px-5 py-3.5 after:pointer-events-none after:absolute after:inset-x-5 after:bottom-0 after:border-b after:border-border/60 last:after:hidden max-[639px]:px-3 max-[639px]:after:inset-x-3",
+        !effectivelyRead && "bg-accent/20 hover:bg-accent/35",
       )}
     >
       {content}
       <Button
         type="button"
         variant="ghost"
-        size="icon"
+        size="icon-compact"
         aria-label="删除通知"
         title="删除通知"
         aria-disabled={deleting}
         aria-busy={remove.isPending}
         onClick={handleDelete}
-        className="text-muted-foreground hover:bg-destructive-soft hover:text-destructive focus-visible:text-destructive aria-disabled:opacity-50 @max-[14rem]:absolute @max-[14rem]:right-2.5 @max-[14rem]:top-2.5"
+        className="text-muted-foreground hover:bg-destructive-soft hover:text-destructive focus-visible:text-destructive aria-disabled:opacity-50 pointer-fine:opacity-0 group-hover/notice:opacity-100 group-focus-within/notice:opacity-100 @max-[15rem]:absolute @max-[15rem]:right-2.5 @max-[15rem]:top-3.5"
       >
-        <Trash2 />
+        <Trash2 aria-hidden />
       </Button>
-    </div>
+    </StackListRow>
   );
 }
 
@@ -302,7 +311,7 @@ function getStructuredNotificationContent(notification: NotificationItemData, sy
       <span className="font-medium text-foreground">{actorName}</span>{" "}
       {rpName ? <span className="text-muted-foreground">以「{rpName}」</span> : null}
       <span>{actionText}</span>
-      {preview && <span className="text-muted-foreground">：{preview}</span>}
+      {preview && <span className="mt-0.5 block text-foreground">{preview}</span>}
     </>
   );
 }

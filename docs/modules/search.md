@@ -85,6 +85,8 @@
 
 ## 5. 状态管理
 
+切换关键词、关闭帖内搜索或离开搜索页时，最后一个使用该查询的视图卸载后，中止仍在进行的读取。其他视图仍在使用的同一请求继续执行，成功结果和已加载的分页继续按原有规则复用。
+
 | 状态 | 来源 | 管理方式 |
 |------|------|----------|
 | 动态结果 | `GET /search/moments?q=&cursor=` | `useInfiniteQuery`，仅动态 Tab 激活且关键词不少于 2 字符时 enabled；缓存按查看者隔离 |
@@ -109,7 +111,7 @@
 | useSearchPosts | `src/api/hooks/use-search.ts` | 楼层游标分页 hook，透传 `meta.cursor` |
 | useThreadSearchPosts | `src/api/hooks/use-search.ts` | 帖内楼层分页 hook，与全站楼层共享分页核心 |
 | PostSearchResultList | `src/components/search/post-search-result-list.tsx` | 全站与帖内共享的楼层结果、统一 Markdown 纯文本预览、加载更多和精确定位列表 |
-| ThreadPostSearch | `src/components/thread/thread-post-search.tsx` | 详情页内联搜索面板，处理输入与 loading/error/empty/data 四态 |
+| ThreadPostSearch | `src/components/thread/thread-post-search.tsx` | 帖内搜索对话框，处理输入、加载、失败、空结果和结果列表 |
 | SearchPage | `src/app/search/page.tsx` | 紧凑排头合并页面标题与搜索表单；下方承载结果四态 |
 
 ## 7. 交互规则
@@ -126,7 +128,7 @@
 - 用户项 → `/users/{id}`；主题帖项 → `/threads/{id}`；楼层项通过共享 `getPostHref` 携带目标帖子 ID 和 `parentPostId`，主楼层进入所属子贴完整列表并遮罩定位真实卡片，楼中楼直达对应独立讨论页并在完整回复列表中定位
 - 主题帖搜索直接复用首页列表卡片，状态、标签、摘要、统计和温油展示一致；封面不单独打开灯箱，图片懒加载并优先使用 `_feed.webp`
 - 全站楼层搜索换词期间仅保留同一查看者仍有权访问的占位结果，暂停续页。帖内搜索切换主题帖、查看者或已提交关键词后，等待当前查询结果，不沿用旧楼层和游标。
-- 详情页头部“搜索本帖”切换内联面板；输入只在提交时发请求，点击主楼层结果会清除当前手选子贴后切换到结果所属子贴
+- 从排头或阅读栏打开“搜索本帖”对话框，输入框直接接收焦点。提交有效关键词后才发请求，Esc 取消保留页面位置。同帖正文与主楼层跳转保留排序和前进后退记录。重复选中当前正文时回到其开头，不新增历史。楼中楼直达独立回复页，离开编辑前先确认未提交内容。
 - 空关键词 → 只显示已可操作的搜索排头，不再追加重复引导；无结果 → "没有找到相关内容"
 - 页面标题、输入框和按钮已足以表达搜索能力，不额外展示检索范围副标题；具体结果分类由 Tab 直接呈现
 

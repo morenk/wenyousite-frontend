@@ -79,7 +79,13 @@ describe("楼层搜索分页恢复", () => {
     fireEvent.click(button);
     expect(mockGET).toHaveBeenCalledTimes(3);
     expect(mockGET.mock.calls[1][1].params.query.cursor).toBe("cursor-2");
-    expect(mockGET.mock.calls[2]).toEqual(mockGET.mock.calls[1]);
+    const [failedPath, { signal: failedSignal, ...failedOptions }] = mockGET.mock.calls[1];
+    const [retryPath, { signal: retrySignal, ...retryOptions }] = mockGET.mock.calls[2];
+    expect([retryPath, retryOptions]).toEqual([failedPath, failedOptions]);
+    expect(failedSignal).toBeInstanceOf(AbortSignal);
+    expect(retrySignal).toBeInstanceOf(AbortSignal);
+    expect(retrySignal).not.toBe(failedSignal);
+    expect(retrySignal.aborted).toBe(false);
 
     retry.resolve(page("末条结果", null));
     expect(await screen.findByText("末条结果")).toBeInTheDocument();

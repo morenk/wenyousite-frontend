@@ -121,6 +121,7 @@ export function ThreadReadingBar({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={isSearchOpen ? "关闭本帖搜索" : "搜索本帖"}
+                  aria-haspopup="dialog"
                   aria-expanded={isSearchOpen}
                   onClick={onSearch}
                   className={cn(

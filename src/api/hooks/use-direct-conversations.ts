@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import type { components } from "@/api/types";
 
@@ -18,8 +19,9 @@ export function useDirectConversations(
 ) {
   return useInfiniteQuery({
     queryKey: queryKeys.directMessages.list(userId, view),
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
+    queryFn: async ({ pageParam, signal }) => {
       const { data, error } = await apiClient.GET("/api/v1/direct-conversations", {
+        signal: await activeQuerySignal(signal),
         params: {
           query: {
             view,
@@ -60,9 +62,10 @@ export function useDirectUnreadCount(userId?: string) {
 export function useDirectConversation(conversationId?: string, userId?: string) {
   return useQuery({
     queryKey: queryKeys.directMessages.conversation(userId, conversationId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!conversationId) throw new Error("缺少会话 ID");
       const { data, error } = await apiClient.GET("/api/v1/direct-conversations/{id}", {
+        signal: await activeQuerySignal(signal),
         params: { path: { id: conversationId } },
       });
       if (error) throw error;
@@ -79,11 +82,11 @@ export function useDirectConversation(conversationId?: string, userId?: string) 
 export function useDirectConversationLookup(otherUserId?: string, userId?: string) {
   return useQuery({
     queryKey: queryKeys.directMessages.lookup(userId, otherUserId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!otherUserId) throw new Error("缺少目标用户 ID");
       const { data, error } = await apiClient.GET(
         "/api/v1/direct-conversations/by-user/{userId}",
-        { params: { path: { userId: otherUserId } } },
+        { signal: await activeQuerySignal(signal), params: { path: { userId: otherUserId } } },
       );
       if (error) throw error;
       if (!data) throw new Error("联系状态响应为空");

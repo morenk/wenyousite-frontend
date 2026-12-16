@@ -97,6 +97,26 @@ describe("NotificationItem", () => {
     expect(screen.getByRole("link")).toHaveAttribute("href", "/threads/t1?post=p1");
   });
 
+  test("楼层通知仅在关联主题与有效目标一致时展示来源", () => {
+    const item = baseNotification();
+    const view = renderWithQC(<NotificationItem notification={item} />);
+    expect(screen.getByRole("link")).toHaveTextContent("测试帖");
+    view.rerender(<NotificationItem notification={{
+      ...item, payload: { schemaVersion: 1, actorName: "阿月", action: "mention", subthreadTitle: "序章" },
+    }} />);
+    expect(screen.getByRole("link")).toHaveTextContent("在「序章」提到了你");
+    expect(screen.queryByText(/测试帖/)).not.toBeInTheDocument();
+    view.rerender(<NotificationItem notification={{ ...item, content: "阿月在测试帖发布了回复" }} />);
+    expect(screen.getByRole("link").textContent?.match(/测试帖/g)).toHaveLength(1);
+    view.rerender(<NotificationItem notification={{ ...item, thread: { id: "other", title: "其他主题" } }} />);
+    expect(screen.queryByText(/其他主题/)).not.toBeInTheDocument();
+    view.rerender(<NotificationItem notification={{
+      ...item, target: { ...item.target, state: "CONTENT_DELETED" },
+    }} />);
+    expect(screen.queryByText(/测试帖/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   test("结构化 reply 保持中性动作并忽略回复目标字段", () => {
     renderWithQC(
       <NotificationItem

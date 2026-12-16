@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import type { operations } from "@/api/types";
 import type { DirectMessage } from "@/lib/direct-message";
@@ -114,11 +115,12 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
   const queryClient = useQueryClient();
   const history = useInfiniteQuery({
     queryKey: queryKeys.directMessages.messages(userId, conversationId),
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
+    queryFn: async ({ pageParam, signal }) => {
       if (!conversationId) throw new Error("缺少会话 ID");
       const { data, error } = await apiClient.GET(
         "/api/v1/direct-conversations/{id}/messages",
         {
+          signal: await activeQuerySignal(signal),
           params: {
             path: { id: conversationId },
             query: { limit: 30, ...(pageParam ? { cursor: pageParam } : {}) },
@@ -162,13 +164,14 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
     // The cursor is part of the query identity: once a batch is merged, start a
     // fresh request from the new tail instead of reusing data fetched for an old tail.
     queryKey: queryKeys.directMessages.updates(userId, conversationId, latestMessageId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!conversationId || !latestMessageId) {
         throw new Error("缺少增量消息游标");
       }
       const { data, error } = await apiClient.GET(
         "/api/v1/direct-conversations/{id}/messages",
         {
+          signal: await activeQuerySignal(signal),
           params: {
             path: { id: conversationId },
             query: { limit: 50, after: latestMessageId },
@@ -189,11 +192,12 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
   // after 只返回新消息，不能感知旧消息被对方撤回；低频刷新最近一页用于状态对账。
   const reconciliation = useQuery({
     queryKey: queryKeys.directMessages.reconciliation(userId, conversationId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!conversationId) throw new Error("缺少会话 ID");
       const { data, error } = await apiClient.GET(
         "/api/v1/direct-conversations/{id}/messages",
         {
+          signal: await activeQuerySignal(signal),
           params: {
             path: { id: conversationId },
             query: { limit: 50 },

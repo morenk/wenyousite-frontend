@@ -122,6 +122,20 @@ describe("MomentCard", () => {
     expect(screen.getByLabelText(accessibleName)).toHaveTextContent(visible);
   });
 
+  test("精简文字封面只呈现一次完整标题，进入详情和作者链接仍独立", () => {
+    const title = "夏日小镇的最后一班车" + "长标题".repeat(12);
+    render(
+      <MomentCard moment={{ ...moment, title } as never} compactTextCover>
+        <button type="button">更多收藏操作</button>
+      </MomentCard>,
+    );
+    expect(screen.getByRole("article")).toContainElement(screen.getByRole("button", { name: "更多收藏操作" }));
+    expect(screen.getAllByText(title)).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: title })).toBeVisible();
+    expect(screen.getByRole("link", { name: title })).toHaveAttribute("href", "/moments/moment-1");
+    expect(screen.getByRole("link", { name: /作者/ })).toHaveAttribute("href", "/users/author-1");
+  });
+
   test("访客操作先跳转登录，并呈现已点赞状态", () => {
     mockUseAuth.mockReturnValue({ user: null });
     const { rerender } = render(<MomentCard moment={moment as never} />);

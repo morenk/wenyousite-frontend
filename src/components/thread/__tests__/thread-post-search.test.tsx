@@ -1,7 +1,7 @@
 /** 帖内楼层搜索面板测试：覆盖短词、四态、分页与精确定位。 */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThreadPostSearch } from "@/components/thread/thread-post-search";
 
@@ -19,12 +19,12 @@ vi.mock("next/link", () => ({
   default: ({
     children,
     href,
-    ...props
+    onClick,
   }: {
     children: React.ReactNode;
     href: string;
     onClick?: () => void;
-  }) => <a href={href} {...props}>{children}</a>,
+  }) => <a href={href} onClick={onClick}>{children}</a>,
 }));
 
 const post = {
@@ -105,6 +105,27 @@ describe("ThreadPostSearch", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: "加载更多楼层" }));
     expect(mockFetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
+  test("楼层搜索链接保留倒序，改用新标签页时不关闭搜索或触发当前页面跳转", async () => {
+    const floor = { ...post, id: "p6", kind: "FLOOR", parentPostId: null, floorNumber: 6, content: "目标发言" };
+    mockUseThreadSearchPosts.mockReturnValue({
+      ...idleQuery,
+      data: { pages: [{ data: [floor] }] },
+    });
+    const onSelect = vi.fn((_post, event) => event.preventDefault());
+    render(<ThreadPostSearch threadId="t1" onClose={vi.fn()} onSelect={onSelect} floorOrder="NEWEST" />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("searchbox"), "发言");
+    await user.click(screen.getByRole("button", { name: "搜索" }));
+    const link = screen.getByRole("link", { name: /目标发言/ });
+    expect(link).toHaveAttribute("href", "/threads/t1?post=p6&order=NEWEST");
+    fireEvent.click(link, { ctrlKey: true });
+    fireEvent.click(link, { metaKey: true });
+    fireEvent.click(link, { button: 1 });
+    expect(onSelect).not.toHaveBeenCalled();
+    await user.click(link);
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(floor, expect.anything());
   });
 
   test("正文命中跳转到所属子贴并显示正文标签", async () => {

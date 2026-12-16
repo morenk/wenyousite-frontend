@@ -2,9 +2,7 @@
 
 "use client";
 
-import { readingScrollBehavior } from "@/lib/motion";
-
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQueryState, useQueryStates } from "nuqs";
 import { AlertCircle } from "lucide-react";
@@ -42,10 +40,8 @@ import {
   getFloorComposerAnchorId,
 } from "@/components/thread/floor-form";
 import { FloatingComposerDock } from "@/components/thread/floating-composer-dock";
-import {
-  ThreadComposerProvider,
-  useThreadComposerSession,
-} from "@/components/thread/thread-composer-context";
+import { ThreadComposerProvider } from "@/components/thread/thread-composer-context";
+import { useThreadComposerNavigation } from "@/components/thread/use-thread-composer-navigation";
 import {
   ThreadPermissionsProvider,
   useThreadPermissions,
@@ -61,31 +57,44 @@ import {
   threadContentCoordinateParsers,
 } from "@/lib/thread-url-state";
 
+function useThreadCoordinates() {
+  return useQueryStates(threadContentCoordinateParsers, {
+    history: "replace",
+    shallow: true,
+    clearOnDefault: true,
+  });
+}
+
 export default function ThreadDetailPage() {
   const params = useParams();
   const threadId = params.id as string;
+  const coordinates = useThreadCoordinates();
+  const pendingBodyRef = useRef<string | null>(null);
+  const { post } = coordinates[0];
+  // 同帖切换定位无需 RSC 往返。仅重挂阅读区，让每个新地址和历史返回
+  // 都先复核主题及目标，编辑会话和作者筛选继续由外层管理。
   return (
     <ThreadComposerProvider threadId={threadId}>
       <ThreadPermissionsProvider threadId={threadId}>
-        <ThreadDetailPageContent />
+        <ThreadDetailPageContent
+          key={post === null ? "thread" : `post:${post}`}
+          threadId={threadId}
+          coordinates={coordinates}
+          pendingBodyRef={pendingBodyRef}
+        />
       </ThreadPermissionsProvider>
     </ThreadComposerProvider>
   );
 }
 
-function ThreadDetailPageContent() {
-  const params = useParams();
+function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
+  pendingBodyRef: RefObject<string | null>;
+  threadId: string;
+  coordinates: ReturnType<typeof useThreadCoordinates>;
+}) {
   const router = useRouter();
   const { clearPost, clearThread } = useContentAccessCache();
-  const threadId = params.id as string;
-  const [contentCoordinate, setContentCoordinate] = useQueryStates(
-    threadContentCoordinateParsers,
-    {
-      history: "replace",
-      shallow: true,
-      clearOnDefault: true,
-    },
-  );
+  const [contentCoordinate, setContentCoordinate] = coordinates;
   const targetPostId = contentCoordinate.post ?? undefined;
   const querySubthreadId = contentCoordinate.subthread ?? undefined;
   const [floorOrder, setFloorOrder] = useQueryState(
@@ -97,7 +106,7 @@ function ThreadDetailPageContent() {
     }),
   );
   const { user, isInitialized } = useAuth();
-  const { close: closeComposer, session: composerSession } = useThreadComposerSession();
+  const { close: closeComposer, session: composerSession } = useThreadComposerNavigation();
   const latestPost = useLatestThreadPost();
   const { authorFilter: floorAuthorSelection, setAuthorFilter: setFloorAuthorSelection } = useThreadPermissions();
   const [latestFloorActivationKey, setLatestFloorActivationKey] = useState(0);
@@ -106,6 +115,7 @@ function ThreadDetailPageContent() {
     data: thread,
     isLoading,
     isFetching,
+    isPaused,
     isFetchedAfterMount,
     error,
     refetch,
@@ -118,10 +128,25 @@ function ThreadDetailPageContent() {
   const targetFloorQuery = usePost(parentFloorId);
   const targetFloor = parentFloorId ? targetFloorQuery.data : targetPost;
 
+  // 离线时请求可能处于暂停状态，尚未完成本次校验，仍不能展示旧缓存。
+  const awaitingThreadValidation = (isFetching || isPaused) && !isFetchedAfterMount;
+  const awaitingTargetValidation = Boolean(
+    targetPostId &&
+      (((targetPostQuery.isFetching || targetPostQuery.isPaused) && !targetPostQuery.isFetchedAfterMount) ||
+        (parentFloorId &&
+          (targetFloorQuery.isFetching || targetFloorQuery.isPaused) &&
+          !targetFloorQuery.isFetchedAfterMount)),
+  );
+
+  // 主题目录与目标并行刷新，先返回的目标可能属于缓存中尚不存在的子贴。
+  // 未复核的归属冲突不能触发强制关闭和清稿，明确的权限错误仍独立处理。
+  const directoryReady = isInitialized && !!thread && !error && isFetchedAfterMount;
   const targetContextInvalid = Boolean(
-    targetPost &&
-      (targetPost.thread.id !== threadId ||
-        (thread && !thread.subthreads.some((subthread) => subthread.id === targetPost.subthreadId)) ||
+    targetPostId && targetPost && directoryReady && !awaitingTargetValidation &&
+      !targetPostQuery.error && !targetFloorQuery.error &&
+      (targetPost.id !== targetPostId ||
+        targetPost.thread.id !== threadId ||
+        !thread.subthreads.some((subthread) => subthread.id === targetPost.subthreadId) ||
         (targetPost.parentPostId
           ? targetFloor &&
             (targetFloor.id !== targetPost.parentPostId ||
@@ -169,31 +194,29 @@ function ThreadDetailPageContent() {
     ? targetPost?.subthreadId ?? thread?.defaultSubthreadId
     : querySubthread?.id ?? thread?.defaultSubthreadId;
 
-  const targetFloorValidated = Boolean(
+  const targetPostValidated = Boolean(
     targetPostId &&
       targetPost &&
-      !targetPost.parentPostId &&
       targetPostQuery.isFetchedAfterMount &&
       !targetPostQuery.isFetching &&
-      isFetchedAfterMount &&
+      directoryReady &&
       !isFetching &&
-      !error &&
       !targetPostQuery.error &&
       !targetContextInvalid,
   );
   const floorListSubthreadId = targetPostId
-    ? targetFloorValidated
+    ? targetPostValidated && !parentFloorId
       ? targetPost?.subthreadId
       : undefined
-    : effectiveSubthreadId;
-  const floorAuthorsQuery = useFloorAuthors(
-    targetPostId ? undefined : effectiveSubthreadId,
-    user?.id,
-  );
+    : querySubthreadId && !querySubthread && !directoryReady ? undefined : effectiveSubthreadId;
   const requestedFloorAuthorId = !targetPostId && !floorAuthorSelection?.parentPostId && floorAuthorSelection &&
     floorAuthorSelection.subthreadId === effectiveSubthreadId
     ? floorAuthorSelection.authorId
     : undefined;
+  // 先读取当前窗口，用户打开筛选或恢复既有选择时才加载发言者。
+  const [authorScope, setAuthorScope] = useState<string>();
+  const wantAuthors = Boolean(requestedFloorAuthorId || (authorScope && authorScope === floorListSubthreadId));
+  const floorAuthorsQuery = useFloorAuthors(wantAuthors ? floorListSubthreadId : undefined, user?.id);
   const floorAuthorId = requestedFloorAuthorId && (
     !floorAuthorsQuery.isSuccess ||
     floorAuthorsQuery.data.some((author) => author.id === requestedFloorAuthorId)
@@ -237,18 +260,20 @@ function ThreadDetailPageContent() {
 
   const floors = floorsData?.pages.flatMap((page) => page?.data ?? []) ?? [];
 
-  // 兼容历史通知/动态链接：楼中楼统一进入独立阅读页。
+  // 兼容历史通知/动态链接，等待目标和父楼的新鲜校验全部通过。
+  const canRedirectReply = targetPostValidated && targetFloorQuery.isFetchedAfterMount &&
+    !targetFloorQuery.isFetching && !targetFloorQuery.error;
   useEffect(() => {
-    if (!targetPost?.parentPostId || !targetFloor || targetContextInvalid) return;
+    if (!targetPost?.parentPostId || !targetFloor || !canRedirectReply) return;
     router.replace(getPostHref({
       threadId,
       postId: targetPost.id,
       parentPostId: targetPost.parentPostId,
     }));
-  }, [router, targetContextInvalid, targetFloor, targetPost, threadId]);
+  }, [canRedirectReply, router, targetFloor, targetPost, threadId]);
 
   useEffect(() => {
-    if (!thread) return;
+    if (!directoryReady) return;
     if (targetPostId && querySubthreadId) {
       void setContentCoordinate({ subthread: null });
       return;
@@ -261,6 +286,7 @@ function ThreadDetailPageContent() {
       void setContentCoordinate({ subthread: null });
     }
   }, [
+    directoryReady,
     querySubthread,
     querySubthreadId,
     setContentCoordinate,
@@ -271,6 +297,17 @@ function ThreadDetailPageContent() {
   const selectedSubthread = thread?.subthreads.find(
     (s) => s.id === effectiveSubthreadId,
   );
+  // 到达后再交接焦点，兼容定位链接清除后阅读区重新校验、挂载。
+  const focusBody = useCallback((node: HTMLElement | null) => {
+    if (!node || targetPostId || isSearching || pendingBodyRef.current !== effectiveSubthreadId) return;
+    const frame = requestAnimationFrame(() => {
+      if (pendingBodyRef.current !== effectiveSubthreadId) return;
+      pendingBodyRef.current = null;
+      node.scrollIntoView({ behavior: "instant", block: "start" });
+      node.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [effectiveSubthreadId, isSearching, pendingBodyRef, targetPostId]);
   const { isThreadManager } = useThreadPermissions();
   const canManageThread = isThreadManager || user?.id === thread?.ownerId;
   const prefetchFloors = usePrefetchFloors(floorOrder);
@@ -281,7 +318,7 @@ function ThreadDetailPageContent() {
   }, [effectiveSubthreadId, prefetchFloors]);
 
   useEffect(() => {
-    if (targetPostId || !thread || !effectiveSubthreadId || thread.subthreads.length <= 1) return;
+    if (targetPostId || !directoryReady || !effectiveSubthreadId || thread.subthreads.length <= 1) return;
     const selectedIndex = thread.subthreads.findIndex(
       (subthread) => subthread.id === effectiveSubthreadId,
     );
@@ -295,25 +332,7 @@ function ThreadDetailPageContent() {
     adjacentIds.forEach((subthreadId) => {
       if (subthreadId) prefetchSubthread(subthreadId);
     });
-  }, [effectiveSubthreadId, prefetchSubthread, targetPostId, thread]);
-
-  useEffect(() => {
-    if (!isSearching) return;
-    window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>('[aria-label="帖内楼层搜索"]')
-        ?.scrollIntoView({ behavior: readingScrollBehavior(), block: "start" });
-    });
-  }, [isSearching]);
-
-  // Loading
-  const awaitingThreadValidation = isFetching && !isFetchedAfterMount;
-  const awaitingTargetValidation = Boolean(
-    targetPostId &&
-      ((targetPostQuery.isFetching && !targetPostQuery.isFetchedAfterMount) ||
-        (parentFloorId &&
-          targetFloorQuery.isFetching &&
-          !targetFloorQuery.isFetchedAfterMount)),
-  );
+  }, [directoryReady, effectiveSubthreadId, prefetchSubthread, targetPostId, thread]);
 
   if (
     targetPostId &&
@@ -364,17 +383,24 @@ function ThreadDetailPageContent() {
 
   if (targetPost?.parentPostId) return <DiscussionTargetRouteFallback />;
 
-  const handleSubthreadChange = async (subthreadId: string) => {
-    if (subthreadId === effectiveSubthreadId) return;
-    if (await closeComposer()) {
-      setFloorAuthorSelection(undefined);
-      await setContentCoordinate({
-        post: null,
-        subthread: subthreadId === thread.defaultSubthreadId
-          ? null
-          : subthreadId,
-      });
-    }
+  const handleSubthreadChange = async (
+    subthreadId: string,
+    source: "header" | "reading" | "search" = "header",
+    request = reading.beginNavigation(),
+  ) => {
+    const sameBody = subthreadId === effectiveSubthreadId;
+    if (sameBody && source !== "search") return;
+    if (!(await closeComposer()) || !request.live()) return;
+
+    // 排头目录保留原位，长帖中段和正文搜索则从新正文开头读起。
+    pendingBodyRef.current = source === "header" ? null : subthreadId;
+    setIsSearching(false);
+    if (sameBody && !targetPostId) return;
+    setFloorAuthorSelection(undefined);
+    await setContentCoordinate(
+      { post: null, subthread: subthreadId === thread.defaultSubthreadId ? null : subthreadId },
+      source === "search" ? { history: "push", shallow: true } : undefined,
+    );
   };
 
   const handleFloorOrderChange = async (nextOrder: FloorOrder) => {
@@ -392,31 +418,50 @@ function ThreadDetailPageContent() {
           ? { subthreadId: effectiveSubthreadId, authorId: nextAuthorId }
           : undefined,
       );
+      if (nextAuthorId && targetPostId && effectiveSubthreadId) {
+        await setContentCoordinate({
+          post: null,
+          subthread: effectiveSubthreadId === thread.defaultSubthreadId ? null : effectiveSubthreadId,
+        });
+      }
     }
   };
 
-  const handleJumpToLatest = async () => {
-    try {
-      const target = await latestPost.mutateAsync(thread.id);
-      if (!(await closeComposer())) return;
-
-      setFloorAuthorSelection(undefined);
-      setIsSearching(false);
-
-      if (!target.parentPostId && targetPostId === target.id) {
-        setLatestFloorActivationKey((key) => key + 1);
-        return;
-      }
-
-      router.push(
-        getPostHref({
-          threadId: thread.id,
-          postId: target.id,
-          parentPostId: target.parentPostId,
-          floorOrder,
-        }),
+  const openPost = async (
+    target: { id: string; parentPostId: string | null },
+    request: ReturnType<typeof reading.beginNavigation>,
+  ) => {
+    // 最新发言、搜索及按编号定位共用取消机制。慢响应不能覆盖更晚的选择。
+    if (!request.live() || !(await closeComposer()) || !request.live()) return;
+    pendingBodyRef.current = null;
+    setFloorAuthorSelection(undefined);
+    setIsSearching(false);
+    if (target.parentPostId) {
+      router.push(getPostHref({ threadId, postId: target.id, parentPostId: target.parentPostId }));
+    } else if (targetPostId !== target.id) {
+      await setContentCoordinate(
+        { post: target.id, subthread: null },
+        { history: "push", shallow: true },
       );
+    } else if (reading.targetId === target.id && floors.some((floor) => floor.id === target.id)) {
+      setLatestFloorActivationKey((key) => key + 1);
+    } else {
+      await reading.reopenTarget(request);
+    }
+  };
+
+  const handleSearch = () => {
+    reading.cancelNavigation();
+    setIsSearching(true);
+  };
+
+  const handleJumpToLatest = async () => {
+    const request = reading.beginNavigation();
+    try {
+      const target = await latestPost.mutateAsync({ threadId: thread.id, signal: request.signal });
+      await openPost(target, request);
     } catch (error: unknown) {
+      if (!request.live()) return;
       toast.error(
         hasApiErrorCode(error, API_ERROR_CODE.POST_NOT_FOUND)
           ? "当前主题还没有楼层或回复"
@@ -433,22 +478,38 @@ function ThreadDetailPageContent() {
         subthreads={thread.subthreads}
         selectedSubthreadId={effectiveSubthreadId}
         onSubthreadChange={(subthreadId) =>
-          void handleSubthreadChange(subthreadId)
+          void handleSubthreadChange(subthreadId, "reading")
         }
         onSubthreadPrefetch={prefetchSubthread}
-        onSearch={() => setIsSearching((open) => !open)}
+        onSearch={handleSearch}
         isSearchOpen={isSearching}
         onJumpToLatest={() => void handleJumpToLatest()}
         latestPending={latestPost.isPending}
         latestAvailable={latestAvailable}
-        positionControl={<><DiscussionJump key={`${viewerScope}:${effectiveSubthreadId}:${targetPostId ?? ""}`} subject="楼层" current={reading.current} maxNumber={floorMaxNumber} total={floorTotal} compact onJump={reading.jump} onOpen={reading.cancelPending} />{reading.returnToPrevious ? <DiscussionReturnButton onReturn={reading.returnToPrevious} compact /> : null}</>}
+        positionControl={
+          <>
+            {floorTotal > 1 || (floorAuthorId && floorMaxNumber > 0) ? (
+              <DiscussionJump
+                key={`${viewerScope}:${effectiveSubthreadId}:${targetPostId ?? ""}`}
+                subject="楼层"
+                current={reading.current}
+                maxNumber={floorMaxNumber}
+                total={floorTotal}
+                compact
+                onJump={reading.jump}
+                onOpen={reading.cancelPending}
+              />
+            ) : null}
+            {reading.returnToPrevious ? <DiscussionReturnButton onReturn={reading.returnToPrevious} compact /> : null}
+          </>
+        }
       />
 
       {/* 主题身份、目录与当前子贴正文共用同一个文档容器。 */}
       <ThreadDetailHeader
         thread={thread}
         isSearchOpen={isSearching}
-        onSearch={() => setIsSearching((open) => !open)}
+        onSearch={handleSearch}
         onJumpToLatest={() => void handleJumpToLatest()}
         latestPending={latestPost.isPending}
         latestAvailable={latestAvailable}
@@ -469,6 +530,7 @@ function ThreadDetailPageContent() {
       >
         {selectedSubthread ? (
           <SubthreadBody
+            ref={focusBody}
             threadId={threadId}
             subthread={selectedSubthread}
             isDefault={selectedSubthread.id === thread.defaultSubthreadId}
@@ -478,36 +540,59 @@ function ThreadDetailPageContent() {
       </ThreadDetailHeader>
 
       {isSearching && (
-        <div className="mt-5">
-          <ThreadPostSearch
-            threadId={thread.id}
-            viewerId={user?.id}
-            onClose={() => setIsSearching(false)}
-            onSelect={() => {
-              setIsSearching(false);
-            }}
-          />
-        </div>
+        <ThreadPostSearch
+          threadId={thread.id}
+          viewerId={user?.id}
+          onClose={() => setIsSearching(false)}
+          floorOrder={floorOrder}
+          onSelect={(post, event) => {
+            if (post.thread.id !== threadId) return;
+            if (post.kind === "BODY" && !thread.subthreads.some((item) => item.id === post.subthread.id)) return;
+            event.preventDefault();
+            const request = reading.beginNavigation();
+            const navigate = post.kind === "BODY"
+              ? handleSubthreadChange(post.subthread.id, "search", request)
+              : openPost(post, request);
+            void navigate.catch((error) => {
+              if (!request.live()) return;
+              toast.error(getApiErrorMessage(error, "未能定位该内容，请稍后重试"));
+            });
+          }}
+        />
       )}
 
-      <div className="mt-4 space-y-4">
+      <div className="mt-2 space-y-4">
         {effectiveSubthreadId && (
           <section
             id="thread-floor-list-start"
             className="scroll-mt-20"
             aria-label="帖子回复"
           >
-            <DiscussionPositionBar key={`${viewerScope}:${effectiveSubthreadId}:${targetPostId ?? ""}`} subject="楼层" current={reading.current} maxNumber={floorMaxNumber} total={floorTotal} onJump={reading.jump} onOpen={reading.cancelPending} onReturn={reading.returnToPrevious} showCompact={false}>
-            <FloorListControls
-              order={floorOrder}
-              onOrderChange={(nextOrder) => void handleFloorOrderChange(nextOrder)}
-              authorId={floorAuthorId}
-              onAuthorChange={(nextAuthorId) => void handleFloorAuthorChange(nextAuthorId)}
-              authors={floorAuthorsQuery.data ?? []}
-              authorsLoading={floorAuthorsQuery.isLoading}
-              authorsError={floorAuthorsQuery.isError}
-              onRetryAuthors={() => void floorAuthorsQuery.refetch()}
-            />
+            <DiscussionPositionBar
+              key={`${viewerScope}:${effectiveSubthreadId}:${targetPostId ?? ""}`}
+              subject="楼层"
+              current={reading.current}
+              maxNumber={floorMaxNumber}
+              total={floorTotal}
+              filtered={Boolean(floorAuthorId)}
+              pending={isFloorsLoading && (Boolean(floorAuthorId) || (selectedSubthread?._count.posts ?? 0) > 1)}
+              onJump={reading.jump}
+              onOpen={reading.cancelPending}
+              onReturn={reading.returnToPrevious}
+              showCompact={false}
+            >
+              <FloorListControls
+                order={floorOrder}
+                canSort={floorTotal > 1 || isFloorsLoading}
+                onOrderChange={(nextOrder) => void handleFloorOrderChange(nextOrder)}
+                authorId={floorAuthorId}
+                onAuthorChange={(nextAuthorId) => void handleFloorAuthorChange(nextAuthorId)}
+                authors={floorAuthorsQuery.data ?? []}
+                authorsLoading={!wantAuthors || floorAuthorsQuery.isLoading}
+                authorsError={floorAuthorsQuery.isError}
+                onRequestAuthors={() => setAuthorScope(floorListSubthreadId)}
+                onRetryAuthors={() => void floorAuthorsQuery.refetch()}
+              />
             </DiscussionPositionBar>
             <FloorList
               windowed pinnedItems={pinnedItems} hasPreviousPage={hasPreviousPage} isFetchingPreviousPage={isFetchingPreviousPage}
@@ -525,10 +610,9 @@ function ThreadDetailPageContent() {
               targetValidationPending={Boolean(
                 targetPostId && targetPostQuery.isFetching,
               )}
-              onTargetRetry={() => Promise.all([
-                targetPostQuery.refetch(),
-                refetchFloors(),
-              ])}
+              onTargetRetry={() => targetPostId
+                ? Promise.all([targetPostQuery.refetch(), refetchFloors()])
+                : refetchFloors()}
               onTargetBack={() => router.back()}
               emptyTitle={floorAuthorId ? "这位成员在当前子贴还没有楼层" : undefined}
             />

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import type { components } from "@/api/types";
 import type { BookmarksResponse } from "@/api/hooks/use-bookmarks";
@@ -43,13 +44,17 @@ function mapMomentFolder(
 export function useBookmarkFolders(kind: BookmarkFolderKind = "threads", enabled = true) {
   return useQuery({
     queryKey: queryKeys.bookmarks.folders(kind),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (kind === "moments") {
-        const { data, error } = await apiClient.GET("/api/v1/moments/bookmark-folders");
+        const { data, error } = await apiClient.GET("/api/v1/moments/bookmark-folders", {
+          signal: await activeQuerySignal(signal),
+        });
         if (error) throw error;
         return (data?.data ?? []).map(mapMomentFolder);
       }
-      const { data, error } = await apiClient.GET("/api/v1/bookmarks/folders");
+      const { data, error } = await apiClient.GET("/api/v1/bookmarks/folders", {
+        signal: await activeQuerySignal(signal),
+      });
       if (error) throw error;
       return (data?.data ?? []).map(mapThreadFolder);
     },

@@ -143,6 +143,20 @@ describe("FloorList", () => {
     virtual.props.mock.calls.at(-1)![0].onBefore();
     expect(onLoadPrevious).toHaveBeenCalledOnce();
   });
+  test("阅读线进入普通楼层后不再逐帧测量已经离屏的置顶区", () => {
+    const pin = { id: "pin", floorNumber: 5 } as PostData;
+    const onPosition = vi.fn();
+    renderList({ windowed: true, pinnedItems: [pin], onPosition });
+    const measure = vi.spyOn(document.getElementById("post-pin")!, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 15, 400, 100));
+    const sample = virtual.props.mock.calls.at(-1)![0].onPosition;
+    sample({ id: "p1", number: 1, viewportTop: 143, offset: 80 });
+    expect(onPosition).toHaveBeenLastCalledWith({ id: "pin", number: 5, offset: -48 });
+    sample({ id: "p1", number: 1, viewportTop: 13, offset: -50 });
+    expect(measure).toHaveBeenCalledOnce();
+    expect(onPosition).toHaveBeenLastCalledWith(expect.objectContaining({ id: "p1", offset: -50 }));
+  });
+
   test("窗口网络失败保留正文可重试，内容失效则不保留正文", async () => {
     const user = userEvent.setup();
     const view = renderList({ windowed: true, error: new Error("network") });

@@ -10,6 +10,7 @@ import {
   type ThreadComposerSession,
 } from "@/components/thread/thread-composer-context";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { WenyouIcon, type WenyouIconId } from "@/components/ui/wenyou-icon";
 import { useLoginRedirect } from "@/hooks/use-login-redirect";
 import { useAuth } from "@/lib/auth";
@@ -30,31 +31,25 @@ export function ThreadComposerEntry({
   const { session, open } = useThreadComposerSession();
   const isActive = session?.anchorId === anchorId;
 
-  if (!user) {
-    return (
-      <div className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
-        <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal text-left" onClick={() => redirectToLogin()}>
-          <LogIn className="mr-1.5 h-4 w-4" />
-          登录后参与讨论
-        </Button>
-      </div>
-    );
-  }
+  const label = user ? "发表回复…" : "登录后参与讨论";
 
   return (
     <div>
-      {!isActive ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full justify-start bg-background text-muted-foreground"
-          onClick={() => void open(composerSession)}
-        >
-          <WenyouIcon id={iconId} className="mr-2 size-4" />
-          发表回复…
-        </Button>
+      {!user || !isActive ? (
+        <Tooltip content={label} className="sm:hidden">
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={label}
+            className="max-w-full gap-2 bg-card px-3 text-muted-foreground hover:text-foreground max-sm:size-10 max-sm:p-0"
+            onClick={() => user ? void open(composerSession) : redirectToLogin()}
+          >
+            {user ? <WenyouIcon id={iconId} className="size-4" /> : <LogIn className="size-4" />}
+            <span className="max-sm:sr-only">{label}</span>
+          </Button>
+        </Tooltip>
       ) : null}
-      <ThreadComposerOutlet anchorId={anchorId} resizeEdge="top" />
+      {user ? <ThreadComposerOutlet anchorId={anchorId} resizeEdge="top" /> : null}
     </div>
   );
 }

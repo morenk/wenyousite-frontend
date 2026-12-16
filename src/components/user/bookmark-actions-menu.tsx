@@ -53,7 +53,7 @@ export function BookmarkActionsMenu({ title, folderId, kind = "threads", pending
     <div className="shrink-0">
       <Menu.Root>
 
-          <Menu.Trigger tooltip="更多收藏操作" render={<Button type="button" variant="ghost" size="icon" aria-label={`更多收藏操作：${title}`} disabled={pending} />}>
+          <Menu.Trigger tooltip="更多收藏操作" render={<Button type="button" variant="ghost" size="icon-compact" className="text-muted-foreground hover:text-foreground" aria-label={`更多收藏操作：${title}`} disabled={pending} />}>
             <WenyouIcon id={pending ? "status.loading" : "action.more"} className={pending ? "animate-spin" : undefined} />
           </Menu.Trigger>
 

@@ -11,7 +11,7 @@ import {
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StackList } from "@/components/ui/stack-list";
-import { WenyouIcon } from "@/components/ui/wenyou-icon";
+import { WenyouIcon, type WenyouIconId } from "@/components/ui/wenyou-icon";
 import {
   Dialog,
   DialogBackdrop,
@@ -30,10 +30,12 @@ import { cn } from "@/lib/utils";
 export function SettingsGroup({
   id,
   title,
+  icon,
   children,
 }: {
   id?: string;
   title?: string;
+  icon?: WenyouIconId;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -46,8 +48,9 @@ export function SettingsGroup({
       {title ? (
         <h2
           id={titleId}
-          className="mb-2 px-3 text-sm font-semibold text-muted-foreground"
+          className="mb-2 flex items-center gap-2 px-3 text-sm font-semibold text-foreground"
         >
+          {icon ? <WenyouIcon id={icon} className="size-4 text-muted-foreground" /> : null}
           {title}
         </h2>
       ) : null}
@@ -62,6 +65,7 @@ export function SettingsRow({
   value,
   href,
   onClick,
+  opening = false,
   destructive = false,
 }: {
   id?: string;
@@ -69,26 +73,29 @@ export function SettingsRow({
   value?: ReactNode;
   href?: string;
   onClick?: MouseEventHandler<HTMLButtonElement>;
+  opening?: boolean;
   destructive?: boolean;
 }) {
   const valueId = useId();
   const className = cn(
     buttonVariants({ variant: "ghost" }),
-    "settings-row grid h-auto min-h-14 w-full grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] gap-3 rounded-[inherit] border-0 px-3 py-3 text-left text-sm font-normal whitespace-normal hover:bg-muted/50 active:not-aria-[haspopup]:translate-y-0",
+    "settings-row grid h-auto min-h-16 w-full grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-1 rounded-[inherit] border-0 px-3 py-3 text-left text-sm font-normal whitespace-normal hover:bg-muted/50 active:not-aria-[haspopup]:translate-y-0",
     destructive && "text-destructive",
   );
   const content = (
     <>
-      <span>{label}</span>
-      <span
-        id={valueId}
-        className="min-w-0 text-right text-sm font-normal text-muted-foreground"
-      >
-        {value}
-      </span>
+      <span className="text-sm font-medium">{label}</span>
+      {value ? (
+        <span
+          id={valueId}
+          className="min-w-0 text-right text-sm text-muted-foreground [overflow-wrap:anywhere] @max-[15rem]:col-span-2 @max-[15rem]:row-start-2 @max-[15rem]:text-left"
+        >
+          {value}
+        </span>
+      ) : null}
       <WenyouIcon
-        id="navigation.next"
-        className="size-4 text-muted-foreground"
+        id={opening ? "status.loading" : "navigation.next"}
+        className={cn("col-start-3 row-start-1 size-4 text-muted-foreground", opening && "animate-spin")}
       />
     </>
   );
@@ -96,7 +103,7 @@ export function SettingsRow({
     <div
       id={id}
       data-slot="settings-row"
-      className="relative scroll-mt-6 first:rounded-t-[var(--radius-card)] last:rounded-b-[var(--radius-card)] after:pointer-events-none after:absolute after:inset-x-3 after:bottom-0 after:border-b after:border-border after:content-[''] last:after:hidden"
+      className="@container relative scroll-mt-6 text-sm first:rounded-t-[var(--radius-card)] last:rounded-b-[var(--radius-card)] after:pointer-events-none after:absolute after:inset-x-3 after:bottom-0 after:border-b after:border-border after:content-[''] last:after:hidden"
     >
       {href ? (
         <Link
@@ -113,6 +120,7 @@ export function SettingsRow({
           aria-label={label}
           aria-describedby={value ? valueId : undefined}
           aria-haspopup="dialog"
+          aria-busy={opening || undefined}
           variant="ghost"
           onClick={onClick}
           className={className}

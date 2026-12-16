@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -69,6 +69,51 @@ describe("CreateBookmarkFolderButton", () => {
     expect(mockMutateAsync).toHaveBeenCalledWith("跑团资料");
     expect(mockToastSuccess).toHaveBeenCalledWith("已新建“跑团资料”");
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: "folder-1" }));
+  });
+
+  test.each(["Escape", "关闭按钮"])("%s 关闭后旧请求不跳转、不覆盖重开的表单", async (method) => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    let finish!: () => void;
+    mockMutateAsync.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ id: "late", name: "旧目录" });
+    }));
+    render(<CreateBookmarkFolderButton onCreated={onCreated} />);
+    const open = screen.getByRole("button", { name: "新建主题帖收藏夹" });
+    await user.click(open);
+    await user.type(screen.getByLabelText("收藏夹名称"), "旧目录");
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    expect(mockMutateAsync).toHaveBeenCalledWith("旧目录");
+    if (method === "Escape") await user.keyboard("{Escape}");
+    else await user.click(screen.getByRole("button", { name: "关闭新建主题帖收藏夹" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(open);
+    await user.type(screen.getByLabelText("收藏夹名称"), "下一次");
+    await act(async () => finish());
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("收藏夹名称")).toHaveValue("下一次");
+  });
+
+  test("新建期间浏览器已切换地址，即使表单尚未卸载也不返回旧目录", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    const previous = window.location.href;
+    let finish!: () => void;
+    mockMutateAsync.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ id: "late", name: "旧目录" });
+    }));
+    try {
+      render(<CreateBookmarkFolderButton onCreated={onCreated} />);
+      await user.click(screen.getByRole("button", { name: "新建主题帖收藏夹" }));
+      await user.type(screen.getByLabelText("收藏夹名称"), "旧目录");
+      await user.click(screen.getByRole("button", { name: "新建" }));
+      window.history.replaceState(null, "", "?type=moments");
+      await act(async () => finish());
+      expect(onCreated).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
   });
 
   test("新建失败时显示接口错误", async () => {

@@ -1,7 +1,7 @@
 /** ReplyList 组件测试：楼中楼回复列表 + 回复串内对用户回复 */
 
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { act, render, screen, cleanup } from "@testing-library/react";
+import { act, render, screen, cleanup, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThreadComposerProvider } from "@/components/thread/thread-composer-context";
@@ -40,7 +40,7 @@ vi.mock("@/api/hooks/use-discussion-window", () => ({
   useReplyWindow: (id: string | undefined, filters: object, _target?: string, protectedIds?: string[]) => {
     windowMocks.protected(protectedIds);
     if (id) mockUseRepliesCall(id, filters);
-    return { ...mockUseReplies(), locate: vi.fn(), viewerScope: "u1", total: 2, maxNumber: 8, pinnedItems: [], hasPreviousPage: false, isFetchingPreviousPage: false, fetchPreviousPage: vi.fn() };
+    return { total: 2, ...mockUseReplies(), locate: vi.fn(), viewerScope: "u1", maxNumber: 8, pinnedItems: [], hasPreviousPage: false, isFetchingPreviousPage: false, fetchPreviousPage: vi.fn() };
   },
 }));
 vi.mock("@/components/shared/discussion-virtual-list", () => ({
@@ -159,7 +159,7 @@ function baseReply(overrides: Partial<ReplyData> = {}): ReplyData {
     authorId: "u2",
     kind: "FLOOR",
     floorNumber: null,
-  replyNumber: 1,
+    replyNumber: 1,
     parentPostId: "post-1",
     replyToPostId: null,
     clientRequestId: null,
@@ -197,6 +197,19 @@ describe("ReplyList", () => {
     mockUseReplies.mockReturnValue({ isLoading: false, data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, error: undefined, fetchNextPage: vi.fn(), refetch: vi.fn() });
     render(<ReplyList postId="post-1" />, { wrapper: createWrapper() });
     expect(screen.getByText("还没有回复")).toBeInTheDocument();
+  });
+
+  test("单条回复加载前后均不展示无效工具，筛选候选保持按需加载", () => {
+    mockUseReplies.mockReturnValue({ ...dataWithReplies([]), total: 0, isLoading: true });
+    const list = <ReplyList postId="post-1" variant="discussion" initialReplyCount={1} />;
+    const view = render(list, { wrapper: createWrapper() });
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    mockUseReplies.mockReturnValue({ ...dataWithReplies([baseReply()]), total: 1 });
+    view.rerender(<ReplyList postId="post-1" variant="discussion" initialReplyCount={1} />);
+    expect(screen.getByText("楼中楼回复内容")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "回复排序" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "跳转到回复" })).not.toBeInTheDocument();
+    expect(mockUseReplyAuthors).not.toHaveBeenCalledWith("post-1", undefined);
   });
 
   test("渲染回复内容与作者", () => {
@@ -275,6 +288,7 @@ describe("ReplyList", () => {
       wrapper: createWrapper(),
     });
     expect(screen.getByText("#1")).toBeInTheDocument();
+    expect(mockUseReplyAuthors).not.toHaveBeenCalledWith("post-1", undefined);
     await user.click(screen.getByRole("combobox", { name: "只看某人的回复" }));
 
     expect(screen.getByText("楼主甲")).toBeInTheDocument();
@@ -505,6 +519,22 @@ describe("ReplyList", () => {
     await user.click(screen.getByRole("button", { name: "跳转到回复" }));
     expect(screen.getByText("当前 #8 · 编号至 #8")).toBeInTheDocument();
   });
+  test("直达回复时重试同时复核详情并重新读取出错的窗口", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    const verify = vi.fn();
+    mockUseReplies.mockReturnValue({ ...dataWithReplies([]), error: new Error("network"), refetch });
+    render(
+      <ReplyList postId="post-1" variant="discussion" targetReplyId="reply-1" onTargetRetry={verify} />,
+      { wrapper: createWrapper() },
+    );
+    const mask = within(screen.getByTestId("discussion-target-mask"));
+    expect(mask.getByText("未能定位目标回复")).toBeVisible();
+    await user.click(mask.getByRole("button", { name: "重试" }));
+    expect(verify).toHaveBeenCalledOnce();
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   test("窗口网络失败在正文后提示并可重试，失去访问权限则清除正文", async () => {
     const user = userEvent.setup(); const refetch = vi.fn();
     mockUseReplies.mockReturnValue({ ...dataWithReplies([baseReply()]), error: new Error("network"), refetch });

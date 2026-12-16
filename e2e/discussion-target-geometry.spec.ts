@@ -57,9 +57,11 @@ test("图片撑高、分页前插、阅读栏迟到和缩放后仍对齐，拖�
   await expect.poll(top).toBe(88);
   await page.setViewportSize({ width: 1024, height: 700 });
   await expect.poll(top).toBe(88);
+  const offset = await page.evaluate(() => window.scrollY + 200);
   await page.mouse.wheel(0, 200);
-  await expect.poll(top).toBeLessThan(0);
-  const offset = await page.evaluate(() => window.scrollY);
+  // WebKit 会在多帧内完成滚动，先确认整段滚轮位移已生效。
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
+  expect(await top()).toBeLessThan(0);
   await page.locator("#target").evaluate((element) => { (element as HTMLElement).style.height = "2400px"; });
   await page.waitForTimeout(150);
   expect(await page.evaluate(() => window.scrollY)).toBe(offset);

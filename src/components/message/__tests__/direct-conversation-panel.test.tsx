@@ -13,9 +13,11 @@ const mocks = vi.hoisted(() => ({
   virtualScrollToEnd: vi.fn(),
   virtualContainerRef: vi.fn(),
   virtualOptions: vi.fn(),
+  recallCallback: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-virtual", () => ({
+  elementScroll: vi.fn(),
   useVirtualizer: (options: { count: number }) => {
     mocks.virtualOptions(options);
     return {
@@ -75,15 +77,18 @@ vi.mock("@/components/message/direct-message-bubble", () => ({
     hideRequestImage: boolean;
     canRecall: boolean;
     onRecall: (messageId: string) => void;
-  }) => (
-    <div>
-      <span>{message.content ?? message.id}</span>
-      {hideRequestImage && <span>图片已隐藏</span>}
-      {canRecall && (
-        <button type="button" onClick={() => onRecall(message.id)}>撤回 {message.id}</button>
-      )}
-    </div>
-  ),
+  }) => {
+    mocks.recallCallback(onRecall);
+    return (
+      <div>
+        <span>{message.content ?? message.id}</span>
+        {hideRequestImage && <span>图片已隐藏</span>}
+        {canRecall && (
+          <button type="button" onClick={() => onRecall(message.id)}>撤回 {message.id}</button>
+        )}
+      </div>
+    );
+  },
 }));
 
 import { setAuthSession, clearAuthSession } from "@/lib/auth-store";
@@ -175,6 +180,17 @@ afterEach(() => {
 });
 
 describe("DirectConversationPanel", () => {
+  test("会话详情就绪前不提前消耗首次定位或标记已读", async () => {
+    mocks.conversationQuery.mockReturnValue({ data: undefined, isLoading: true, isError: false });
+    const view = render(<DirectConversationPanel conversationId="c1" />);
+    expect(mocks.virtualScrollToEnd).not.toHaveBeenCalled();
+    expect(actionSet.markRead.mutate).not.toHaveBeenCalled();
+    setConversation();
+    view.rerender(<DirectConversationPanel conversationId="c1" />);
+    expect(mocks.virtualScrollToEnd).toHaveBeenCalledWith({ behavior: "auto" });
+    await waitFor(() => expect(actionSet.markRead.mutate).toHaveBeenCalledOnce());
+  });
+
   test("已接受会话展示历史、标记已读并支持发送、加载与归档", async () => {
     const history = mocks.history();
     mocks.history.mockReturnValue(history);
@@ -199,6 +215,22 @@ describe("DirectConversationPanel", () => {
     const recall = await screen.findByRole("button", { name: "撤回 m2" });
     await userEvent.click(recall);
     expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "撤回消息" }));
+    expect(actionSet.recall.mutateAsync).toHaveBeenCalledWith("m2");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("消息已撤回");
+  });
+
+  test("同一会话轮询刷新复用撤回回调，已打开的确认仍然有效", async () => {
+    let confirm!: (value: boolean) => void;
+    mocks.confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
+    const view = render(<DirectConversationPanel conversationId="c1" />);
+    await userEvent.click(await screen.findByRole("button", { name: "撤回 m2" }));
+    const onRecall = mocks.recallCallback.mock.lastCall?.[0];
+    expect(onRecall).toBeTypeOf("function");
+
+    setConversation({ unreadCount: 0 });
+    view.rerender(<DirectConversationPanel conversationId="c1" />);
+    expect(mocks.recallCallback.mock.lastCall?.[0]).toBe(onRecall);
+    await act(async () => { confirm(true); });
     expect(actionSet.recall.mutateAsync).toHaveBeenCalledWith("m2");
     expect(mocks.toastSuccess).toHaveBeenCalledWith("消息已撤回");
   });
@@ -278,6 +310,63 @@ describe("DirectConversationPanel", () => {
     expect(screen.queryByRole("button", { name: "回到最新消息" })).not.toBeInTheDocument();
   });
 
+  test("高度测量完成后内容已全部可见时，无需滚动也会收起返回最新入口", async () => {
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly callback: () => void) {}
+      observe(target: Element) { watched.set(target, this.callback); }
+      disconnect() {
+        for (const [element, callback] of watched) if (callback === this.callback) watched.delete(element);
+      }
+    });
+    try {
+      const view = render(<DirectConversationPanel conversationId="c1" />);
+      const log = screen.getByRole("log", { name: "消息记录" });
+      const timeline = log.firstElementChild!;
+      Object.defineProperties(log, {
+        scrollHeight: { configurable: true, value: 900 },
+        clientHeight: { configurable: true, value: 450 },
+      });
+      act(() => watched.get(timeline)!());
+      expect(log.scrollTop).toBe(450);
+      // 向下校准的原生 scroll 可能先于 ResizeObserver 到达，此时行高仍在改变。
+      Object.defineProperty(log, "scrollHeight", { value: 1_180 });
+      log.scrollTop = 580;
+      act(() => { log.dispatchEvent(new Event("scroll", { bubbles: true })); });
+      expect(screen.queryByRole("button", { name: "回到最新消息" })).not.toBeInTheDocument();
+      Object.defineProperty(log, "scrollHeight", { value: 1_320 });
+      act(() => watched.get(timeline)!());
+      expect(log.scrollTop).toBe(870);
+      // Firefox 可能先回调 ResizeObserver，随后虚拟列表按多条估算行重新写入旧位置。
+      const options = mocks.virtualOptions.mock.calls.at(-1)![0];
+      log.scrollTop = 486;
+      options.scrollToFn(450, { adjustments: 36 }, { scrollElement: log });
+      act(() => { log.dispatchEvent(new Event("scroll", { bubbles: true })); });
+      expect(log.scrollTop).toBe(870);
+      expect(screen.queryByRole("button", { name: "回到最新消息" })).not.toBeInTheDocument();
+      // 目标超过原生滚动上限，随后又有时间行撑高消息。
+      options.scrollToFn(1_050, {}, { scrollElement: log });
+      Object.defineProperty(log, "scrollHeight", { value: 1_372 });
+      act(() => watched.get(timeline)!());
+      expect(log.scrollTop).toBe(922);
+      log.scrollTop = 0;
+      Object.defineProperty(log, "scrollHeight", { value: 1_500 });
+      act(() => { log.dispatchEvent(new Event("scroll", { bubbles: true })); });
+      act(() => watched.get(timeline)!());
+      expect(log.scrollTop).toBe(0);
+      expect(screen.getByRole("button", { name: "回到最新消息" })).toBeVisible();
+      Object.defineProperty(log, "scrollHeight", { value: 450 });
+      act(() => watched.get(timeline)!());
+      expect(screen.queryByRole("button", { name: "回到最新消息" })).not.toBeInTheDocument();
+      expect(watched.has(log)).toBe(true);
+      view.unmount();
+      expect(watched.has(log)).toBe(false);
+      expect(watched.has(timeline)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("切换会话时重新按首次进入定位到底部", () => {
     const history = mocks.history();
     mocks.history.mockReturnValue(history);
@@ -323,13 +412,47 @@ describe("DirectConversationPanel", () => {
     render(<DirectConversationPanel conversationId="c1" />);
     expect(screen.getByText("发来的消息请求")).toBeInTheDocument();
     expect(screen.getByText("图片已隐藏")).toBeInTheDocument();
-    expect(screen.getByText("请先接受或拒绝这条消息请求。")).toBeInTheDocument();
+    const request = screen.getByRole("group", { name: "消息请求" });
+    expect(request).toHaveTextContent("发来的消息请求");
+    expect(request).toContainElement(screen.getByRole("button", { name: "拒绝" }));
+    expect(request).toContainElement(screen.getByRole("button", { name: "接受" }));
+    expect(screen.queryByRole("button", { name: "测试发送" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "接受" }));
     expect(actionSet.handleRequest.mutateAsync).toHaveBeenCalledWith("ACCEPT");
     await userEvent.click(screen.getByRole("button", { name: "拒绝" }));
     expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "拒绝消息请求" }));
     expect(actionSet.handleRequest.mutateAsync).toHaveBeenCalledWith("DECLINE");
+  });
+
+  describe.each(["拒绝", "撤回"])("%s操作", (operation) => {
+    test.each(["换会话再返回", "切换账号再返回", "更换对方", "离页"])("%s后原确认失效", async (change) => {
+      let confirm!: (value: boolean) => void;
+      mocks.confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { confirm = resolve; }));
+      if (operation === "拒绝") {
+        setConversation({ status: "PENDING", requestDirection: "INCOMING", canSend: false, canDecline: true });
+      }
+      const view = render(<DirectConversationPanel conversationId="c1" />);
+      const name = operation === "拒绝" ? "拒绝" : "撤回 m2";
+      await userEvent.click(await screen.findByRole("button", { name }));
+      expect(mocks.confirm).toHaveBeenCalledOnce();
+      if (change === "换会话再返回") {
+        view.rerender(<DirectConversationPanel conversationId="c2" />);
+        view.rerender(<DirectConversationPanel conversationId="c1" />);
+      } else if (change === "切换账号再返回") {
+        setAuthSession({ ...actor, id: "new-user" }, "other-token");
+        setAuthSession(actor, "new-token");
+      } else if (change === "更换对方") {
+        setConversation({ otherUser: { ...baseConversation.otherUser, id: "u3" } });
+        view.rerender(<DirectConversationPanel conversationId="c1" />);
+      } else view.unmount();
+
+      await act(async () => { confirm(true); });
+      expect(actionSet.handleRequest.mutateAsync).not.toHaveBeenCalled();
+      expect(actionSet.recall.mutateAsync).not.toHaveBeenCalled();
+      expect(mocks.toastSuccess).not.toHaveBeenCalled();
+      expect(mocks.toastError).not.toHaveBeenCalled();
+    });
   });
 
   test("拉黑需确认，已存在任一方向拉黑时隐藏会话且不误导为可解除", async () => {
@@ -371,6 +494,7 @@ describe("DirectConversationPanel", () => {
     mocks.conversationQuery.mockReturnValue({ data: undefined, isLoading: true, isError: false });
     const loading = render(<DirectConversationPanel conversationId="c1" />);
     expect(screen.queryByText("用户二")).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "正在加载会话" })).toBeInTheDocument();
     loading.unmount();
 
     const refetch = vi.fn();
@@ -381,11 +505,14 @@ describe("DirectConversationPanel", () => {
     error.unmount();
 
     setConversation();
+    const retryHistory = vi.fn();
     mocks.history.mockReturnValue({
-      messages: [], isLoading: false, isError: true, hasNextPage: false,
+      messages: [], isLoading: false, isError: true, hasNextPage: false, refetch: retryHistory,
     });
     const historyError = render(<DirectConversationPanel conversationId="c1" />);
     expect(screen.getByText("消息加载失败")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(retryHistory).toHaveBeenCalledOnce();
     historyError.unmount();
 
     mocks.history.mockReturnValue({
@@ -393,6 +520,19 @@ describe("DirectConversationPanel", () => {
     });
     render(<DirectConversationPanel conversationId="c1" />);
     expect(screen.getByText("暂无可显示的消息")).toBeInTheDocument();
+  });
+
+  test("较早消息续页临时失败时原地重试，权限失效时隐藏旧消息", async () => {
+    const history = { ...mocks.history(), isError: true, isFetchNextPageError: true };
+    mocks.history.mockReturnValue({ ...history, error: new TypeError("offline") });
+    const view = render(<DirectConversationPanel conversationId="c1" />);
+    expect(screen.getByText("收到的消息")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "重试加载更早消息" }));
+    expect(history.fetchNextPage).toHaveBeenCalledOnce();
+    mocks.history.mockReturnValue({ ...history, error: { status: 403, code: 40300 } });
+    view.rerender(<DirectConversationPanel conversationId="c1" />);
+    expect(screen.queryByText("收到的消息")).not.toBeInTheDocument();
+    expect(screen.getByText("消息加载失败")).toBeVisible();
   });
 
   test("取消确认或 mutation 失败不会误报成功", async () => {
