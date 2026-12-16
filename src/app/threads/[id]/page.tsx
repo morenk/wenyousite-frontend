@@ -10,7 +10,7 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/lib/auth";
 import { getPostHref } from "@/lib/post-navigation";
-import { useThreadDetail } from "@/api/hooks/use-thread-detail";
+import { useResolveThreadSubthread, useThreadDetail } from "@/api/hooks/use-thread-detail";
 import { usePrefetchFloors } from "@/api/hooks/use-floors";
 import { useFloorWindow } from "@/api/hooks/use-discussion-window";
 import { useDiscussionReading } from "@/hooks/use-discussion-reading";
@@ -121,6 +121,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     refetch,
   } = useThreadDetail(threadId);
 
+  const resolveSubthread = useResolveThreadSubthread(threadId);
   const [isSearching, setIsSearching] = useState(false);
   const targetPostQuery = usePost(targetPostId);
   const { data: targetPost } = targetPostQuery;
@@ -390,7 +391,19 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
   ) => {
     const sameBody = subthreadId === effectiveSubthreadId;
     if (sameBody && source !== "search") return;
+    const missing = source === "search" && !thread.subthreads.some((item) => item.id === subthreadId);
+    const apply = missing ? await resolveSubthread(subthreadId, request.signal) : undefined;
+    if (!request.live()) return;
+    if (missing && !apply) {
+      toast.error("该子贴已不可用");
+      return;
+    }
     if (!(await closeComposer()) || !request.live()) return;
+    const directory = apply ? apply() : thread;
+    if (!directory) {
+      toast.error("目录已更新，请重新选择");
+      return;
+    }
 
     // 排头目录保留原位，长帖中段和正文搜索则从新正文开头读起。
     pendingBodyRef.current = source === "header" ? null : subthreadId;
@@ -398,7 +411,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     if (sameBody && !targetPostId) return;
     setFloorAuthorSelection(undefined);
     await setContentCoordinate(
-      { post: null, subthread: subthreadId === thread.defaultSubthreadId ? null : subthreadId },
+      { post: null, subthread: subthreadId === directory.defaultSubthreadId ? null : subthreadId },
       source === "search" ? { history: "push", shallow: true } : undefined,
     );
   };
@@ -543,13 +556,19 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
         <ThreadPostSearch
           threadId={thread.id}
           viewerId={user?.id}
-          onClose={() => setIsSearching(false)}
+          onClose={() => {
+            reading.cancelNavigation();
+            setIsSearching(false);
+          }}
+          onQueryChange={reading.cancelNavigation}
           floorOrder={floorOrder}
           onSelect={(post, event) => {
-            if (post.thread.id !== threadId) return;
-            if (post.kind === "BODY" && !thread.subthreads.some((item) => item.id === post.subthread.id)) return;
             event.preventDefault();
             const request = reading.beginNavigation();
+            if (post.thread.id !== threadId) {
+              toast.error("该结果不属于当前主题帖");
+              return;
+            }
             const navigate = post.kind === "BODY"
               ? handleSubthreadChange(post.subthread.id, "search", request)
               : openPost(post, request);

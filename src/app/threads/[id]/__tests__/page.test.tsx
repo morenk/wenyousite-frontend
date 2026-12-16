@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   threadPaused: false,
   threadFetching: false,
   staleDirectory: false,
+  resolveBody: vi.fn(),
   disabledRefetch: vi.fn(),
   targetQuery: vi.fn(),
   parentQuery: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("nuqs", () => {
 });
 
 vi.mock("@/api/hooks/use-thread-detail", () => ({
+  useResolveThreadSubthread: () => mocks.resolveBody,
   useThreadDetail: () => {
     React.useEffect(() => { mocks.mount(); }, []);
     return {
@@ -181,8 +183,15 @@ vi.mock("@/components/thread/floor-list", () => ({
   ),
 }));
 vi.mock("@/components/thread/thread-post-search", () => ({
-  ThreadPostSearch: ({ onSelect }: { onSelect: (post: unknown, event: React.MouseEvent) => void }) => (
+  ThreadPostSearch: ({ onSelect, onClose, onQueryChange }: {
+    onSelect: (post: unknown, event: React.MouseEvent) => void;
+    onClose: () => void;
+    onQueryChange: () => void;
+  }) => (
     <>
+      <button onClick={onClose}>关闭搜索</button>
+      <button onClick={onQueryChange}>换词搜索</button>
+      <button onClick={(event) => onSelect({ ...targetFloor, thread: { id: "other" } }, event)}>异帖结果</button>
       <button onClick={(event) => onSelect(targetFloor, event)}>楼层搜索结果</button>
       <button onClick={(event) => onSelect({ ...targetFloor, kind: "BODY" }, event)}>正文搜索结果</button>
       <button onClick={(event) => onSelect({ ...targetFloor, id: "reply-9", parentPostId: targetFloor.id }, event)}>回复搜索结果</button>
@@ -246,6 +255,8 @@ function floorsResult(subthreadId?: string) {
 describe("主题详情精确楼层阅读态", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.resolveBody.mockReset();
+    mocks.closeComposer.mockReset().mockResolvedValue(true);
     mocks.authInitialized = true;
     mocks.threadPaused = false;
     mocks.threadFetching = false;
@@ -442,6 +453,63 @@ describe("主题详情精确楼层阅读态", () => {
       { post: null, subthread: "sub-2" }, { history: "push", shallow: true },
     );
     expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+
+  test.each(["异帖结果", "正文搜索结果"])("%s 归属未核实时拦住原链接，保留搜索和手稿", async (label) => {
+    initialPostId = null;
+    mocks.staleDirectory = true;
+    mocks.resolveBody.mockResolvedValueOnce(undefined);
+    render(<ThreadDetailPage />);
+    fireEvent.click(screen.getByText("搜索本帖"));
+    await act(async () => { expect(fireEvent.click(screen.getByText(label))).toBe(false); });
+    expect(mocks.resolveBody).toHaveBeenCalledTimes(label === "异帖结果" ? 0 : 1);
+    expect(mocks.closeComposer).not.toHaveBeenCalled();
+    expect(mocks.setCoordinate).not.toHaveBeenCalled();
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  test.each([false, true])("搜索命中新目录，先验证再申请关闭，允许离开为 %s", async (allowed) => {
+    initialPostId = null;
+    mocks.staleDirectory = true;
+    const apply = vi.fn(() => {
+      mocks.staleDirectory = false;
+      return { defaultSubthreadId: "sub-1" };
+    });
+    mocks.resolveBody.mockResolvedValueOnce(apply);
+    mocks.closeComposer.mockResolvedValueOnce(allowed);
+    render(<ThreadDetailPage />);
+    fireEvent.click(screen.getByText("搜索本帖"));
+    await act(async () => { expect(fireEvent.click(screen.getByText("正文搜索结果"))).toBe(false); });
+    expect(mocks.resolveBody).toHaveBeenCalledWith("sub-2", expect.any(AbortSignal));
+    expect(mocks.closeComposer).toHaveBeenCalledOnce();
+    expect(apply).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    expect(mocks.setCoordinate).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    if (allowed) {
+      expect(mocks.setCoordinate).toHaveBeenCalledWith(
+        { post: null, subthread: "sub-2" }, { history: "push", shallow: true },
+      );
+      await waitFor(() => expect(screen.getByText("剧情子贴")).toHaveFocus());
+    } else {
+      expect(screen.getByText("正文搜索结果")).toBeInTheDocument();
+    }
+  });
+
+  test.each(["关闭搜索", "换词搜索"])("%s 中断慢目录验证，迟到结果不关闭编辑器或改地址", async (action) => {
+    initialPostId = null;
+    mocks.staleDirectory = true;
+    let resolve!: (apply: () => void) => void;
+    const apply = vi.fn();
+    mocks.resolveBody.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    render(<ThreadDetailPage />);
+    fireEvent.click(screen.getByText("搜索本帖"));
+    fireEvent.click(screen.getByText("正文搜索结果"));
+    fireEvent.click(screen.getByText(action));
+    expect(mocks.resolveBody.mock.calls[0]?.[1].aborted).toBe(true);
+    await act(async () => { resolve(apply); });
+    expect(apply).not.toHaveBeenCalled();
+    expect(mocks.closeComposer).not.toHaveBeenCalled();
+    expect(mocks.setCoordinate).not.toHaveBeenCalled();
   });
 
   test.each(["正文搜索结果", "回复搜索结果"])("编辑器拒绝离开时 %s 不关闭搜索或离页", async (label) => {

@@ -125,6 +125,45 @@ describe("DiscussionTargetMask", () => {
     expect(focus).not.toHaveBeenCalled();
   });
 
+  test("定位中只有背景锁定，输入框、对话框、菜单和组合输入仍能操作", () => {
+    renderMask({ isLoading: true });
+    render(<>
+      <input aria-label="搜索词" />
+      <div role="dialog"><button>跳转</button></div>
+      <div role="listbox"><div role="option" aria-selected="false">发言者</div></div>
+      <div contentEditable suppressContentEditableWarning><span>编辑文本</span></div>
+    </>);
+    for (const node of [screen.getByRole("textbox"), screen.getByRole("button", { name: "跳转" }),
+      screen.getByRole("option"), screen.getByText("编辑文本")]) {
+      for (const key of [" ", "ArrowDown", "Home", "End"]) {
+        expect(fireEvent.keyDown(node, { key })).toBe(true);
+      }
+      expect(fireEvent.wheel(node, { deltaY: 120 })).toBe(true);
+      expect(fireEvent.touchMove(node)).toBe(true);
+    }
+    expect(fireEvent.keyDown(document.body, { key: " ", isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "Home", ctrlKey: true })).toBe(true);
+    const zoom = new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true });
+    Object.defineProperty(zoom, "ctrlKey", { value: true });
+    expect(document.body.dispatchEvent(zoom)).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "PageDown" })).toBe(false);
+    expect(fireEvent.wheel(document.body, { deltaY: 100 })).toBe(false);
+    expect(fireEvent.touchMove(document.body)).toBe(false);
+  });
+
+  test("定位完成时不能把搜索对话框内的按钮焦点抢走", () => {
+    render(<div role="dialog"><button>关闭搜索</button></div>);
+    renderMask({
+      loadedIds: ["target-2"], hasNextPage: false,
+      children: <div id="post-target-2" tabIndex={-1}>定位行</div>,
+    });
+    const close = screen.getByRole("button", { name: "关闭搜索" });
+    close.focus();
+    act(() => mocks.onStable?.());
+    act(() => vi.advanceTimersByTime(100));
+    expect(close).toHaveFocus();
+  });
+
   test("遮罩期间已聚焦外部输入框，揭开后保留输入位置", () => {
     render(<input aria-label="正在输入" />);
     renderMask({

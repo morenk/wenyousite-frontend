@@ -13,6 +13,16 @@ import { PageShell } from "@/components/layout/page-shell";
 
 type TargetPhase = "locating" | "revealed";
 
+const interactiveSurface = [
+  "input", "textarea", "select", '[contenteditable]:not([contenteditable="false"])',
+  '[role="textbox"]', '[role="searchbox"]', '[role="combobox"]',
+  '[role="dialog"]', '[role="alertdialog"]', '[role="menu"]', '[role="listbox"]',
+].join(",");
+
+function isInteracting(target: EventTarget | null) {
+  return Boolean((target instanceof Element ? target : document.activeElement)?.closest(interactiveSurface));
+}
+
 interface DiscussionTargetMaskProps {
   targetId?: string;
   activationKey?: string | number;
@@ -148,7 +158,7 @@ export function DiscussionTargetMask({
   }, [masked, onMaskChange]);
   useEffect(() => {
     if (!targetId || phase !== "revealed") return;
-    if (document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (isInteracting(document.activeElement)) return;
     const controller = new AbortController();
     let waited = false;
     const focus = () => {
@@ -182,7 +192,7 @@ export function DiscussionTargetMask({
   useEffect(() => {
     if (!recoverable || !recovery.current) return;
     const actions = recovery.current;
-    if (document.activeElement?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) return;
+    if (isInteracting(document.activeElement)) return;
     const rect = actions.getBoundingClientRect();
     const dock = document.querySelector('[data-slot="floating-composer-dock"]');
     const bottom = dock?.getBoundingClientRect().top ?? window.innerHeight;
@@ -196,11 +206,18 @@ export function DiscussionTargetMask({
 
   useEffect(() => {
     if (!masked || recoverable) return;
-    const preventScroll = (event: Event) => event.preventDefault();
+    // 只锁阅读背景。搜索、菜单、编辑器与浏览器缩放保留原生交互。
+    const preventScroll = (event: WheelEvent | TouchEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || isInteracting(event.target)) return;
+      if ("touches" in event && event.touches.length > 1) return;
+      event.preventDefault();
+    };
     const preventScrollKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (!["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) return;
-      const activeTag = document.activeElement?.tagName;
-      if (event.key === " " && (activeTag === "BUTTON" || activeTag === "A")) return;
+      if (isInteracting(event.target)) return;
+      const node = event.target instanceof Element ? event.target : document.activeElement;
+      if (event.key === " " && node?.closest('button, a, [role="button"]')) return;
       event.preventDefault();
     };
     window.addEventListener("wheel", preventScroll, { passive: false });

@@ -1,7 +1,7 @@
 /** 获取主题帖详情 API hook */
 
 import { useAuth } from "@/lib/auth";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components } from "@/api/types";
@@ -59,17 +59,40 @@ export function normalizeThreadDetail(raw: RawThreadDetail): ThreadDetail {
   };
 }
 
+async function fetchThreadDetail(threadId: string, signal?: AbortSignal) {
+  const { data, error } = await apiClient.GET("/api/v1/threads/{id}", {
+    params: { path: { id: threadId } },
+    ...(signal && { signal }),
+  });
+  if (error) throw error;
+  if (!data) throw new Error("主题帖详情响应为空");
+  return normalizeThreadDetail(data.data);
+}
+
+/** 仅处理搜索命中新子贴的情况。先独立复核，等编辑器允许离开后再提交新目录。 */
+export function useResolveThreadSubthread(threadId: string) {
+  const client = useQueryClient();
+  const key = queryKeys.threads.detailForViewer(threadId, useViewerScope());
+  return async (id: string, signal: AbortSignal) => {
+    const before = client.getQueryData<ThreadDetail>(key);
+    const detail = await fetchThreadDetail(threadId, signal);
+    const includesTarget = (value?: ThreadDetail) => value?.id === threadId &&
+      value.subthreads.some((item) => item.id === id && item.threadId === threadId);
+    if (signal.aborted || !includesTarget(detail)) return;
+    return () => {
+      if (signal.aborted) return;
+      // 等待用户决定期间可能已重取、删除或编辑，不用旧响应覆盖这些变更。
+      const current = client.getQueryData<ThreadDetail>(key);
+      if (!current || current !== before) return includesTarget(current) ? current : undefined;
+      return client.setQueryData<ThreadDetail>(key, detail);
+    };
+  };
+}
+
 export function threadDetailQueryOptions(threadId: string, viewerScope = "anonymous") {
   return {
     queryKey: queryKeys.threads.detailForViewer(threadId, viewerScope),
-    queryFn: async () => {
-      const { data, error } = await apiClient.GET("/api/v1/threads/{id}", {
-        params: { path: { id: threadId } },
-      });
-      if (error) throw error;
-      if (!data) throw new Error("主题帖详情响应为空");
-      return normalizeThreadDetail(data.data);
-    },
+    queryFn: () => fetchThreadDetail(threadId),
     staleTime: THREAD_DETAIL_STALE_TIME,
     refetchOnMount: "always" as const,
     retry: shouldRetryContentQuery,

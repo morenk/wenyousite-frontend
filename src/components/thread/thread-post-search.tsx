@@ -21,6 +21,7 @@ interface ThreadPostSearchProps {
   viewerId?: string;
   onClose: () => void;
   onSelect?: PostSearchSelection;
+  onQueryChange?: () => void;
   floorOrder?: FloorOrder;
 }
 
@@ -29,6 +30,7 @@ export function ThreadPostSearch({
   viewerId,
   onClose,
   onSelect,
+  onQueryChange,
   floorOrder,
 }: ThreadPostSearchProps) {
   const field = useRef<HTMLInputElement>(null);
@@ -40,6 +42,7 @@ export function ThreadPostSearch({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    onQueryChange?.();
     setKeyword(input.trim());
   };
 
@@ -58,7 +61,10 @@ export function ThreadPostSearch({
                 aria-label="搜索本帖楼层关键词"
                 placeholder="搜本帖，至少 2 个字符"
                 value={input}
-                onChange={(event) => setInput(event.target.value)}
+                onChange={(event) => {
+                  onQueryChange?.();
+                  setInput(event.target.value);
+                }}
                 className="min-w-0 flex-1"
               />
               <Button type="submit" className="px-3">搜索</Button>

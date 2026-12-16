@@ -590,6 +590,51 @@ test.describe("公开浏览的单页式导航体验", () => {
     expect(routeRequests).toEqual([]);
   });
 
+  test("搜索新子贴先核对目录，目标不可用时留在原页，重试命中只跳一次", async ({ page }) => {
+    let published = false;
+    let detailReads = 0;
+    await mockPublicBrowsing(page, 0, (index) => {
+      detailReads++;
+      const thread = makeMultiSubthreadDetail(index);
+      return published ? thread : { ...thread, subthreads: thread.subthreads.slice(0, 1) };
+    });
+    const result = {
+      ...makePostDetail(1),
+      id: "body-spa-subthread-1-plot",
+      kind: "BODY",
+      floorNumber: null,
+      subthread: { id: "spa-subthread-1-plot", title: "剧情区" },
+      content: "新章节的故事",
+    };
+    await page.route("**/api/v1/threads/spa-thread-1/search/posts*", (route) =>
+      fulfill(route, [result], { cursor: null, hasMore: false }));
+    await page.goto("/threads/spa-thread-1?order=NEWEST");
+    await expect(page.getByText("主帖正文", { exact: true })).toBeVisible();
+    const initial = page.url();
+    const firstReads = detailReads;
+    await page.getByRole("button", { name: "搜索本帖楼层", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "搜索本帖内容" });
+    const search = dialog.getByRole("searchbox");
+    await search.fill("新章节");
+    await search.press("Enter");
+    const link = dialog.getByRole("link", { name: /新章节的故事/ });
+    await link.click();
+    await expect(page.getByText("该子贴已不可用", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(initial);
+    await expect(search).toHaveValue("新章节");
+    expect(detailReads).toBe(firstReads + 1);
+    published = true;
+    await link.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "剧情区", exact: true })).toBeFocused();
+    await expect(page).toHaveURL((url) => url.searchParams.get("subthread") === result.subthread.id &&
+      url.searchParams.get("order") === "NEWEST");
+    expect(detailReads).toBe(firstReads + 2);
+    await page.goBack();
+    await expect(page).toHaveURL(initial);
+    await expect(page.getByText("主帖正文", { exact: true })).toBeVisible();
+  });
+
   test("仅一层时免去筛选、排序与跳号，也不请求候选发言者", async ({ page }) => {
     const authorRequests: string[] = [];
     page.on("request", (request) => {

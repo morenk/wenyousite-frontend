@@ -69,6 +69,15 @@ describe("ThreadPostSearch", () => {
 
   afterEach(() => cleanup());
 
+  test("编辑或重新提交关键词时取消上一次选择", async () => {
+    const onQueryChange = vi.fn();
+    render(<ThreadPostSearch threadId="t1" onClose={vi.fn()} onQueryChange={onQueryChange} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "新词" } });
+    expect(onQueryChange).toHaveBeenCalledOnce();
+    fireEvent.submit(screen.getByRole("search"));
+    expect(onQueryChange).toHaveBeenCalledTimes(2);
+  });
+
   test("短词提交只显示友好提示且不启用请求", async () => {
     const user = userEvent.setup();
     render(<ThreadPostSearch threadId="t1" onClose={vi.fn()} />);
