@@ -1,6 +1,7 @@
 "use client";
 
-import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type MouseEvent } from "react";
+import { Suspense, useDeferredValue, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { lazyWithRetry } from "@/components/shared/lazy-with-retry";
 import { useMe } from "@/api/hooks/use-me";
 import { UsernameEdit } from "@/components/user/username-edit";
 import {
@@ -9,26 +10,34 @@ import {
   PrivacyEditor,
   privacyFields,
 } from "@/components/user/profile-settings-editors";
-import { SettingsGroup, SettingsRow } from "@/components/user/settings-controls";
+import { SettingsDialog, SettingsGroup, SettingsRow, type SettingsDialogProps } from "@/components/user/settings-controls";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { ProfileCover } from "@/components/user/profile-cover";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadError } from "@/components/shared/load-error";
 
+function settingLoadError({ onClose, returnFocus }: Pick<SettingsDialogProps, "onClose" | "returnFocus">, action: ReactNode) {
+  return (
+    <SettingsDialog title="此项设置加载失败" onClose={onClose} returnFocus={returnFocus}>
+      <div className="flex justify-end">{action}</div>
+    </SettingsDialog>
+  );
+}
+
 // 首屏只展示摘要，裁剪、工具栏和账号管理随对应入口加载。
-const AvatarUploader = lazy(async () => ({
+const AvatarUploader = lazyWithRetry(async () => ({
   default: (await import("@/components/user/avatar-uploader")).AvatarUploader,
-}));
-const ProfileCoverUploader = lazy(async () => ({
+}), settingLoadError);
+const ProfileCoverUploader = lazyWithRetry(async () => ({
   default: (await import("@/components/user/profile-cover-uploader")).ProfileCoverUploader,
-}));
-const EditorToolbarSettings = lazy(async () => ({
+}), settingLoadError);
+const EditorToolbarSettings = lazyWithRetry(async () => ({
   default: (await import("@/components/user/editor-toolbar-settings")).EditorToolbarSettings,
-}));
-const AccountSecurityPanel = lazy(async () => ({
+}), settingLoadError);
+const AccountSecurityPanel = lazyWithRetry(async () => ({
   default: (await import("@/components/user/account-security-panel")).AccountSecurityPanel,
-}));
+}), settingLoadError);
 
 type Editor =
   | "toolbar"

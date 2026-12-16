@@ -1,6 +1,7 @@
 "use client";
 
-import { createRef, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { createRef, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazyWithRetry } from "@/components/shared/lazy-with-retry";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useBookmarkFolders, type BookmarkFolderKind } from "@/api/hooks/use-bookmark-folders";
 import { useMomentBookmarks } from "@/api/hooks/use-moments";
@@ -16,7 +17,15 @@ import { BookmarkList } from "@/components/user/bookmark-list";
 import { useAuth } from "@/lib/auth";
 
 // 默认主题帖页不加载动态瀑布流。切换时数据请求与组件加载同时开始。
-const BookmarkMomentList = lazy(() => import("@/components/user/bookmark-moment-list"));
+const BookmarkMomentList = lazyWithRetry(
+  () => import("@/components/user/bookmark-moment-list"),
+  (_, action) => (
+    <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-sm">
+      动态收藏加载失败
+      {action}
+    </div>
+  ),
+);
 
 export default function BookmarksPage() {
   const { user } = useAuth();

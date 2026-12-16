@@ -6,8 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { UserMe } from "@/api/hooks/use-me";
 
-const { mockMe, mutateAsync } = vi.hoisted(() => ({
-  mockMe: vi.fn(), mutateAsync: vi.fn(),
+const { mockMe, mutateAsync, loadProfileCover } = vi.hoisted(() => ({
+  mockMe: vi.fn(), mutateAsync: vi.fn(), loadProfileCover: vi.fn(),
 }));
 
 vi.mock("@/api/hooks/use-me", () => ({
@@ -41,7 +41,10 @@ vi.mock("@/components/user/avatar-uploader", () => ({
 }));
 
 vi.mock("@/components/user/profile-cover-uploader", () => ({
-  ProfileCoverUploader: () => <div data-testid="profile-cover-uploader" />,
+  get ProfileCoverUploader() {
+    loadProfileCover();
+    return function MockProfileCoverUploader() { return <div data-testid="profile-cover-uploader" />; };
+  },
 }));
 
 vi.mock("sonner", () => ({
@@ -128,6 +131,24 @@ describe("设置首页", () => {
     fireEvent.click(screen.getByRole("button", { name: "头像" }));
     expect(await screen.findByTestId("avatar-uploader")).toBeInTheDocument();
     expect(screen.queryByTestId("profile-cover-uploader")).not.toBeInTheDocument();
+  });
+
+  test("主页背景组件下载失败时可关闭并继续编辑其他设置，返回后可原地重试", async () => {
+    loadProfileCover.mockImplementationOnce(() => { throw new Error("下载失败"); });
+    render(<ProfileEditForm />, { wrapper: createWrapper() });
+    const cover = screen.getByRole("button", { name: "主页背景" });
+    expect(loadProfileCover).not.toHaveBeenCalled();
+    fireEvent.click(cover);
+    const failure = await screen.findByRole("dialog", { name: "此项设置加载失败" });
+    fireEvent.click(within(failure).getByRole("button", { name: "关闭此项设置加载失败" }));
+    await waitFor(() => expect(cover).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "个人简介" }));
+    expect(await screen.findByRole("textbox", { name: "个人简介" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(cover);
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    expect(await screen.findByTestId("profile-cover-uploader")).toBeInTheDocument();
   });
 
   test("简介回填并按 Unicode 字符计数，未修改时不能保存", () => {
