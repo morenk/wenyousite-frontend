@@ -257,6 +257,18 @@ test.describe("楼层编辑与删除", () => {
     await expect(editor).toContainText("未保存的最后一字");
 
     const dialog = page.getByRole("alertdialog", { name: "放弃未提交内容" });
+    let logoutRequests = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/auth/logout") logoutRequests++;
+    });
+    await page.getByRole("button", { name: "退出", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toContainText("未保存的最后一字");
+    await expect(page).toHaveURL(sorted);
+    expect(logoutRequests).toBe(0);
+
     await page.evaluate(() => history.back());
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL(sorted);
@@ -276,6 +288,7 @@ test.describe("楼层编辑与删除", () => {
     await expect(sort).toContainText("最新在前");
     await expect(editor).toHaveCount(0);
     await expect(page.getByText("未保存的最后一字", { exact: false })).toHaveCount(0);
+    expect(logoutRequests).toBe(0);
   });
 
   test("作者编辑楼层正文", async ({ page }) => {

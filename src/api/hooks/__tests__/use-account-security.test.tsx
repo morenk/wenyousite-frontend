@@ -1,8 +1,8 @@
 /** 账号安全 hooks 测试：登录终端、黑名单与注销账号 */
 
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import {
   useAccountSessions,
@@ -37,6 +37,21 @@ describe("账号安全 hooks", () => {
   beforeEach(() => {
     mockGET.mockReset();
     mockDELETE.mockReset();
+  });
+
+  test("确认注销时断网直接失败，恢复连接不再执行旧确认", async () => {
+    const { result } = renderHook(() => useDeleteAccount(), { wrapper: createWrapper() });
+    const online = onlineManager.isOnline();
+    mockDELETE.mockRejectedValueOnce(new TypeError("offline"));
+    onlineManager.setOnline(false);
+    try {
+      act(() => result.current.mutate());
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(result.current.isPaused).toBe(false);
+    } finally {
+      await act(async () => { onlineManager.setOnline(online); });
+    }
+    expect(mockDELETE).toHaveBeenCalledOnce();
   });
 
   test("加载活跃登录终端", async () => {

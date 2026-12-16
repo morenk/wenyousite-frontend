@@ -4,21 +4,20 @@
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { toast } from "sonner";
 import { useChangePassword } from "@/api/hooks/use-auth-actions";
 import { getApiErrorMessage } from "@/api/errors";
 import {
   changePasswordSchema,
   type ChangePasswordFormData,
 } from "@/lib/validations/auth";
-import { useAuth } from "@/lib/auth";
+import { useSettingsActionScope } from "./use-settings-action-scope";
 import { useSettingsLeaveGuard } from "./use-settings-leave-guard";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { PasswordInput } from "@/components/ui/password-input";
 
 export function ChangePasswordForm() {
-  const { logout } = useAuth();
+  const begin = useSettingsActionScope();
   const changePassword = useChangePassword();
   const {
     register,
@@ -34,16 +33,18 @@ export function ChangePasswordForm() {
   useSettingsLeaveGuard(isDirty, busy);
 
   const onSubmit = async (values: ChangePasswordFormData) => {
+    const scope = begin();
+    if (!scope) return;
     try {
       await changePassword.mutateAsync({
         oldPassword: values.oldPassword,
         newPassword: values.newPassword,
       });
-      toast.success("密码已修改，请重新登录");
-      // 后端已吊销全部 refresh token，所有登录终端强制退出
-      logout({ redirectTo: "/login" });
+      scope.endSession("/login", "密码已修改，请重新登录");
     } catch (err) {
-      setError("root", { message: getApiErrorMessage(err, "修改失败，请稍后重试") });
+      if (scope.isCurrent()) setError("root", { message: getApiErrorMessage(err, "修改失败，请稍后重试") });
+    } finally {
+      scope.dispose();
     }
   };
 

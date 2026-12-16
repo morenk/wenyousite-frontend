@@ -1,6 +1,7 @@
 /** 账号安全 API hooks：登录终端、黑名单和账号注销 */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { accountWriteOptions } from "./account-write-options";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components } from "@/api/types";
@@ -43,6 +44,7 @@ export function useAccountSessions(userId?: string) {
 export function useRevokeSession(userId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    ...accountWriteOptions,
     mutationFn: async (sessionId: string) => {
       const { data, error } = await apiClient.DELETE("/api/v1/auth/sessions/{id}", {
         params: { path: { id: sessionId } },
@@ -75,6 +77,7 @@ export function useBlockedUsers(userId?: string) {
 export function useUnblockUser() {
   const queryClient = useQueryClient();
   return useMutation({
+    ...accountWriteOptions,
     mutationFn: async (userId: string) => {
       const { data, error } = await apiClient.DELETE("/api/v1/users/me/block/{id}", {
         params: { path: { id: userId } },
@@ -89,6 +92,7 @@ export function useUnblockUser() {
 export function useDeleteAccount() {
   const queryClient = useQueryClient();
   return useMutation({
+    ...accountWriteOptions,
     mutationFn: async () => {
       const { data, error } = await apiClient.DELETE("/api/v1/users/me");
       if (error) throw error;

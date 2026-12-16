@@ -5,13 +5,22 @@ type Position = { session: string; index: number };
 type Entry = { position: Position; url: string; state: unknown };
 type Blocker = { isBlocked: () => boolean; request: (replay: () => void) => void };
 const KEY = "__wenyouHistory";
+const blockers = new Set<Blocker>();
+const activeBlocker = () => [...blockers].reverse().find((candidate) => candidate.isBlocked());
+
+/** 退出等非链接操作也必须在产生副作用前完成当前页面的离开检查。 */
+export function requestGuardedAction(proceed: () => void) {
+  const blocker = activeBlocker();
+  if (blocker) blocker.request(proceed);
+  else proceed();
+}
+
 let installed: { addBlocker: (blocker: Blocker) => () => void } | undefined;
 
 export function trackNavigationHistory() {
   if (installed) return installed;
   const session = crypto.randomUUID();
   let current: Entry = { position: { session, index: 0 }, url: location.href, state: history.state };
-  const blockers = new Set<Blocker>();
   let restoring: (() => void) | null = null;
   let replayIndex: number | null = null;
   const push = history.pushState.bind(history);
@@ -54,7 +63,7 @@ export function trackNavigationHistory() {
     const nextUrl = new URL(destination.url);
     const hashOnly = previousUrl.pathname === nextUrl.pathname && previousUrl.search === nextUrl.search;
     const delta = position.index - current.position.index;
-    const blocker = [...blockers].reverse().find((candidate) => candidate.isBlocked());
+    const blocker = activeBlocker();
     const isReplay = replayIndex === position.index;
     replayIndex = null;
     if (!blocker || isReplay || hashOnly || delta === 0) {
