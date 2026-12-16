@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { Dialog, DialogPortal, DialogPopup, DialogTitle } from "@/components/ui/dialog";
-import { copyToolText } from "../clipboard";
+import { copyPlainText } from "../plain-text-clipboard";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -11,7 +11,7 @@ test("共享 Dialog 的真实焦点圈定允许普通复制降级并恢复焦点
   const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
   const done = vi.fn();
   render(<><button>外部按钮</button><Dialog open><DialogPortal><DialogPopup><DialogTitle>复制本地正文</DialogTitle>
-    <button onClick={() => void copyToolText("保留本地正文").then(done)}>复制</button>
+    <button onClick={() => void copyPlainText("保留本地正文").then(done)}>复制</button>
   </DialogPopup></DialogPortal></Dialog></>);
   const dialog = screen.getByRole("dialog");
   const button = screen.getByRole("button", { name: "复制" });

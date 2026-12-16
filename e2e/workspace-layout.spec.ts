@@ -80,7 +80,6 @@ async function expectCompactWorkspaceNav(page: Page) {
     "发现",
     "动态",
     "搜索",
-    "温油工具箱",
     "外观：跟随系统",
     layoutUser.username,
     "退出",
@@ -92,10 +91,40 @@ async function expectCompactWorkspaceNav(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
 }
 
+test("游客访问失效的普通和嵌入书签时，首屏返回站内 404 且主导航可用", async ({ page }) => {
+  await page.route("**/api/v1/auth/refresh", (route) =>
+    route.fulfill({ status: 401, json: { code: 40100, message: "未登录" } }),
+  );
+  for (const url of ["/tools", "/tools/embed"]) {
+    const response = await page.goto(url);
+    expect(response?.status(), url).toBe(404);
+    expect(await response?.text(), url).toContain("没有找到这个页面");
+    const pages = page.getByRole("navigation", { name: "主要页面" });
+    await expect(pages.getByRole("link")).toHaveCount(3);
+    for (const [name, href] of [["发现", "/"], ["动态", "/moments"], ["搜索", "/search"]]) {
+      await expect(pages.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+    }
+    await expect(page.getByRole("button", { name: "打开发布菜单" })).toHaveCount(0);
+  }
+});
+
 test.describe("工作区导航", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await mockWorkspaceSession(page);
+  });
+
+  test("已移除的普通和嵌入链接统一返回站内 404，保留回首页入口", async ({ page }) => {
+    for (const root of ["/tools", "/tools/embed"]) {
+      for (const suffix of ["", "/vertical", "/morse", "/fancy", "/names"]) {
+        const url = root + suffix + (root.endsWith("/embed") ? "?theme=dark" : "");
+        const response = await page.goto(url);
+        expect(response?.status(), url).toBe(404);
+        await expect(page.getByRole("heading", { name: "没有找到这个页面" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "返回首页" })).toHaveAttribute("href", "/");
+        await expect(page.locator('a[href^="/tools"]')).toHaveCount(0);
+      }
+    }
   });
 
   test("创建主题帖在宽屏仍使用图标栏", async ({ page }) => {

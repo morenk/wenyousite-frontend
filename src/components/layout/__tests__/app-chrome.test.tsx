@@ -47,7 +47,7 @@ test("社区与工作区切换持续保留同一右栏与网格", () => {
   const { container, rerender } = render(<AppChrome>内容</AppChrome>);
   const rail = screen.getByRole("complementary", { name: "快捷信息" });
   const grid = container.querySelector('[data-slot="app-chrome"]')?.className;
-  for (const path of ["/bookmarks", "/me", "/messages", "/threads/create", "/tools", "/moments"]) {
+  for (const path of ["/bookmarks", "/me", "/messages", "/threads/create", "/moments"]) {
     mockPathname.mockReturnValue(path);
     rerender(<AppChrome>内容</AppChrome>);
     expect(screen.getByRole("complementary", { name: "快捷信息" })).toBe(rail);
@@ -55,7 +55,7 @@ test("社区与工作区切换持续保留同一右栏与网格", () => {
   }
 });
 
-test.each(["/login", "/station", "/tools/embed", "/tools/embed/vertical"])("%s 不挂主站账户栏或查询", (path) => {
+test.each(["/login", "/station"])("%s 不挂主站账户栏或查询", (path) => {
   mockPathname.mockReturnValue(path);
   render(<AppChrome>内容</AppChrome>);
   expect(screen.queryByRole("complementary")).not.toBeInTheDocument();

@@ -6,7 +6,7 @@ import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { copyToolText } from "@/lib/tools/clipboard";
+import { copyPlainText } from "@/lib/plain-text-clipboard";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { useLikeThread } from "@/api/hooks/use-like-thread";
@@ -120,7 +120,7 @@ export function ThreadDetailHeader({
 
   const handleCopyThreadLink = async () => {
     try {
-      if (!await copyToolText(
+      if (!await copyPlainText(
         `${window.location.origin}/threads/${thread.id}`,
       )) throw new Error("copy failed");
       toast.success("链接已复制");
@@ -131,7 +131,7 @@ export function ThreadDetailHeader({
 
   const handleCopySubthreadLink = async () => {
     try {
-      if (!await copyToolText(
+      if (!await copyPlainText(
         `${window.location.origin}${getSubthreadHref(
           thread.id,
           selectedSubthreadId,

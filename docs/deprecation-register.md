@@ -55,14 +55,20 @@ Web 将后台会话与公共 Bearer 身份隔离，只在管理接口明确返�
 
 Backend `6d1228cd8c128f24860ef99747aa923c461a595a` / API5.36 增加可选能力和绑定字段。旧客户端省略字段保留原绑定；旧后端能力缺失时 Web 不显示输入、不提交新字段。身份顶层仅提供授权状态与可读 postId，本人原绑定供编辑；不保存正文快照。本批不移除旧 single、Markdown5 或任何兼容协议；后端先上线、消费端后上线，回滚消费端仍保留服务端绑定。
 
-## 历史起名静态数据
+## 温油工具箱下线（待验收）
 
-历史姓名以独立 schemaVersion 1 / dataVersion 2026-10-14.1 数据和生成接口兼容新增，普通姓名 v1、11 国词库与全部嵌入路由继续保留。Mobile 仅从已提交 Web SHA 同步历史数据、固定样例与许可证，旧版 App 仍可使用嵌入页。本次无 Backend/OpenAPI、Foundation 视觉契约、数据库或身份权限变化，不新增在线翻译服务、不删除旧协议。回滚 Web 或原生消费者只撤销进阶入口，不修改业务数据；进阶入口默认折叠。格式、来源与确定性消费规则见[历史姓名数据契约](modules/historical-name-data-contract.md)。
+按负责人要求，Web 和移动端同时撤下该功能。Web 移除导航、页面、匿名嵌入和专用词库，旧书签及旧客户端访问 `/tools`、`/tools/embed` 和下级路径均返回站内 404，可返回首页。下列两项为原版本记录，嵌入页的兼容承诺已随功能下线结束。
+
+输入和生成结果仅由本地页面处理，无服务端业务数据需要迁移。正文编辑、骰子和复制链接继续保留。导航单测覆盖游客和登录状态，工作区浏览器测试覆盖普通及嵌入旧链接。需要恢复时可整体回退 Web 下线提交，同步评估移动端入口，无需回滚后端或 Foundation。
+
+### 历史起名静态数据（历史记录）
+
+历史姓名以独立 schemaVersion 1 / dataVersion 2026-10-14.1 数据和生成接口兼容新增，普通姓名 v1、11 国词库与全部嵌入路由继续保留。Mobile 仅从已提交 Web SHA 同步历史数据、固定样例与许可证，旧版 App 仍可使用嵌入页。本次无 Backend/OpenAPI、Foundation 视觉契约、数据库或身份权限变化，不新增在线翻译服务、不删除旧协议。回滚 Web 或原生消费者只撤销进阶入口，不修改业务数据；进阶入口默认折叠。格式、来源与确定性消费规则见[历史姓名数据契约](https://github.com/morenk/wenyousite-frontend/blob/b35fb339b3f41788b34c67fa5b9a76c748d8ad01/docs/modules/historical-name-data-contract.md)。
 
 
-## 进阶起名 v2 兼容
+### 进阶起名 v2 兼容（历史记录）
 
-新增独立 schemaVersion 2 的史实参考与文学创作数据、生成 API 和确定性样例。普通姓名 v1、历史姓名 v1、11 国普通能力与全部嵌入路由保留；Mobile 已按已提交 SHA 同步本地数据。Web 仅替换本轮尚未发布的进阶候选交互，不删除已发布兼容协议。无需 Backend/OpenAPI、Foundation、业务数据迁移或在线服务；回滚消费端只撤销新入口。格式及边界见[进阶姓名数据契约](modules/advanced-name-data-contract.md)。
+新增独立 schemaVersion 2 的史实参考与文学创作数据、生成 API 和确定性样例。普通姓名 v1、历史姓名 v1、11 国普通能力与全部嵌入路由保留；Mobile 已按已提交 SHA 同步本地数据。Web 仅替换本轮尚未发布的进阶候选交互，不删除已发布兼容协议。无需 Backend/OpenAPI、Foundation、业务数据迁移或在线服务；回滚消费端只撤销新入口。格式及边界见[进阶姓名数据契约](https://github.com/morenk/wenyousite-frontend/blob/b35fb339b3f41788b34c67fa5b9a76c748d8ad01/docs/modules/advanced-name-data-contract.md)。
 
 ## 音频文件兼容
 

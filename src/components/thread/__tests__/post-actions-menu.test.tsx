@@ -6,7 +6,7 @@ import { PostActionsMenu } from "../post-actions-menu";
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: null }) }));
 vi.mock("@/components/admin/admin-content-moderation-dialog", () => ({ AdminContentModerationDialog: () => null }));
 const clipboard = vi.hoisted(() => ({ plain: vi.fn(), rich: vi.fn(), payload: vi.fn() }));
-vi.mock("@/lib/tools/clipboard", () => ({ copyToolText: clipboard.plain }));
+vi.mock("@/lib/plain-text-clipboard", () => ({ copyPlainText: clipboard.plain }));
 vi.mock("@/lib/site-clipboard", () => ({ writeSiteClipboardPayload: clipboard.rich, createReaderClipboardPayload: clipboard.payload }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { toast } from "sonner";
