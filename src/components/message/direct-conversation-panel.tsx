@@ -6,6 +6,8 @@ import { elementScroll, useVirtualizer } from "@tanstack/react-virtual";
 import { Archive, ArchiveRestore, ArrowDown, Ban, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
+import { getAuthSnapshot } from "@/lib/auth-store";
+import { readingScrollBehavior } from "@/lib/motion";
 import { useDirectConversation } from "@/api/hooks/use-direct-conversations";
 import { useDirectMessages } from "@/api/hooks/use-direct-messages";
 import { useDirectMessageActions } from "@/api/hooks/use-direct-message-actions";
@@ -26,6 +28,23 @@ import {
 } from "@/lib/direct-message-timeline";
 
 const LATEST_THRESHOLD = 80;
+
+type ReadProgress = {
+  initialTail: string | null;
+  seenId?: string;
+  attempt?: { id: string; refreshedAt: number; failed: boolean };
+};
+
+// 虚拟列表会预渲染视口外的行。只看消息气泡，不把行首的时间戳算作消息。
+function isMessageVisible(log: HTMLElement, index: number) {
+  const row = log.querySelector<HTMLElement>(`[data-index="${index}"]`);
+  const bubble = row?.lastElementChild;
+  if (!bubble) return false;
+  const viewport = log.getBoundingClientRect();
+  const message = bubble.getBoundingClientRect();
+  return Math.min(message.bottom, viewport.bottom, window.innerHeight) > Math.max(message.top, viewport.top, 0)
+    && Math.min(message.right, viewport.right, window.innerWidth) > Math.max(message.left, viewport.left, 0);
+}
 
 export function DirectConversationPanel({ conversationId }: { conversationId: string }) {
   const { user } = useAuth();
@@ -48,10 +67,10 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const showJumpToLatestRef = useRef(false);
   const expectedTopRef = useRef<number | undefined>(undefined);
-  const hasScrolledRef = useRef(false);
-  const activeConversationIdRef = useRef(conversationId);
-  const previousLatestMessageIdRef = useRef<string | undefined>(undefined);
-  const markedReadRef = useRef<string | undefined>(undefined);
+  const activeScopeRef = useRef(targetScope);
+  const previousTailRef = useRef<{ id: string; count: number } | undefined>(undefined);
+  const readProgressRef = useRef<ReadProgress | undefined>(undefined);
+  const checkReadRef = useRef<(() => void) | undefined>(undefined);
 
   const conversation = conversationQuery.data;
   const historyOffset = history.hasNextPage ? 1 : 0;
@@ -84,6 +103,7 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
     expectedTopRef.current = end;
     if (following && end - log.scrollTop > 1) log.scrollTop = end;
     setJumpToLatestVisibility(end - log.scrollTop > LATEST_THRESHOLD);
+    checkReadRef.current?.();
   }, [setJumpToLatestVisibility]);
   // Virtualizer owns mutable measurement functions; it already performs its own render minimization.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -104,7 +124,12 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
   });
 
   // 虚拟列表完成测量、输入框换行或视口变高时，滚动范围可能改变而不触发 scroll。
-  const { containerRef } = messageVirtualizer;
+  const { containerRef, measureElement } = messageVirtualizer;
+  const measureMessage = useCallback((row: HTMLDivElement | null) => {
+    measureElement(row);
+    // 虚拟行可能比容器晚一帧挂载，且不再改变滚动区域高度。
+    if (row) checkReadRef.current?.();
+  }, [measureElement]);
   const attachTimeline = useCallback((timeline: HTMLDivElement | null) => {
     containerRef(timeline);
     if (!timeline || !timeline.parentElement || typeof ResizeObserver === "undefined") return;
@@ -134,27 +159,32 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
   const latestMessage = timelineReady ? history.messages.at(-1) : undefined;
   const latestMessageId = latestMessage?.id;
   useLayoutEffect(() => {
-    if (activeConversationIdRef.current !== conversationId) {
-      activeConversationIdRef.current = conversationId;
-      hasScrolledRef.current = false;
-      previousLatestMessageIdRef.current = undefined;
+    if (activeScopeRef.current !== targetScope) {
+      activeScopeRef.current = targetScope;
+      previousTailRef.current = undefined;
       expectedTopRef.current = undefined;
-      markedReadRef.current = undefined;
+      readProgressRef.current = undefined;
       setJumpToLatestVisibility(false);
     }
     if (!latestMessageId) return;
-    const isInitialScroll = !hasScrolledRef.current;
-    const isNewOwnMessage = previousLatestMessageIdRef.current !== latestMessageId
-      && latestMessage?.senderId === user?.id;
-
-    if (isInitialScroll || isNewOwnMessage) {
-      messageVirtualizer.scrollToEnd({ behavior: isInitialScroll ? "auto" : "smooth" });
+    const previous = previousTailRef.current;
+    const pending = latestMessage?.deliveryState === "sending" || latestMessage?.deliveryState === "uploading";
+    const appended = previous && history.messages.length > previous.count;
+    const log = scrollContainerRef.current;
+    if (!previous) {
+      messageVirtualizer.scrollToEnd({ behavior: "auto" });
+      setJumpToLatestVisibility(false);
+    } else if (log && previous.id !== latestMessageId && latestMessage?.senderId === user?.id &&
+      (pending || (appended && !showJumpToLatestRef.current))) {
+      // 回执只替换临时 ID。按本次滚动距离落点，避免迟到的来信插入时继续追踪原行号。
+      messageVirtualizer.scrollToOffset(log.scrollHeight, { behavior: pending ? readingScrollBehavior() : "auto" });
       setJumpToLatestVisibility(false);
     }
-    hasScrolledRef.current = true;
-    previousLatestMessageIdRef.current = latestMessageId;
+    previousTailRef.current = { id: latestMessageId, count: history.messages.length };
   }, [
-    conversationId,
+    history.messages.length,
+    latestMessage?.deliveryState,
+    targetScope,
     latestMessage?.senderId,
     latestMessageId,
     messageVirtualizer,
@@ -162,17 +192,80 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
     user?.id,
   ]);
 
-  useEffect(() => {
-    if (!timelineReady || !conversation?.unreadCount) return;
-    const latestIncoming = history.messages.findLast((message) => message.senderId !== user?.id);
-    if (!latestIncoming || markedReadRef.current === latestIncoming.id) return;
-    markedReadRef.current = latestIncoming.id;
-    actions.markRead.mutate(latestIncoming.id, {
-      onError: () => {
-        markedReadRef.current = undefined;
-      },
-    });
-  }, [actions.markRead, conversation?.unreadCount, history.messages, timelineReady, user?.id]);
+  const { mutate: markRead, isPending: markingRead } = actions.markRead;
+  const refreshedAt = conversationQuery.dataUpdatedAt;
+  useLayoutEffect(() => {
+    const log = scrollContainerRef.current;
+    if (!log || !timelineReady || conversation?.id !== conversationId || !user?.id) return;
+    // 消息增量可能先于会话未读数到达，甚至落在自己的发送回执之前。
+    // 以首次打开时的已确认尾消息为界，避免把加载的更早记录也当作新增。
+    readProgressRef.current ??= {
+      initialTail: history.messages.findLast((message) => !message.deliveryState)?.id ?? null,
+    };
+    const progress: ReadProgress = readProgressRef.current;
+    if (markingRead) return;
+    const index = history.messages.findLastIndex((message) => message.conversationId === conversationId
+      && message.senderId === otherUserId && message.recipientId === user.id && !message.deliveryState);
+    if (index < 0) return;
+    if (!conversation.unreadCount && progress.initialTail !== null) {
+      const initial = history.messages.findLastIndex((message) => message.id === progress.initialTail);
+      if (initial < 0 || index <= initial) return;
+    }
+    const id = history.messages[index].id;
+    const scope = beginActionScope();
+    let frame: number | undefined;
+    const check = () => {
+      frame = undefined;
+      if (!scope.isCurrent() || getAuthSnapshot().user?.id !== user.id) return;
+      if (document.visibilityState !== "visible" || !log.isConnected || !log.clientHeight || !navigator.onLine) return;
+      const distance = log.scrollHeight - log.clientHeight - log.scrollTop;
+      const last = progress.attempt;
+      if (last?.id === id) {
+        if (!last.failed) return;
+        if (distance > LATEST_THRESHOLD) progress.attempt = undefined;
+        // 重绘和细微滚动都不是重试信号。等待重新到底、恢复前台或会话成功刷新。
+        if (last.refreshedAt === refreshedAt) return;
+      }
+      if (progress.seenId !== id && isMessageVisible(log, index + historyOffset)) progress.seenId = id;
+      if (progress.seenId !== id || distance > 1) return;
+      const attempt = { id, refreshedAt, failed: false };
+      progress.attempt = attempt;
+      markRead(id, { onError: () => { attempt.failed = true; } });
+    };
+    const schedule = () => {
+      if (progress.attempt?.id === id && !progress.attempt.failed) return;
+      if (frame === undefined) frame = window.requestAnimationFrame(check);
+    };
+    const resume = () => {
+      if (document.visibilityState !== "visible") return;
+      if (progress.attempt?.failed) progress.attempt = undefined;
+      schedule();
+    };
+    checkReadRef.current = schedule;
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    schedule();
+    return () => {
+      scope.dispose();
+      checkReadRef.current = undefined;
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
+  }, [
+    beginActionScope,
+    conversation?.id,
+    conversation?.unreadCount,
+    conversationId,
+    history.messages,
+    historyOffset,
+    markRead,
+    markingRead,
+    otherUserId,
+    refreshedAt,
+    timelineReady,
+    user?.id,
+  ]);
 
   const handleRequest = async (action: "ACCEPT" | "DECLINE") => {
     const scope = beginActionScope();
@@ -394,7 +487,7 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
                   <div
                     key={virtualRow.key}
                     data-index={virtualRow.index}
-                    ref={messageVirtualizer.measureElement}
+                    ref={measureMessage}
                     className="absolute left-0 top-0 w-full"
                   >
                     {showTime && now > 0 && (
@@ -433,6 +526,7 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
               // correct its target. Land once, then let appended messages follow at end.
               messageVirtualizer.scrollToEnd({ behavior: "auto" });
               setJumpToLatestVisibility(false);
+              checkReadRef.current?.();
               void history.refetchLatest();
             }}
           >

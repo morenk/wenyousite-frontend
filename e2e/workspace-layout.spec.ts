@@ -158,6 +158,44 @@ test("私聊空首页与首聊页可前进后退，窄窗不遮挡发消息入�
   await expect(guide).toBeInViewport();
 });
 
+test("消息导航 主动退出只回首页，等待时不允许开始新的编辑", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspaceSession(page);
+  const visited: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+  });
+  let requests = 0;
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  await page.route("**/api/v1/auth/logout", async (route) => {
+    requests++;
+    await gate;
+    await route.fulfill({ json: { code: 0, message: "ok", data: null } });
+  });
+  await page.route(/\/api\/v1\/(threads|thread-categories)(\?.*)?$/, (route) =>
+    route.fulfill({ json: { code: 0, message: "ok", data: [], meta: { cursor: null, hasMore: false } } }));
+  await page.goto("/messages");
+  const nav = page.getByRole("complementary", { name: "全局导航" });
+  await nav.getByRole("button", { name: "退出" }).click();
+  try {
+    const pending = page.getByRole("dialog", { name: "正在退出" });
+    await expect(pending).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    await expect(pending).toBeVisible();
+    await expect(nav.getByRole("button", { name: "打开发布菜单" })).toHaveCount(0);
+    await expect.poll(() => requests).toBe(1);
+  } finally {
+    finish();
+  }
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { name: "发现主题帖" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "登录", exact: true })).toBeVisible();
+  expect(visited).not.toContain("/login");
+  expect(requests).toBe(1);
+});
+
 for (const width of [390, 1280]) {
   test(`消息导航 ${width}：保留通知分类，私聊从末条开始且阅读历史时不抢位置`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
@@ -175,7 +213,20 @@ for (const width of [390, 1280]) {
       content: `第 ${index + 1} 条消息，傍晚在码头见。`, media: null, sticker: null, recalledAt: null,
       createdAt: new Date(Date.parse(createdAt) + index * 60_000).toISOString(),
     }));
-    await page.route(/\/api\/v1\/(notifications|direct-conversations)(\/harbor(\/messages)?)?(\?.*)?$/, (route) => {
+    // 已读到 A。先收到本人 C 的发送回执，再返回夹在 A、C 之间的来信 B。
+    const tail = messages.at(-1)!;
+    const incoming = {
+      ...tail, id: "incoming", content: "记得带上地图。", createdAt: "2026-08-06T20:30:00Z",
+    };
+    const sent = {
+      ...tail, id: "sent", senderId: layoutUser.id, recipientId: otherUser.id,
+      content: "我到码头了。", createdAt: "2026-08-06T20:31:00Z",
+    };
+    const afterIds: string[] = [];
+    const readThrough: string[] = [];
+    let releaseUpdates!: () => void;
+    const pendingUpdates = new Promise<void>((resolve) => { releaseUpdates = resolve; });
+    await page.route(/\/api\/v1\/(notifications|direct-conversations)(\/harbor(\/(messages|read))?)?(\?.*)?$/, async (route) => {
       const url = new URL(route.request().url());
       const reply = (data: unknown) => route.fulfill({ json: {
         code: 0, message: "ok", data, meta: { cursor: null, hasMore: false },
@@ -187,7 +238,19 @@ for (const width of [390, 1280]) {
         target: { kind: "post", state: "ACTIVE", threadId: "town", postId: "reply" },
         payload: { schemaVersion: 1, actorName: otherUser.username, action: "mention", preview: "别忘了带地图。" },
       }]);
-      if (url.pathname.endsWith("/messages")) return reply(url.searchParams.has("after") ? [] : messages);
+      if (url.pathname.endsWith("/read")) {
+        readThrough.push(route.request().postDataJSON().throughMessageId);
+        return reply(null);
+      }
+      if (url.pathname.endsWith("/messages")) {
+        if (route.request().method() === "POST") return reply(sent);
+        const after = url.searchParams.get("after");
+        if (!after) return reply(messages);
+        afterIds.push(after);
+        if (after !== tail.id) return reply([]);
+        await pendingUpdates;
+        return reply([incoming, sent]);
+      }
       if (url.pathname.endsWith("/harbor")) return reply(conversation);
       return reply(url.searchParams.get("view") === "ARCHIVED" ? [] : [conversation]);
     });
@@ -208,7 +271,7 @@ for (const width of [390, 1280]) {
     await chat.press("Enter");
     await expect(chat).toHaveAttribute("aria-current", "page");
     const log = page.getByRole("log", { name: "消息记录" });
-    const newest = log.getByText(messages.at(-1)!.content, { exact: true });
+    const newest = log.getByText(tail.content, { exact: true });
     const distance = () => log.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
     await expect(newest).toBeInViewport();
     await expect.poll(distance).toBeLessThanOrEqual(1);
@@ -224,6 +287,26 @@ for (const width of [390, 1280]) {
     await expect.poll(distance).toBeLessThanOrEqual(1);
     await expect(newest).toBeInViewport();
     await expect(jump).toHaveCount(0);
+
+    await expect.poll(() => afterIds).toContain(tail.id);
+    const ownMessage = log.getByText(sent.content, { exact: true });
+    await input.fill(sent.content);
+    await input.press("Enter");
+    await expect(ownMessage).toBeInViewport();
+    await expect(log.getByText("发送中…")).toHaveCount(0);
+    await expect(input).toBeEditable();
+    await expect.poll(distance).toBeLessThanOrEqual(1);
+    await log.evaluate((node) => { node.scrollTop = 0; });
+    await expect(jump).toBeVisible();
+    releaseUpdates();
+    await expect.poll(() => afterIds).toContain(sent.id);
+    await expect(log.getByText(messages[0].content, { exact: true })).toBeInViewport();
+    await expect(jump).toBeVisible();
+    expect(readThrough).toEqual([]);
+    await jump.click();
+    await expect(log.getByText(incoming.content, { exact: true })).toBeInViewport();
+    await expect(ownMessage).toBeInViewport();
+    await expect.poll(() => readThrough).toEqual([incoming.id]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.goBack();
     await expect(page).toHaveURL(/\/messages$/);

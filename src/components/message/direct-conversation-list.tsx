@@ -132,6 +132,7 @@ export function DirectConversationList({ selectedId, overview = false, children 
     [inboxConversations, requestConversations],
   );
   const hasArchivedFolder = archivedConversations.length > 0;
+  const archiveFailed = !showArchived && !hasArchivedFolder && archivedQuery.isError;
   // 只有私聊首页需要合并空面板。首聊和详情即使列表为空也要保留右栏。
   const singlePane = overview && !showArchived && !mainConversations.length && !hasArchivedFolder;
   const activeQueries = showArchived
@@ -139,7 +140,8 @@ export function DirectConversationList({ selectedId, overview = false, children 
     : [inboxQuery, requestsQuery];
   const visibleQueries = singlePane ? [...activeQueries, archivedQuery] : activeQueries;
   const conversations = showArchived ? archivedConversations : mainConversations;
-  const isLoading = visibleQueries.some((query) => query.isLoading);
+  const isLoading = visibleQueries.some((query) => query.isLoading) ||
+    (!showArchived && !mainConversations.length && archivedQuery.isLoading);
   const isError = visibleQueries.some((query) => query.isError);
   const hasNextPage = activeQueries.some((query) => query.hasNextPage);
   const isFetchingNextPage = activeQueries.some((query) => query.isFetchingNextPage);
@@ -201,13 +203,25 @@ export function DirectConversationList({ selectedId, overview = false, children 
             <p className="font-medium text-foreground">暂无私聊</p>
             <p className="text-pretty text-xs">在对方主页点击「私聊」即可开始对话</p>
           </div>
-        ) : conversations.length === 0 && !hasArchivedFolder ? (
+        ) : conversations.length === 0 && !hasArchivedFolder && !archiveFailed ? (
           <div className="flex flex-col items-center gap-2 px-1 py-10 text-center text-xs text-muted-foreground">
             <Inbox className="h-7 w-7" />
             {showArchived ? "暂无归档会话" : "暂无私聊"}
           </div>
         ) : (
           <div>
+            {archiveFailed && (
+              <button
+                type="button"
+                aria-label="重试加载已归档私聊"
+                disabled={archivedQuery.isFetching}
+                onClick={() => void archivedQuery.refetch()}
+                className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-1 border-b border-border/60 px-3 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[9rem]:justify-center @max-[9rem]:px-1"
+              >
+                <span className="text-xs text-muted-foreground">归档加载失败</span>
+                <span className="text-xs text-brand-strong">重试</span>
+              </button>
+            )}
             {!showArchived && hasArchivedFolder && (
               <button
                 ref={folderButton}

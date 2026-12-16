@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import {
   type InfiniteData,
   type QueryClient,
+  replaceEqualDeep,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -11,30 +12,95 @@ import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import type { operations } from "@/api/types";
 import type { DirectMessage } from "@/lib/direct-message";
+import { canRetryNextPage } from "@/lib/list-query-state";
 
 export type { DirectMessage } from "@/lib/direct-message";
 type DirectMessagesResponse =
-  operations["directConversationsMessages"]["responses"][200]["content"]["application/json"];
+  operations["directConversationsMessages"]["responses"][200]["content"]["application/json"] & {
+    // 只记录服务端历史或 after 已连续读到的末条，本人发送回执可能先于中间的来信到达。
+    syncedThroughId?: string;
+  };
+type History = InfiniteData<DirectMessagesResponse, string | undefined>;
+
+function syncedThrough(page?: DirectMessagesResponse) {
+  return page?.syncedThroughId ?? page?.data.findLast((message: DirectMessage) => !message.deliveryState)?.id;
+}
+
+// 已撤回的同一条消息不能被同批稍后出现的旧副本还原。
+function indexMessages(messages: DirectMessage[]) {
+  const byId = new Map<string, DirectMessage>();
+  for (const message of messages) {
+    if (!byId.get(message.id)?.recalledAt) byId.set(message.id, message);
+  }
+  return byId;
+}
+
+// 续页请求携带发起时的各页快照。提交时合并期间确认的撤回，同时覆盖不同页的重复项。
+// 只替换本次结果中仍有的 ID，不把旧记录或旧分页游标带回新窗口。
+function preserveRecalls(previous: History | undefined, next: History): History {
+  const recalled = new Map<string, DirectMessage>();
+  for (const page of [...(previous?.pages ?? []), ...next.pages]) {
+    for (const message of page.data) {
+      if (message.recalledAt) recalled.set(message.id, message);
+    }
+  }
+  if (!recalled.size) return next;
+  const pages = next.pages.map((page) => {
+    if (!page.data.some((message) => !message.recalledAt && recalled.has(message.id))) return page;
+    return { ...page, data: page.data.map((message) => recalled.get(message.id) ?? message) };
+  });
+  return { ...next, pages };
+}
+
+function shareHistory(previous: unknown, next: unknown) {
+  return replaceEqualDeep(previous, preserveRecalls(previous as History | undefined, next as History));
+}
+
+function updateHistory(
+  client: QueryClient,
+  userId: string | undefined,
+  conversationId: string,
+  update: (history: History) => History,
+) {
+  const queryKey = queryKeys.directMessages.messages(userId, conversationId);
+  const query = client.getQueryCache().find<History>({ queryKey });
+  if (!query?.state.data?.pages.length) return;
+  const current = query.state.data;
+  const next = update(current);
+  if (next === current) return;
+  // 错误态的 setState 和未挂载过时间线的缓存不经过 shareHistory。
+  const data = query.state.status === "error" || query.options.structuralSharing !== shareHistory
+    ? preserveRecalls(current, next) : next;
+  // 增量、撤回对账和本地回执不代表历史读取成功。保留旧页的重试入口或权限错误。
+  if (query.state.status === "error") query.setState({ data });
+  else client.setQueryData(queryKey, data);
+}
 
 export function appendDirectMessageToCache(
   queryClient: QueryClient,
   userId: string | undefined,
   conversationId: string,
   incoming: DirectMessage[],
+  after?: string,
 ) {
   if (incoming.length === 0) return;
-  queryClient.setQueryData<InfiniteData<DirectMessagesResponse, string | undefined>>(
-    queryKeys.directMessages.messages(userId, conversationId),
+  updateHistory(
+    queryClient, userId, conversationId,
     (current) => {
-      if (!current || current.pages.length === 0) return current;
-      const incomingById = new Map(incoming.map((item) => [item.id, item]));
+      const previous = syncedThrough(current.pages[0]);
+      if (after && previous !== after) return current;
+      const incomingById = indexMessages(incoming);
       const known = new Set(current.pages.flatMap((page) => page.data.map((item) => item.id)));
       const next = [...incomingById.values()].filter((item) => !known.has(item.id));
       const pages = current.pages.map((page) => ({
         ...page,
         data: page.data.map((item) => incomingById.get(item.id) ?? item),
       }));
-      pages[0] = { ...pages[0], data: [...pages[0].data, ...next] };
+      pages[0] = {
+        ...pages[0],
+        syncedThroughId: after ? incoming.at(-1)?.id : previous,
+        data: [...pages[0].data, ...next],
+      };
       return { ...current, pages };
     },
   );
@@ -46,24 +112,16 @@ export function reconcileDirectMessagesInCache(
   conversationId: string,
   incoming: DirectMessage[],
 ) {
-  if (incoming.length === 0) return;
-  queryClient.setQueryData<InfiniteData<DirectMessagesResponse, string | undefined>>(
-    queryKeys.directMessages.messages(userId, conversationId),
-    (current) => {
-      if (!current || current.pages.length === 0) return current;
-      const incomingById = new Map(incoming.map((item) => [item.id, item]));
-      return {
-        ...current,
-        pages: current.pages.map((page) => ({
-          ...page,
-          // Reconciliation refreshes mutable state (for example, recalls) on
-          // messages already loaded. Unknown records may be older than the
-          // current history window and must not be appended as new messages.
-          data: page.data.map((item) => incomingById.get(item.id) ?? item),
-        })),
-      };
-    },
-  );
+  // 对账快照可能早于刚重试成功的历史页。只同步已加载记录的撤回状态。
+  const recalled = indexMessages(incoming.filter((message) => message.recalledAt));
+  if (!recalled.size) return;
+  updateHistory(queryClient, userId, conversationId, (current) => ({
+    ...current,
+    pages: current.pages.map((page) => ({
+      ...page,
+      data: page.data.map((item) => recalled.get(item.id) ?? item),
+    })),
+  }));
 }
 
 export function removeDirectMessageFromCache(
@@ -72,9 +130,9 @@ export function removeDirectMessageFromCache(
   conversationId: string,
   messageId: string,
 ) {
-  queryClient.setQueryData<InfiniteData<DirectMessagesResponse, string | undefined>>(
-    queryKeys.directMessages.messages(userId, conversationId),
-    (current) => current && ({
+  updateHistory(
+    queryClient, userId, conversationId,
+    (current) => ({
       ...current,
       pages: current.pages.map((page) => ({
         ...page,
@@ -91,10 +149,9 @@ export function replaceDirectMessageInCache(
   messageId: string,
   replacement: DirectMessage,
 ) {
-  queryClient.setQueryData<InfiniteData<DirectMessagesResponse, string | undefined>>(
-    queryKeys.directMessages.messages(userId, conversationId),
+  updateHistory(
+    queryClient, userId, conversationId,
     (current) => {
-      if (!current || current.pages.length === 0) return current;
       let replaced = false;
       const pages = current.pages.map((page) => ({
         ...page,
@@ -105,7 +162,11 @@ export function replaceDirectMessageInCache(
           return [replacement];
         }),
       }));
-      if (!replaced) pages[0] = { ...pages[0], data: [...pages[0].data, replacement] };
+      pages[0] = {
+        ...pages[0],
+        syncedThroughId: syncedThrough(current.pages[0]),
+        data: replaced ? pages[0].data : [...pages[0].data, replacement],
+      };
       return { ...current, pages };
     },
   );
@@ -115,6 +176,7 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
   const queryClient = useQueryClient();
   const history = useInfiniteQuery({
     queryKey: queryKeys.directMessages.messages(userId, conversationId),
+    structuralSharing: shareHistory,
     queryFn: async ({ pageParam, signal }) => {
       if (!conversationId) throw new Error("缺少会话 ID");
       const { data, error } = await apiClient.GET(
@@ -140,15 +202,8 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
 
   const messages = useMemo<DirectMessage[]>(() => {
     const pages = history.data?.pages ?? [];
-    const seen = new Set<string>();
-    return [...pages]
-      .reverse()
-      .flatMap((page) => page.data)
-      .filter((message) => {
-        if (seen.has(message.id)) return false;
-        seen.add(message.id);
-        return true;
-      })
+    const unique = indexMessages([...pages].reverse().flatMap((page) => page.data));
+    return [...unique.values()]
       // Each API page is chronological, but the cache is also fed by polling
       // and optimistic updates. Keep the rendered timeline chronological even
       // if a future merge source returns an overlapping window.
@@ -159,13 +214,12 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
         return leftTime - rightTime;
       });
   }, [history.data?.pages]);
-  const latestMessageId = messages.findLast((message) => !message.deliveryState)?.id;
+  const after = syncedThrough(history.data?.pages[0]);
+  const canSync = history.isSuccess || canRetryNextPage(history, messages.length);
   const updates = useQuery({
-    // The cursor is part of the query identity: once a batch is merged, start a
-    // fresh request from the new tail instead of reusing data fetched for an old tail.
-    queryKey: queryKeys.directMessages.updates(userId, conversationId, latestMessageId),
+    queryKey: queryKeys.directMessages.updates(userId, conversationId, after),
     queryFn: async ({ signal }) => {
-      if (!conversationId || !latestMessageId) {
+      if (!conversationId || !after) {
         throw new Error("缺少增量消息游标");
       }
       const { data, error } = await apiClient.GET(
@@ -174,7 +228,7 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
           signal: await activeQuerySignal(signal),
           params: {
             path: { id: conversationId },
-            query: { limit: 50, after: latestMessageId },
+            query: { limit: 50, after },
           },
         },
       );
@@ -182,7 +236,7 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
       if (!data) throw new Error("增量消息响应为空");
       return data;
     },
-    enabled: history.isSuccess && !!conversationId && !!userId && !!latestMessageId,
+    enabled: canSync && !!conversationId && !!userId && !!after,
     refetchInterval: (query) => query.state.data?.meta?.hasMore ? 1_000 : 10_000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: "always",
@@ -207,7 +261,7 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
       if (error) throw error;
       return data?.data ?? [];
     },
-    enabled: history.isSuccess && !!conversationId && !!userId,
+    enabled: canSync && !!conversationId && !!userId,
     initialData: [] as DirectMessage[],
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -215,14 +269,15 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
   });
 
   useEffect(() => {
-    if (!conversationId || !updates.data?.data.length) return;
-    appendDirectMessageToCache(queryClient, userId, conversationId, updates.data.data);
-  }, [conversationId, queryClient, updates.data, userId]);
+    // 历史续页会基于请求开始时的快照提交，等它完成再合并这批增量。
+    if (!canSync || history.isFetching || !conversationId || !after || !updates.data?.data.length) return;
+    appendDirectMessageToCache(queryClient, userId, conversationId, updates.data.data, after);
+  }, [canSync, conversationId, history.isFetching, after, queryClient, updates.data, userId]);
 
   useEffect(() => {
-    if (!conversationId || reconciliation.data.length === 0) return;
+    if (!canSync || !conversationId || reconciliation.data.length === 0) return;
     reconcileDirectMessagesInCache(queryClient, userId, conversationId, reconciliation.data);
-  }, [conversationId, queryClient, reconciliation.data, userId]);
+  }, [canSync, conversationId, queryClient, reconciliation.data, userId]);
 
   return {
     ...history,

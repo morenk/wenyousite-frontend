@@ -212,6 +212,30 @@ describe("DirectConversationList", () => {
     expect(screen.queryByRole("button", { name: "请求" })).not.toBeInTheDocument();
   });
 
+  test.each([true, false])("归档首次失败可单独重试，保留主列表和内容区（已有聊天 %s）", async (hasChats) => {
+    const retryArchived = vi.fn();
+    const retryMain = vi.fn();
+    const chat = { id: "c1", otherUser: { id: "u2", username: "林间灯" }, unreadCount: 0 };
+    let folder = query({ data: undefined, isError: true, refetch: retryArchived });
+    mockConversations.mockImplementation((view: string) => view === "ARCHIVED" ? folder : query({
+      data: { pages: [{ data: hasChats && view === "INBOX" ? [chat] : [] }] },
+      refetch: retryMain,
+    }));
+    const page = <DirectConversationList overview={hasChats}>私聊正文</DirectConversationList>;
+    const rendered = render(page);
+    expect(screen.getByText("私聊正文")).toBeVisible();
+    expect(screen.queryByText("暂无私聊")).not.toBeInTheDocument();
+    if (hasChats) expect(screen.getByRole("link", { name: /林间灯/ })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "重试加载已归档私聊" }));
+    expect(retryArchived).toHaveBeenCalledOnce();
+    expect(retryMain).not.toHaveBeenCalled();
+    folder = query({ data: { pages: [{ data: [{ id: "archived" }] }] } });
+    rendered.rerender(<DirectConversationList overview={hasChats}>私聊正文</DirectConversationList>);
+    expect(screen.getByRole("button", { name: /^已归档/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "重试加载已归档私聊" })).not.toBeInTheDocument();
+    if (hasChats) expect(screen.getByRole("link", { name: /林间灯/ })).toBeVisible();
+  });
+
   test("错误态可重试，加载态不展示空文案", async () => {
     const refetch = vi.fn();
     mockConversations.mockImplementation((view: string) => view === "INBOX"
