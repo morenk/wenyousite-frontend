@@ -120,6 +120,14 @@ function useWindow<T extends { id: string }>(scope: Scope, id: string | undefine
   }, [client, filters, id, initialTarget, scope, viewer]);
   useEffect(() => () => releaseWindow.current?.(), []);
 
+  // 手动切序/筛选从普通首屏开始。按号定位和裁剪会改写首个页参，
+  // 只淘汰目标条件下这样的闲置窗口，不影响显式跳号、返回及活跃阅读。
+  const prepareFirstPage = (next: DiscussionFilters) => {
+    if (!id) return;
+    const queryKey = queryKeys[scope].window(id, next, viewer);
+    const cached = client.getQueryData<InfiniteData<DiscussionPage<T>, PageParam>>(queryKey);
+    if (cached?.pageParams[0]) client.removeQueries({ queryKey, exact: true, type: "inactive" });
+  };
   const pages = query.data?.pages ?? [];
   const protects = (candidate?: DiscussionPage<T>) => !!candidate?.data.some((item) => protectedIds.includes(item.id));
   const canNext = pages.length < DISCUSSION_MAX_PAGES || !protects(pages[0]);
@@ -145,7 +153,7 @@ function useWindow<T extends { id: string }>(scope: Scope, id: string | undefine
     return { target: value.target };
   }, [client, context, filters, id, initialTarget, read, scope, viewer]);
   return {
-    ...query, locate, viewerScope: viewer,
+    ...query, locate, prepareFirstPage, viewerScope: viewer,
     total: pages[0]?.window.total ?? 0, maxNumber: pages[0]?.window.maxNumber ?? 0,
     pinnedItems: pages[0]?.window.pinnedItems ?? [],
     hasNextPage: query.hasNextPage && canNext, hasPreviousPage: query.hasPreviousPage && canPrevious,

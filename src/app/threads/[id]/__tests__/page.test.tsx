@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   useFloors: vi.fn(),
   latest: vi.fn(),
   locate: vi.fn(),
+  prepareFirstPage: vi.fn(),
   mount: vi.fn(),
   setCoordinate: vi.fn(),
   routerPush: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("nuqs", () => {
     parseAsStringLiteral: () => parser,
     useQueryStates: () => {
       const [coordinate, setCoordinate] = React.useState({
+        order: "OLDEST",
         post: initialPostId,
         subthread: initialSubthreadId,
       });
@@ -58,7 +60,6 @@ vi.mock("nuqs", () => {
         },
       ];
     },
-    useQueryState: () => ["OLDEST", vi.fn()],
   };
 });
 
@@ -103,7 +104,7 @@ vi.mock("@/api/hooks/use-floors", () => ({
 }));
 
 vi.mock("@/api/hooks/use-discussion-window", () => ({
-  useFloorWindow: (subthreadId?: string) => ({ ...mocks.useFloors(subthreadId), total: 2, maxNumber: 42, pinnedItems: [], viewerScope: "anonymous", locate: mocks.locate, fetchPreviousPage: vi.fn(), hasPreviousPage: false, isFetchingPreviousPage: false }),
+  useFloorWindow: (subthreadId?: string) => ({ ...mocks.useFloors(subthreadId), total: 2, maxNumber: 42, pinnedItems: [], viewerScope: "anonymous", locate: mocks.locate, prepareFirstPage: mocks.prepareFirstPage, fetchPreviousPage: vi.fn(), hasPreviousPage: false, isFetchingPreviousPage: false }),
 }));
 
 vi.mock("@/api/hooks/use-discussion-authors", () => ({
@@ -167,7 +168,10 @@ vi.mock("@/components/thread/subthread-body", () => ({
     <section ref={ref} tabIndex={-1}>{subthread.title}</section>,
 }));
 vi.mock("@/components/thread/floor-list-controls", () => ({
-  FloorListControls: () => <div>楼层控制行</div>,
+  FloorListControls: ({ order, onOrderChange }: { order: string; onOrderChange: (next: string) => void }) => (
+    <button aria-label="楼层排序" aria-pressed={order === "NEWEST"}
+      onClick={() => onOrderChange(order === "NEWEST" ? "OLDEST" : "NEWEST")}>楼层控制行</button>
+  ),
 }));
 vi.mock("@/components/thread/floor-list", () => ({
   FloorList: ({ floors, isLoading, targetFloorId, onTargetRetry }: {
@@ -276,6 +280,38 @@ describe("主题详情精确楼层阅读态", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  test("精确楼层切序只写一次历史，清除旧目标并保留实际子贴", async () => {
+    render(<ThreadDetailPage />);
+    const body = screen.getByText("剧情子贴");
+    fireEvent.click(screen.getByRole("button", { name: "楼层排序" }));
+    await waitFor(() => expect(mocks.setCoordinate).toHaveBeenCalledWith(
+      { order: "NEWEST", post: null, subthread: "sub-2" },
+      { history: "push", shallow: true },
+    ));
+    expect(mocks.setCoordinate).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("floor-list")).not.toHaveAttribute("data-target");
+    expect(screen.getByRole("button", { name: "楼层排序" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("剧情子贴")).toBe(body);
+    expect(mocks.mount).toHaveBeenCalledOnce();
+    expect(mocks.prepareFirstPage).toHaveBeenCalledWith({ order: "NEWEST" });
+    expect(mocks.locate).not.toHaveBeenCalled();
+
+    // 再进入同一精确链接时仍要重新校验，不能沿用刚才的阅读区。
+    fireEvent.click(screen.getByText("跳到最新发言"));
+    await waitFor(() => expect(mocks.mount).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("floor-list")).toHaveAttribute("data-target", "floor-42");
+  });
+
+  test("编辑器拒绝关闭时切序不改定位、URL 或窗口", async () => {
+    mocks.closeComposer.mockResolvedValue(false);
+    render(<ThreadDetailPage />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "楼层排序" })));
+    expect(mocks.closeComposer).toHaveBeenCalledOnce();
+    expect(mocks.setCoordinate).not.toHaveBeenCalled();
+    expect(mocks.prepareFirstPage).not.toHaveBeenCalled();
+    expect(screen.getByTestId("floor-list")).toHaveAttribute("data-target", "floor-42");
   });
 
   test("正文、排序和回复串共用不透明的主题阅读底色", () => {

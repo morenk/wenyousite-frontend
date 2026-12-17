@@ -174,6 +174,61 @@ test.describe("真实隔离长讨论窗口", () => {
   }
 
   for (const subject of ["楼层", "回复"] as const) {
+    test(`${subject}切换排序后退出链接定位，切回不重放跳号窗口`, async ({ page }) => {
+      const item = (await scenarios()).find((item) => item.size === 1000)!;
+      const errors = captureErrors(page);
+      const url = href(item, subject);
+      await page.goto(url);
+      const middle = await jump(page, subject, 500);
+      const sort = page.getByRole("button", { name: `${subject}排序` });
+      const first = page.locator('[data-slot="discussion-virtual-list"] [data-index="0"]');
+      const switchOrder = async (number: number) => {
+        await sort.click();
+        await expect(first).toHaveAttribute("data-discussion-number", String(number));
+        await expect(sort).toBeInViewport();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "回到刚才" })).toHaveCount(0);
+      };
+      await switchOrder(item.size);
+      await switchOrder(1);
+
+      await page.goto(`${url}?post=${middle}`);
+      await expect(page.locator(`#post-${middle}`)).toBeInViewport();
+      await switchOrder(item.size);
+      await expect(page).toHaveURL((current) => !current.searchParams.has("post"));
+      await switchOrder(1);
+      expect(errors).toEqual([]);
+    });
+
+    test(`${subject}切换排序时同一批发言反转不应带走工具栏`, async ({ page }) => {
+      const item = (await scenarios()).find((item) => item.size === 1000)!;
+      // 从本轮隔离样本取同一批发言模拟单页短串，确保两种顺序的 ID 完全重叠。
+      const initial = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/window") && response.status() === 200);
+      await page.goto(href(item, subject));
+      const { data } = await (await initial).json();
+      const items = data.items.slice(0, 12);
+      await page.route("**/window?**", route => {
+        const newest = new URL(route.request().url()).searchParams.get("order") === "NEWEST";
+        return route.fulfill({ json: { code: 0, message: "ok", data: {
+          ...data, items: newest ? [...items].reverse() : items, total: items.length, maxNumber: items.length,
+          pinnedItems: [], hasBefore: false, hasAfter: false, beforeCursor: null, afterCursor: null,
+        } } });
+      });
+      await page.reload();
+      const sort = page.getByRole("button", { name: `${subject}排序` });
+      const first = page.locator('[data-slot="discussion-virtual-list"] [data-index="0"]');
+      await expect(first).toHaveAttribute("data-discussion-item", items[0].id);
+      await sort.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+      for (const expected of [items.at(-1), items[0], items.at(-1)]) {
+        await sort.click();
+        await expect(first).toHaveAttribute("data-discussion-item", expected.id);
+        // 等虚拟列表完成测量，检查最终视口，避免下次点击自动滚回工具栏掩盖跳动。
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        await expect(sort).toBeInViewport();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
+    });
+
     test(`${subject}窗口的编辑、目标删除、已删返回与编号空洞`, async ({ page, context }) => {
       test.setTimeout(150_000);
       const item = (await scenarios()).find((item) => item.size === 1000)!;

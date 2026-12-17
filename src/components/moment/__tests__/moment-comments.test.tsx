@@ -410,6 +410,29 @@ describe("MomentComments", () => {
     expect(mockFetchReplies).not.toHaveBeenCalled();
   });
 
+  test.each(["", "&reply=reply-later"])("手动切序退出通知定位并保留其余参数 %s", (suffix) => {
+    const previous = window.location.href;
+    try {
+      window.history.replaceState(null, "", `/moments/moment-1?from=feed&comment=root-later${suffix}#comments`);
+      mockSearchParams.mockImplementation(() => new URLSearchParams(window.location.search));
+      const later = { ...root, id: "root-later", content: "后页目标" };
+      const target = suffix ? { ...reply, id: "reply-later", parentCommentId: later.id } : later;
+      mockUseMomentCommentContext.mockImplementation((_, id) => ({
+        data: id ? { root: later, target, replyCount: later.replyCount } : undefined,
+      }));
+      const { container } = render(<MomentComments momentId="moment-1" />);
+      expect(container.querySelector(`#moment-comment-${target.id}`)).toHaveAttribute("aria-current", "location");
+
+      fireEvent.click(screen.getByRole("button", { name: "评论排序" }));
+      expect(window.location.search + window.location.hash).toBe("?from=feed#comments");
+      expect(screen.queryByText("后页目标")).not.toBeInTheDocument();
+      expect(screen.getByText("主评论内容")).toBeInTheDocument();
+      expect(mockUseMomentCommentContext).toHaveBeenLastCalledWith("moment-1", undefined, "viewer-1");
+    } finally {
+      window.history.replaceState(null, "", previous);
+    }
+  });
+
   test("定位中显示进度，目标不可见时保留普通评论并明确提示", () => {
     mockSearchParams.mockReturnValue(new URLSearchParams("comment=hidden-comment"));
     mockUseMomentCommentContext.mockReturnValue({

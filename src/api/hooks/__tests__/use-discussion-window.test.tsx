@@ -57,6 +57,46 @@ describe("讨论小窗口", () => {
     expect(get.mock.calls.at(-1)?.[1].params.query).toEqual({ postId: "p5000", order: "OLDEST", limit: 20 });
   });
 
+  test.each([
+    ["楼层", useFloorWindow],
+    ["回复", useReplyWindow],
+  ] as const)("%s 切回旧条件只复用普通首屏，不复用跳号或裁剪后的中段", async (_, useWindow) => {
+    const { wrapper } = setup();
+    const newest = { order: "NEWEST" as const };
+    get.mockResolvedValue(response());
+    const { result, rerender } = renderHook((order: "NEWEST" | "OLDEST") => useWindow("s", { order }), {
+      wrapper, initialProps: filters.order as "NEWEST" | "OLDEST",
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    get.mockResolvedValueOnce(response(4991, 5000));
+    await act(async () => { await result.current.locate({ number: 5000 }); });
+    await waitFor(() => expect(result.current.data?.pages[0].window.target?.number).toBe(5000));
+
+    rerender(newest.order);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    get.mockClear();
+    result.current.prepareFirstPage(filters);
+    rerender(filters.order);
+    await waitFor(() => expect(result.current.data?.pages[0].data[0].id).toBe("p1"));
+    expect(get).toHaveBeenCalledOnce();
+    expect(get.mock.calls[0][1].params.query).toEqual({ order: "OLDEST", limit: 20 });
+    for (let start = 21; start <= 101; start += 20) {
+      get.mockResolvedValueOnce(response(start));
+      await act(async () => { await result.current.fetchNextPage(); });
+      await waitFor(() => expect(result.current.data?.pages.at(-1)?.data[0].id).toBe(`p${start}`));
+    }
+    expect(result.current.data?.pages[0].data[0].id).toBe("p21");
+    get.mockClear();
+    result.current.prepareFirstPage(newest);
+    rerender(newest.order);
+    expect(result.current.isSuccess).toBe(true);
+    expect(get).not.toHaveBeenCalled();
+    result.current.prepareFirstPage(filters);
+    rerender(filters.order);
+    await waitFor(() => expect(result.current.data?.pages[0].data[0].id).toBe("p1"));
+    expect(get).toHaveBeenCalledOnce();
+  });
+
   test("精确定位条目被裁剪后切换链接再返回，不从已裁剪的游标重新起步", async () => {
     const { wrapper } = setup();
     get.mockResolvedValueOnce(response(4991, 5000));
