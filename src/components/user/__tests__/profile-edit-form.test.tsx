@@ -270,8 +270,24 @@ describe("设置首页", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  test.each([
+    [1, "mist"],
+    [6, "coral"],
+  ] as const)("Lv.%i 的经验条使用当前档文字色并保留实际进度", (level, tier) => {
+    mockMe.mockReturnValue({ data: { ...baseMe, level } });
+    render(<ProfileEditForm />, { wrapper: createWrapper() });
+    fireEvent.click(screen.getByRole("button", { name: "等级与创作激励" }));
+    const progress = screen.getByRole("progressbar", { name: "当前等级经验进度" });
+
+    expect(progress).toHaveAttribute("aria-valuenow", "20");
+    expect(progress.firstElementChild).toHaveStyle({ width: "20%" });
+    expect(progress.firstElementChild?.getAttribute("style")).toContain(
+      `--element-level-${tier}-foreground`,
+    );
+  });
+
   test("等级详情保持精确累计收款与最高等级状态", () => {
-    mockMe.mockReturnValue({ data: { ...baseMe, nextLevelExperience: null } });
+    mockMe.mockReturnValue({ data: { ...baseMe, level: 9, nextLevelExperience: null } });
     render(<ProfileEditForm />, { wrapper: createWrapper() });
     fireEvent.click(screen.getByRole("button", { name: "等级与创作激励" }));
     expect(screen.getByText("已达最高等级")).toBeInTheDocument();

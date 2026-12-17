@@ -261,7 +261,7 @@ export function LevelDetails({ me, onClose, returnFocus }: ProfileEditorProps) {
             style={{
               width: `${percent}%`,
               backgroundColor: tier
-                ? `var(--element-level-${tier.id}-surface)`
+                ? `var(--element-level-${tier.id}-foreground)`
                 : "var(--muted-foreground)",
             }}
           />
