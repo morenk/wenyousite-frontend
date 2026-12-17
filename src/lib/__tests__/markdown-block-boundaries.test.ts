@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import fixture from "../../../contracts/markdown-block-boundary-v1-fixtures.json";
-import { analyzeMarkdownBlockBoundaries, projectMarkdownBlockBoundaries } from "../markdown-block-boundaries";
+import { analyzeMarkdownBlockBoundaries, parseMarkdownPreviewTokens, projectMarkdownBlockBoundaries } from "../markdown-block-boundaries";
 import { findUnsupportedMarkdownFormats, sanitizeMilkdownMarkdown } from "../markdown";
 
 test.each(fixture.cases)("$id 共享校验结果与原始行号", (item) => {
@@ -62,4 +62,21 @@ test.each([
   expect(analyzeMarkdownBlockBoundaries(source).boundaries).toEqual([{
     alignment: "center", markerLine: map[0], startLine: map[1], endLine: map[2], type: "paragraph",
   }]);
+});
+
+test("紧凑摘要与完整块边界分析在全部共享样例上产生相同 token", () => {
+  const cases = [...fixture.cases, ...fixture.editCases, ...fixture.clipboardCases, ...fixture.whitespaceCases];
+  for (const { id, markdown } of cases) {
+    expect(parseMarkdownPreviewTokens(markdown), id).toEqual(analyzeMarkdownBlockBoundaries(markdown).tokens);
+  }
+});
+
+test.each([
+  "第一行\r\n> <BR />\r下一行",
+  "    <br>\n\\[wenyousite-align-v1-center]: #\n正文",
+  "<div>\n<br />\n[wenyousite-align-v1-right]: #\n</div>",
+  "~~~\n[wenyousite-align-v1-center]: #\n<br>\n~~~",
+  "`跨行代码\n<br />\n[wenyousite-align-v1-center]: #\n正文`",
+])("摘要保留换行、转义和受保护内容 %s", (source) => {
+  expect(parseMarkdownPreviewTokens(source)).toEqual(analyzeMarkdownBlockBoundaries(source).tokens);
 });

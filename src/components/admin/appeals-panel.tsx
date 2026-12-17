@@ -1,5 +1,11 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { useSubmissionLock } from "@/hooks/use-submission-lock";
+import { FormField } from "@/components/ui/form-field";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { Gavel } from "lucide-react";
 import { useQueryStates } from "nuqs";
 import { useState } from "react";
@@ -7,7 +13,7 @@ import { toast } from "sonner";
 import type { DecisionAction, TargetType } from "@/api/admin-types";
 import { getApiErrorMessage } from "@/api/errors";
 import { useAdminAppeals, useResolveAdminAppeal } from "@/api/hooks/use-admin";
-import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
+import { AdminListError, AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import {
   AdminTable,
   AdminTableActionCell,
@@ -36,6 +42,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { WenyouTime } from "@/components/shared/wenyou-time";
 import { adminAppealFilterParsers, adminAppealUrlKeys } from "@/lib/admin-url-state";
 import { HighRiskGate } from "./high-risk-gate";
+
+const reviewSchema = z.object({
+  note: z.string().trim().min(1, "请填写复核意见").refine((value) => Array.from(value).length <= 1000, "最多 1000 个字符"),
+});
 
 type AppealStatus = "PENDING" | "UPHELD" | "OVERTURNED";
 
@@ -81,9 +91,31 @@ export function AppealsPanel() {
   });
   const resolve = useResolveAdminAppeal();
   const [selectedId, setSelectedId] = useState<string>();
-  const [note, setNote] = useState("");
+  const form = useForm<z.infer<typeof reviewSchema>>({ resolver: zodResolver(reviewSchema), defaultValues: { note: "" } });
+  const submission = useSubmissionLock();
+  const confirm = useConfirm();
+  const pending = submission.pending || form.formState.isSubmitting || resolve.isPending;
 
-  const selected = appeals.data?.items.find((appeal) => appeal.id === selectedId);
+  const records = appeals.isError ? undefined : appeals.data;
+  const selected = records?.items.find((appeal) => appeal.id === selectedId);
+  const review = (outcome: "UPHELD" | "OVERTURNED") => form.handleSubmit(submission.guard(async ({ note }) => {
+    if (!selected || selected.status !== "PENDING") return;
+    const overturn = outcome === "OVERTURNED";
+    if (overturn && !await confirm({
+      title: "推翻治理决定？",
+      description: `将撤销对「${selected.appellant.username}」的“${actionLabels[selected.decision.action]}”处置。`,
+      confirmLabel: "确认撤销",
+      destructive: true,
+    })) return;
+    try {
+      await resolve.mutateAsync({ id: selected.id, outcome, note });
+      toast.success(overturn ? "治理决定已推翻并撤销原处置" : "原治理决定已维持");
+      setSelectedId(undefined);
+      form.reset();
+    } catch (error) {
+      form.setError("root", { message: getApiErrorMessage(error, "申诉处理失败") });
+    }
+  }));
   const activeCount = (status === "PENDING" ? 0 : 1) + (targetType ? 1 : 0) + (action ? 1 : 0);
 
   return (
@@ -135,8 +167,8 @@ export function AppealsPanel() {
             </AdminTableHead>
             <AdminTableBody>
           {appeals.isLoading ? <AdminTableEmpty colSpan={5}>正在读取申诉…</AdminTableEmpty> : null}
-          {appeals.isError ? <AdminTableEmpty colSpan={5}><span className="text-destructive">申诉列表加载失败</span></AdminTableEmpty> : null}
-          {appeals.data?.items.map((appeal) => (
+          {appeals.isError ? <AdminTableEmpty colSpan={5}><AdminListError message="申诉列表加载失败" busy={appeals.isFetching} retry={appeals.refetch} /></AdminTableEmpty> : null}
+          {records?.items.map((appeal) => (
             <AdminTableRow key={appeal.id} data-selected={selectedId === appeal.id}>
               <AdminTableCell><Badge tone={statusTone(appeal.status)}>{statusLabels[appeal.status]}</Badge></AdminTableCell>
               <AdminTableCell className="max-w-56">
@@ -149,13 +181,13 @@ export function AppealsPanel() {
               </AdminTableCell>
               <AdminTableCell className="text-xs whitespace-nowrap text-muted-foreground"><WenyouTime mode="exact" value={appeal.createdAt} /></AdminTableCell>
               <AdminTableActionCell>
-                <Button type="button" size="compact" variant="ghost" onClick={() => { setSelectedId(appeal.id); setNote(""); }}>
+                <Button type="button" size="compact" variant="ghost" onClick={() => { setSelectedId(appeal.id); form.reset(); }}>
                   {appeal.status === "PENDING" ? "复核" : "查看"}
                 </Button>
               </AdminTableActionCell>
             </AdminTableRow>
           ))}
-          {!appeals.isLoading && appeals.data?.items.length === 0 ? (
+          {!appeals.isLoading && records?.items.length === 0 ? (
             <AdminTableEmpty colSpan={5}>当前筛选下没有申诉</AdminTableEmpty>
           ) : null}
             </AdminTableBody>
@@ -164,12 +196,12 @@ export function AppealsPanel() {
         <AdminPagination
           page={pagination.page}
           pageSize={20}
-          visibleCount={appeals.data?.items.length ?? 0}
+          visibleCount={records?.items.length ?? 0}
           hasPrevious={pagination.hasPrevious}
-          hasNext={Boolean(appeals.data?.meta?.hasMore && appeals.data.meta.cursor)}
+          hasNext={Boolean(records?.meta?.hasMore && records.meta.cursor)}
           onPrevious={pagination.previous}
           onNext={() => {
-            if (appeals.data?.meta?.cursor) pagination.next(appeals.data.meta.cursor);
+            if (records?.meta?.cursor) pagination.next(records.meta.cursor);
           }}
           busy={appeals.isFetching}
           className="px-4"
@@ -180,9 +212,9 @@ export function AppealsPanel() {
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open && !resolve.isPending) {
+            if (!open && !pending) {
               setSelectedId(undefined);
-              setNote("");
+              form.reset();
             }
           }}
         >
@@ -198,7 +230,7 @@ export function AppealsPanel() {
                       <DialogTitle className="text-2xl">复核 {selected.appellant.username} 的申诉</DialogTitle>
                     </div>
                   </div>
-                  <DialogCloseButton type="button" label="关闭申诉复核" disabled={resolve.isPending} />
+                  <DialogCloseButton type="button" label="关闭申诉复核" disabled={pending} />
                 </div>
 
                 <div className="px-4 py-4">
@@ -206,56 +238,27 @@ export function AppealsPanel() {
               <article className="rounded-[var(--radius-card)] border border-border p-5">
                 <p className="text-xs font-bold text-muted-foreground">原治理决定</p>
                 <p className="mt-3 text-sm font-bold">{actionLabels[selected.decision.action]}</p>
-                <p className="mt-2 text-sm leading-6">{selected.decision.publicExplanation}</p>
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{selected.decision.publicExplanation}</p>
                 <p className="mt-3 font-utility text-xs text-muted-foreground">目标 {targetLabels[selected.decision.targetType]} · {selected.decision.targetId}</p>
               </article>
               <article className="rounded-[var(--radius-card)] border border-border bg-muted/60 p-5">
                 <p className="text-xs font-bold text-muted-foreground">用户申诉陈述</p>
-                <p className="mt-3 text-sm leading-7">{selected.statement}</p>
+                <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7">{selected.statement}</p>
               </article>
             </div>
 
             {selected.status === "PENDING" ? (
               <HighRiskGate>
-                <div className="mt-6 rounded-[var(--radius-card)] border border-border p-5">
-                <p className="text-sm font-bold">复核意见</p>
-                <Textarea value={note} onChange={(event) => setNote(event.target.value)} className="mt-3" rows={4} placeholder="说明维持或推翻决定的依据。" />
-                <p className="mt-3 text-xs text-muted-foreground">推翻决定将自动恢复原处置。</p>
-                <div className="mt-4 flex justify-end gap-2">
-                  <Button
-                    variant="outline"
-                    disabled={note.trim().length === 0 || resolve.isPending}
-                    onClick={async () => {
-                      try {
-                        await resolve.mutateAsync({ id: selected.id, outcome: "UPHELD", note });
-                        toast.success("原治理决定已维持");
-                        setSelectedId(undefined);
-                        setNote("");
-                      } catch (error) {
-                        toast.error(getApiErrorMessage(error, "申诉处理失败"));
-                      }
-                    }}
-                  >
-                    维持决定
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={note.trim().length === 0 || resolve.isPending}
-                    onClick={async () => {
-                      try {
-                        await resolve.mutateAsync({ id: selected.id, outcome: "OVERTURNED", note });
-                        toast.success("治理决定已推翻并撤销原处置");
-                        setSelectedId(undefined);
-                        setNote("");
-                      } catch (error) {
-                        toast.error(getApiErrorMessage(error, "申诉处理失败"));
-                      }
-                    }}
-                  >
-                    推翻并撤销处置
-                  </Button>
-                </div>
-                </div>
+                <form className="mt-5 space-y-3" onSubmit={(event) => event.preventDefault()}>
+                  <FormField id="appeal-note" label="复核意见" error={form.formState.errors.note?.message}>
+                    {(props) => <Textarea {...props} rows={4} readOnly={pending} {...form.register("note")} />}
+                  </FormField>
+                  {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button type="button" variant="outline" disabled={pending} onClick={review("UPHELD")}>维持决定</Button>
+                    <Button type="button" variant="destructive" disabled={pending} onClick={review("OVERTURNED")}>推翻并撤销处置</Button>
+                  </div>
+                </form>
               </HighRiskGate>
             ) : (
               <div className="mt-6 rounded-[var(--radius-card)] border border-border bg-muted/60 p-5">

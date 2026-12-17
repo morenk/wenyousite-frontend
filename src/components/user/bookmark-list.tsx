@@ -1,86 +1,56 @@
-/** 我的收藏管理列表：无限滚动 + 取消收藏 */
-
 "use client";
 
-import { Loader2, ChevronDown } from "lucide-react";
+import { useMemo } from "react";
 import { useBookmarks } from "@/api/hooks/use-bookmarks";
 import { BookmarkThreadCard } from "@/components/user/bookmark-thread-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LoadError } from "@/components/shared/load-error";
+import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
-import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
-import type { BookmarkFolder } from "@/api/hooks/use-bookmark-folders";
+import { StackList, StackListRow } from "@/components/ui/stack-list";
+import { canRetryNextPage } from "@/lib/list-query-state";
 
-export function BookmarkList({
-  folderId,
-  folders = [],
-}: {
+export function BookmarkList({ folderId, folderNames }: {
   folderId?: string;
-  folders?: BookmarkFolder[];
+  folderNames?: ReadonlyMap<string, string>;
 }) {
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isLoading,
-    isError,
-    refetch,
-  } = useBookmarks(folderId);
-
-  const sentinelRef = useInfiniteScroll({
-    hasNextPage: !!hasNextPage,
-    isFetchingNextPage,
-    onLoadMore: fetchNextPage,
-  });
-
-  const bookmarks = data?.pages.flatMap((page) => page?.data ?? []) ?? [];
+  const query = useBookmarks(folderId);
+  const { data, isLoading, isError, refetch } = query;
+  const bookmarks = useMemo(() => data?.pages.flatMap((page) => page.data) ?? [], [data]);
 
   if (isLoading) {
-    return <div aria-label="正在加载收藏" role="status" className="divide-y divide-border py-5">{[0, 1, 2].map((item) => <Skeleton key={item} className="h-20 w-full rounded-none" />)}</div>;
+    return (
+      <StackList aria-label="正在加载收藏" role="status" className="border-0">
+        {[0, 1, 2].map((item) => (
+          <StackListRow key={item} className="space-y-3 py-4">
+            <Skeleton className="h-5 w-3/5 rounded-[var(--radius-compact)]" />
+            <Skeleton className="h-4 w-2/5 rounded-[var(--radius-compact)]" />
+          </StackListRow>
+        ))}
+      </StackList>
+    );
   }
 
-  if (isError) {
+  if (isError && !canRetryNextPage(query, bookmarks.length)) {
     return <LoadError title="收藏加载失败" onRetry={() => void refetch()} className="py-16" />;
   }
 
   if (bookmarks.length === 0) {
-    return (
-      <EmptyState title={folderId ? "这个收藏夹还是空的" : "还没有收藏"} />
-    );
+    return <EmptyState title={folderId ? "这个收藏夹还是空的" : "还没有收藏"} />;
   }
 
   return (
     <div className="w-full">
-      {bookmarks.map((bookmark) => (
-        <BookmarkThreadCard
-          key={bookmark.id}
-          thread={bookmark}
-          folders={folders}
-          showFolder={!folderId}
-        />
-      ))}
-
-      <div ref={sentinelRef} className="flex items-center justify-center py-2">
-        {isFetchingNextPage && (
-          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-        )}
-        {hasNextPage && !isFetchingNextPage && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => fetchNextPage()}
-            className="text-xs"
-          >
-            <ChevronDown className="mr-1 h-3.5 w-3.5" />
-            加载更多
-          </Button>
-        )}
-        {!hasNextPage && (
-          <span className="text-xs text-muted-foreground">没有更多了</span>
-        )}
-      </div>
+      <StackList role="list" aria-label="收藏的主题帖" className="divide-y-0 border-0">
+        {bookmarks.map((thread) => (
+          <BookmarkThreadCard
+            key={thread.id}
+            thread={thread}
+            folderName={folderNames?.get(thread.bookmarkFolderId)}
+          />
+        ))}
+      </StackList>
+      <ListPaginationFooter query={query} />
     </div>
   );
 }

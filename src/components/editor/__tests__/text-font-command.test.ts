@@ -174,3 +174,20 @@ test("组合结束后恢复后续输入字体", async () => withEditor("原", as
  expect(view.state.doc.lastChild?.lastChild?.text).toBe("中文继续");
  expect(view.state.doc.lastChild?.lastChild?.marks.find(mark=>mark.type.name === "wenyouTextFont")?.attrs.fontId).toBe("wenkai");
 }));
+
+test("光标切换字体时前后输入分开撤销并保留重做", async () => withEditor("甲", (view) => {
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)));
+  view.dispatch(view.state.tr.insertText("前"));
+  const typed = view.state.doc;
+  expect(applyEditorTextFont(view, "wenkai")).toBe(true);
+  view.dispatch(view.state.tr.insertText("后"));
+  const after = view.state.doc;
+  expect(after.lastChild!.lastChild!.marks.some(mark => mark.type.name === "wenyouTextFont")).toBe(true);
+  expect(undo(view.state, view.dispatch)).toBe(true);
+  expect(view.state.doc.eq(typed)).toBe(true);
+  expect(undo(view.state, view.dispatch)).toBe(true);
+  expect(view.state.doc.textContent).toBe("甲");
+  expect(redo(view.state, view.dispatch)).toBe(true);
+  expect(redo(view.state, view.dispatch)).toBe(true);
+  expect(view.state.doc.eq(after)).toBe(true);
+}));

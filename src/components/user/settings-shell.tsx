@@ -21,6 +21,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
       <PageShell width={isForm ? "narrow" : "content"} className="py-8">
         <PageHeader
           purpose="functional"
+          className="mb-4"
           title={
             pathname === "/me/password"
               ? "修改密码"
@@ -34,7 +35,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
             !isForm && user ? (
               <Link
                 href={`/users/${user.id}`}
-                className="inline-flex min-h-10 items-center rounded-[var(--radius-control)] text-sm text-muted-foreground hover:text-foreground"
+                className="inline-flex min-h-10 items-center rounded-[var(--radius-control)] text-sm text-muted-foreground hover:text-brand-strong"
               >
                 查看个人主页
               </Link>

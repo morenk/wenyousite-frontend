@@ -3,6 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { emptyCursorPage, getNextCursor } from "@/api/cursor-page";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import type { components, operations } from "@/api/types";
 
@@ -14,12 +15,13 @@ export type BookmarksResponse =
 export function useBookmarks(folderId?: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.bookmarks.list(folderId),
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
+    queryFn: async ({ pageParam, signal }: { pageParam: string | undefined; signal: AbortSignal }) => {
       const queryParams: Record<string, string> = { limit: "10" };
       if (pageParam) queryParams.cursor = pageParam;
       if (folderId) queryParams.folderId = folderId;
 
       const { data, error } = await apiClient.GET("/api/v1/bookmarks", {
+        signal: await activeQuerySignal(signal),
         params: { query: queryParams },
       });
       if (error) throw error;

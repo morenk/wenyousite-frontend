@@ -9,6 +9,7 @@ import {
   isAuthUser,
   setAuthSession,
 } from "@/lib/auth-store";
+import { getAuthSessionSignal } from "@/lib/auth-session-signal";
 import { getAdminCsrfToken } from "@/lib/admin-session-store";
 import { fetchAdminRequest } from "@/api/admin-fetch";
 export { setAdminCsrfToken } from "@/lib/admin-session-store";
@@ -109,6 +110,7 @@ async function requestRefresh(
   fetchImpl: typeof fetch,
   origin: string,
   expectedUserId: string | null,
+  isCurrent: () => boolean,
 ): Promise<RefreshOutcome> {
   const response = await fetchImpl(`${origin}/api/v1/auth/refresh`, {
     method: "POST",
@@ -120,7 +122,7 @@ async function requestRefresh(
     body: "{}",
   });
   if (!response.ok) {
-    if (getKnownUserId() !== expectedUserId) {
+    if (!isCurrent()) {
       return { status: "identity-changed" };
     }
     return response.status === 401
@@ -129,7 +131,7 @@ async function requestRefresh(
   }
 
   const envelope = (await response.json()) as RefreshEnvelope;
-  if (getKnownUserId() !== expectedUserId) return { status: "identity-changed" };
+  if (!isCurrent()) return { status: "identity-changed" };
   const accessToken = envelope.data?.accessToken;
   if (!accessToken) return { status: "unavailable" };
 
@@ -162,9 +164,11 @@ async function refreshWithLock(
   origin: string,
   accessTokenAtFailure: string | null,
   expectedUserId: string | null,
+  session?: AbortSignal,
 ): Promise<RefreshOutcome> {
+  const isCurrent = () => !session?.aborted && getKnownUserId() === expectedUserId;
   const refresh = async () => {
-    if (getKnownUserId() !== expectedUserId) {
+    if (!isCurrent()) {
       return { status: "identity-changed" } as const;
     }
     const latestAccessToken = getAuthAccessToken();
@@ -179,7 +183,7 @@ async function refreshWithLock(
         userId: expectedUserId,
       } as const;
     }
-    return requestRefresh(fetchImpl, origin, expectedUserId);
+    return requestRefresh(fetchImpl, origin, expectedUserId, isCurrent);
   };
 
   if (!navigator.locks) return refresh();
@@ -204,9 +208,24 @@ export async function bootstrapAuthSession(): Promise<void> {
   if (outcome.status === "rejected") clearStoredAuth();
 }
 
+// 单个请求可以超时或取消，其他请求仍可共用正在进行的刷新。
+function waitForRefresh(
+  refresh: Promise<RefreshOutcome>,
+  request: AbortSignal,
+  session?: AbortSignal,
+): Promise<RefreshOutcome> {
+  const signal = session ? AbortSignal.any([request, session]) : request;
+  return new Promise((resolve, reject) => {
+    const abort = () => session?.aborted ? resolve({ status: "identity-changed" }) : reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    refresh.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 /** 创建支持 refresh cookie 单飞轮换与原请求重放的 fetch。 */
 export function createAuthenticatedFetch(fetchImpl: typeof fetch): typeof fetch {
-  let refreshPromise: Promise<RefreshOutcome> | null = null;
+  let refreshing: { session?: AbortSignal; promise: Promise<RefreshOutcome> } | undefined;
 
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -214,17 +233,22 @@ export function createAuthenticatedFetch(fetchImpl: typeof fetch): typeof fetch 
     if (schemaPath.startsWith("/api/v1/admin/")) {
       return typeof window === "undefined" ? fetchImpl(request) : fetchAdminRequest(request, fetchImpl);
     }
-    const retryRequest = request.clone();
     const userIdAtRequest = typeof window === "undefined" ? null : getKnownUserId();
+    const authorization = request.headers.get("Authorization");
+    const viewer = typeof window === "undefined" || !authorization ? null : getAuthSnapshot().user?.id;
+    // 另一标签页更换了账号，storage 事件可能还未到达。禁止用新账号重放旧请求。
+    if (viewer && viewer !== userIdAtRequest) {
+      throw new DOMException("登录账号已切换", "AbortError");
+    }
+    const session = viewer ? getAuthSessionSignal() : undefined;
+    const retryRequest = request.clone();
     const response = await fetchImpl(request);
-    if (typeof window === "undefined") return response;
+    if (typeof window === "undefined" || response.status !== 401) return response;
 
     const errorCode = await readErrorCode(response);
-    const authorization = request.headers.get("Authorization");
-    if (
-      isTerminalSession401(response.status, authorization, errorCode) &&
-      getKnownUserId() === userIdAtRequest
-    ) {
+    // 退出后即便重新登录同一账号，旧终端的 401 也不能影响新终端。
+    if (session?.aborted || getKnownUserId() !== userIdAtRequest) return response;
+    if (isTerminalSession401(response.status, authorization, errorCode)) {
       clearStoredAuth();
       redirectToLogin();
       return response;
@@ -240,21 +264,20 @@ export function createAuthenticatedFetch(fetchImpl: typeof fetch): typeof fetch 
       return response;
     }
 
-    const failedAuthorization = request.headers.get("Authorization");
-    const accessTokenAtFailure = failedAuthorization?.startsWith("Bearer ")
-      ? failedAuthorization.slice("Bearer ".length)
-      : null;
-    refreshPromise ??= refreshWithLock(
-      fetchImpl,
-      new URL(request.url).origin,
-      accessTokenAtFailure,
-      userIdAtRequest,
-    ).finally(() => {
-      refreshPromise = null;
-    });
-    const refreshOutcome = await refreshPromise;
+    if (!refreshing || refreshing.session !== session) {
+      const accessToken = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : null;
+      const promise = refreshWithLock(
+        fetchImpl, new URL(request.url).origin, accessToken, userIdAtRequest, session,
+      ).finally(() => {
+        if (refreshing?.promise === promise) refreshing = undefined;
+      });
+      refreshing = { session, promise };
+    }
+    const refreshOutcome = await waitForRefresh(refreshing.promise, request.signal, session);
     if (
+      session?.aborted ||
       refreshOutcome.status === "identity-changed" ||
+      (refreshOutcome.status === "rejected" && getKnownUserId() !== userIdAtRequest) ||
       (refreshOutcome.status === "ready" &&
         ((userIdAtRequest !== null &&
           refreshOutcome.userId !== userIdAtRequest) ||
@@ -284,9 +307,28 @@ export function createAuthenticatedFetch(fetchImpl: typeof fetch): typeof fetch 
 const authenticatedFetch = createAuthenticatedFetch((input, init) =>
   globalThis.fetch(input, init));
 
+/** 仅申诉登录及明确隔离的本人申诉请求不使用普通或站务会话。 */
+function appealRequest(request: Request) {
+  const { pathname } = new URL(request.url);
+  if (request.method === "POST" && pathname === "/api/v1/moderation/appeal-token") return "issue";
+  if (request.credentials !== "omit") return;
+  if ((request.method === "GET" && pathname === "/api/v1/moderation/decisions/mine") ||
+      (request.method === "POST" && pathname === "/api/v1/moderation/appeals")) return "restricted";
+}
+
 export const apiClient = createClient<paths>({
   baseUrl: getBaseUrl(),
   fetch: async (request) => {
+    const appeal = appealRequest(request);
+    if (appeal) {
+      if (typeof window === "undefined" || new URL(request.url).origin !== window.location.origin)
+        throw new Error("申诉核验仅支持站内请求");
+      const { headers } = request;
+      headers.delete("X-CSRF-Token");
+      if (appeal === "issue") headers.delete("Authorization");
+      else if (!headers.get("Authorization")?.startsWith("Bearer ")) throw new Error("请重新核验账号");
+      return globalThis.fetch(request, { credentials: "omit", redirect: "error", cache: "no-store" });
+    }
     const path=new URL(request.url).pathname;
     if(/^\/api\/v1\/meta\/text-fonts(?:\/runtime-policy|\/v2(?:\/runtime-policy|\/versions\/tfv_[a-f0-9]{32})?)?$/u.test(path))return fetchTextFontMetadata(request);
     if(/^\/api\/v1\/meta\/text-fonts\/v2\/versions\/tfv_[a-f0-9]{32}\/assets\//u.test(path)){
@@ -309,6 +351,10 @@ apiClient.use({
     if (typeof window === "undefined") return;
 
     const url = new URL(request.url);
+    if (appealRequest(request)) {
+      request.headers.set("X-Client-Platform", "web");
+      return;
+    }
     const admin = url.pathname.startsWith("/api/v1/admin/");
     const token = admin ? null : getAuthAccessToken();
     if (admin) request.headers.delete("Authorization");

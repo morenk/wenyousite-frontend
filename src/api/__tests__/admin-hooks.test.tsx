@@ -1,5 +1,6 @@
+import { AdminStepUpLimit } from "@/api/admin-step-up-limit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beginAdminSessionChange, getAdminCsrfToken } from "@/lib/admin-session-store";
+import { beginAdminSessionChange, getAdminCsrfToken, getAdminSessionSnapshot } from "@/lib/admin-session-store";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,6 +44,7 @@ import {
   useAdminUserActions,
   useAdminUserSearch,
   useAdminUsers,
+  useDirectNotificationHistory,
   useNotificationCampaignActions,
   useNotificationCampaigns,
   useResolveAdminAppeal,
@@ -65,10 +67,26 @@ describe("admin query hooks", () => {
     const response = {
       data: { data: [], meta: { cursor: null, hasMore: false } },
     };
-    api.GET.mockResolvedValue(response);
+    api.GET.mockImplementation(async (path: string) => path.endsWith("/admin/users/search") ? { data: { data: { data: [] } } } : response);
     api.POST.mockResolvedValue(response);
     api.PATCH.mockResolvedValue(response);
     api.DELETE.mockResolvedValue(response);
+  });
+
+  it("站务升阶仅转交实际 429 的有效秒数，不重试邮箱请求或验证", async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useAdminStepUp(), { wrapper });
+    const limited = () => ({ error: { code: 42900 }, response: new Response(null, {
+      status: 429, headers: { "Retry-After": "23" },
+    }) });
+    api.POST.mockResolvedValueOnce(limited()).mockResolvedValueOnce(limited());
+    await act(async () => {
+      await expect(result.current.challenge.mutateAsync()).rejects.toBeInstanceOf(AdminStepUpLimit);
+      await expect(result.current.verify.mutateAsync({ challengeId: "current", code: "123456" }))
+        .rejects.toMatchObject({ code: 42900, retryAt: expect.any(String) });
+    });
+    expect(api.POST).toHaveBeenCalledTimes(2);
   });
 
   it("all station and user moderation hooks register with the shared query client", () => {
@@ -143,6 +161,20 @@ describe("admin query hooks", () => {
         client.getQueryState(queryKeys.threadCategories)?.isInvalidated,
       ).toBe(true);
     });
+  });
+
+  it("标签更新同步标签详情、搜索、站务内容、公开主题和操作日志", async () => {
+    const client = new QueryClient();
+    const keys = [
+      queryKeys.topicTag("tag-1"), queryKeys.topicTags("冒险"), queryKeys.admin.taxonomy,
+      queryKeys.admin.contentDetail("thread", "thread-1"), queryKeys.threads.detail("thread-1"),
+      queryKeys.search.all, queryKeys.admin.auditsRoot,
+    ];
+    for (const key of keys) client.setQueryData(key, []);
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useAdminTaxonomyActions(), { wrapper });
+    await act(async () => { await result.current.updateTag.mutateAsync({ id: "tag-1", name: "古堡", color: null, description: null }); });
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
   it("直接隐藏帖子使用站务接口并同步公开内容与审计缓存", async () => {
@@ -323,6 +355,40 @@ describe("admin query hooks", () => {
     expect(api.POST).toHaveBeenCalledWith("/api/v1/admin/auth/logout", { headers: { "X-CSRF-Token": "csrf-1" } });
   });
 
+  it("用户检索支持一个字，拒绝空白和过长，移交后本地站务会话失效", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    api.GET.mockResolvedValue({ data: { data: { data: [] } } });
+    api.POST.mockResolvedValue({ data: { data: {} } });
+    const { result } = renderHook(() => ({
+      empty: useAdminUserSearch("   "), oversized: useAdminUserSearch("名".repeat(255)),
+      one: useAdminUserSearch("  温  "), actions: useAdminAccountActions(),
+    }), { wrapper });
+    await waitFor(() => expect(result.current.one.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledExactlyOnceWith("/api/v1/admin/users/search", { params: { query: { q: "温" } } });
+    await act(async () => { await result.current.actions.transfer.mutateAsync({ userId: "admin", reason: "每年轮值" }); });
+    expect(getAdminSessionSnapshot()).toMatchObject({ status: "unauthenticated", reason: "logout" });
+  });
+
+  it("队列缓存不保留举报快照，离开案件后及时释放私聊证据", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const targetSnapshot = { directMessage: { content: "举报时的私聊内容" } };
+    const detail = { id: "case-1", targetType: "DIRECT_MESSAGE", reports: [{ reasonCode: "SPAM", targetSnapshot }] };
+    api.GET.mockImplementation(async (path: string) => ({ data: {
+      data: path.endsWith("/cases") ? [detail] : detail, meta: { cursor: null, hasMore: false },
+    } }));
+    const list = renderHook(() => useAdminCases({ status: "OPEN" }), { wrapper });
+    await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
+    expect(list.result.current.data?.items[0].reports[0]).toMatchObject({ reasonCode: "SPAM", targetSnapshot: null });
+    const active = renderHook(() => useAdminCase("case-1"), { wrapper });
+    await waitFor(() => expect(active.result.current.data).toEqual(detail));
+    active.unmount();
+    await waitFor(() => expect(JSON.stringify(client.getQueriesData({}))).not.toContain("举报时的私聊内容"));
+  });
+
   it("执行全部站务列表查询并解析统一 envelope", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -413,5 +479,46 @@ describe("admin query hooks", () => {
     expect(api.POST).toHaveBeenCalled();
     expect(api.PATCH).toHaveBeenCalled();
     expect(api.DELETE).toHaveBeenCalled();
+  });
+  it("指定通知预览和立即发送不能退化为全站广播，成功后刷新台账与审计", async () => {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const id = "ck106mv4f000001l9b8nf6s98";
+    const threadId = "ck106mv4f000001l9b8nf6s99";
+    const body = { recipientIds: [id], payload: { title: "活动" }, content: "欢迎报名", threadId };
+    const { result } = renderHook(useNotificationCampaignActions, { wrapper });
+    for (const recipientIds of [[], ["bad-id"], [id, id], Array<string>(101).fill(id)]) {
+      await expect(result.current.sendDirect.mutateAsync({ ...body, recipientIds })).rejects.toThrow("收件人无效");
+      await expect(result.current.previewDirect.mutateAsync({ ...body, recipientIds })).rejects.toThrow("收件人无效");
+    }
+    expect(api.POST).not.toHaveBeenCalled();
+    invalidate.mockClear();
+    api.POST.mockResolvedValue({ data: { data: { recipientCount: 1, thread: { id: threadId, title: "报名帖" } } } });
+    await act(async () => {
+      await expect(result.current.previewDirect.mutateAsync(body)).resolves.toMatchObject({ thread: { id: threadId } });
+      await expect(result.current.sendDirect.mutateAsync(body)).resolves.toMatchObject({ recipientCount: 1 });
+    });
+    expect(api.POST).toHaveBeenNthCalledWith(1, "/api/v1/admin/notifications/system/preview", { body });
+    expect(api.POST).toHaveBeenNthCalledWith(2, "/api/v1/admin/notifications/system", { body });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.admin.announcementsRoot });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.admin.auditsRoot });
+  });
+
+  it("即时发送历史只消费明确标记 DIRECT 的人工通知，旧后端未筛选时不展示任何内容", async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    api.GET.mockResolvedValue({ data: { data: { data: [{ content: "非人工记录" }] } } });
+    const { result, rerender } = renderHook((cursor: string) => useDirectNotificationHistory(cursor), { wrapper, initialProps: "legacy" });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+    const items = [{ content: "活动通知" }];
+    api.GET.mockResolvedValue({ data: { data: { data: items, source: "DIRECT", cursor: "next", hasMore: true } } });
+    rerender("later");
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual({ items, meta: { cursor: "next", hasMore: true } });
+    expect(api.GET).toHaveBeenLastCalledWith("/api/v1/admin/notifications/system/history", {
+      params: { query: { cursor: "later", limit: 20, source: "DIRECT" } },
+    });
   });
 });

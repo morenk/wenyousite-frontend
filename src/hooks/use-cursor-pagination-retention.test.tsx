@@ -34,3 +34,27 @@ describe("管理列表游标恢复", () => {
     expect(next.result.current.page).toBe(1);
   });
 });
+
+describe("管理台翻页去重", () => {
+  it("同一次渲染连续点击下一页、上一页都只移动一页，不允许重复游标", () => {
+    const { result } = renderHook(() => useCursorPagination("all"));
+    act(() => { result.current.next("page-2"); result.current.next("page-2"); });
+    expect(result.current.page).toBe(2);
+    act(() => result.current.next("page-3"));
+    act(() => result.current.next("page-2"));
+    expect(result.current.page).toBe(3);
+    act(() => { result.current.previous(); result.current.previous(); });
+    expect(result.current.page).toBe(2);
+  });
+
+  it("切换筛选后，旧列表的回调不能覆盖新游标或把用户带回旧范围", () => {
+    const { result, rerender } = renderHook((scope: string) => useCursorPagination(scope), { initialProps: "first" });
+    const old = result.current;
+    rerender("second");
+    act(() => result.current.next("selected"));
+    act(() => old.next("ignored"));
+    expect(result.current.cursor).toBe("selected");
+    act(() => old.previous());
+    expect(result.current.cursor).toBe("selected");
+  });
+});

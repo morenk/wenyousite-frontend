@@ -72,3 +72,10 @@ describe("后台文本与后端DTO的Unicode边界", () => {
     expect(schema9.shape.publicExplanation.safeParse("查").success).toBe(true);
   });
 });
+
+test("案件暂停只能填写未来有效时间", () => {
+  const values = { outcome: "RESOLVED", action: "SUSPEND_USER", policyCode: "OTHER", publicExplanation: "经核实" };
+  expect(schema9.safeParse({ ...values, suspendUntil: "2001-01-01T00:00" }).success).toBe(false);
+  expect(schema9.safeParse({ ...values, suspendUntil: "2050-02-30T00:00" }).success).toBe(false);
+  expect(schema9.safeParse({ ...values, suspendUntil: "2050-03-01T00:00" }).success).toBe(true);
+});

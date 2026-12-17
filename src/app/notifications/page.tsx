@@ -5,9 +5,8 @@
 import { Suspense, useCallback } from "react";
 import { useQueryState } from "nuqs";
 import { NotificationList } from "@/components/notification/notification-list";
-import { MessageCenterTabs } from "@/components/message/message-center-tabs";
+import { MessageCenterHeader } from "@/components/message/message-center-header";
 import { notificationTypeParser } from "@/lib/url-state";
-import { PageHeader } from "@/components/layout/page-header";
 import { PageShell } from "@/components/layout/page-shell";
 import { LoadingState } from "@/components/shared/loading-state";
 
@@ -26,11 +25,8 @@ function NotificationsPageInner() {
 
   return (
     <PageShell width="feed">
-      <PageHeader purpose="functional" title="通知" />
-      <MessageCenterTabs />
-      <div className="mt-5">
-        <NotificationList type={type ?? undefined} onTypeChange={handleTypeChange} />
-      </div>
+      <MessageCenterHeader />
+      <NotificationList type={type ?? undefined} onTypeChange={handleTypeChange} />
     </PageShell>
   );
 }

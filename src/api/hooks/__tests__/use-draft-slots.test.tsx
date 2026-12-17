@@ -51,7 +51,7 @@ describe("useDraftSlots", () => {
     });
   });
 
-  test("响应缺失时回退默认值", async () => {
+  test("响应缺失时不能误报为空草稿池", async () => {
     mockGET.mockResolvedValue({
       data: undefined,
       error: undefined,
@@ -61,11 +61,7 @@ describe("useDraftSlots", () => {
       wrapper: createWrapper(),
     });
 
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual({
-      usedSlots: 0,
-      maxSlots: 5,
-      slots: [],
-    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
   });
 });

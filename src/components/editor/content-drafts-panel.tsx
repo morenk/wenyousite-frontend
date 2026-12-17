@@ -2,9 +2,6 @@
 
 "use client";
 
-import type { MarkdownMediaAudio } from "@/lib/markdown-audio";
-import type { MarkdownMediaDisplay } from "@/lib/media-display";
-import { useEffect } from "react";
 import {
   X,
   Trash2,
@@ -14,262 +11,91 @@ import {
   Save,
   Inbox,
 } from "lucide-react";
-import { toast } from "sonner";
-import { useContentDrafts, type DraftItem } from "@/api/hooks/use-content-drafts";
 import { useDraftSlots } from "@/api/hooks/use-draft-slots";
-import { useSaveDraft } from "@/api/hooks/use-save-draft";
-import { useDeleteContentDraft } from "@/api/hooks/use-delete-content-draft";
-import { getApiErrorMessage } from "@/api/errors";
+import { useContentDraftActions, type ContentDraftsPanelProps } from "./use-content-draft-actions";
 import { Button } from "@/components/ui/button";
 import { WenyouTime } from "@/components/shared/wenyou-time";
-import { useConfirm } from "@/components/ui/confirm-provider";
 import { parseInlineDiceNodes } from "@/lib/dice-inline";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
 
-interface ContentDraftsPanelProps {
-  open: boolean;
-  onClose: () => void;
-  /** 恢复草稿：把内容回填给调用方（楼层/回复编辑器）；缺省时复制到剪贴板 */
-  onRestore?: (snapshot: EditorDraftSnapshot) => void;
-  /** 当前编辑器全文；托盘打开期间继续编辑时，保存操作始终使用最新内容 */
-  initialContent?: string;
-  flush?: () => string | null;
-  saveDisabled?: boolean;
-  autoSaveEnabled?: boolean;
-  autoSaveStatus?: "idle" | "saving" | "saved" | "error";
-  onAutoSaveChange?: (
-    enabled: boolean,
-    draft?: Pick<DraftItem, "id" | "version">,
-  ) => void;
+export type { ContentDraftsPanelProps, EditorDraftSnapshot } from "./use-content-draft-actions";
+
+export function ContentDraftsPanel(props: ContentDraftsPanelProps) {
+  return props.open ? <OpenDraftsPanel {...props} /> : null;
 }
 
-export interface EditorDraftSnapshot {
-  content: string;
-  mediaDisplays?: readonly MarkdownMediaDisplay[];
-  mediaAudios?: readonly MarkdownMediaAudio[];
-}
-
-export function ContentDraftsPanel({
-  open,
-  onClose,
-  onRestore,
-  initialContent,
-  flush,
-  saveDisabled = false,
-  autoSaveEnabled = false,
-  autoSaveStatus = "idle",
-  onAutoSaveChange,
-}: ContentDraftsPanelProps) {
-  const {
-    data: drafts = [],
-    isLoading,
-    error,
-    refetch,
-  } = useContentDrafts();
+function OpenDraftsPanel(props: ContentDraftsPanelProps) {
+  const { initialContent = "", saveDisabled, autoSaveEnabled = false, autoSaveStatus, onAutoSaveChange } = props;
+  const { drafts, pending, isLoading, error, refetch, close, restore, remove, save, toggle } = useContentDraftActions(props);
   const { data: slots } = useDraftSlots();
-  const saveDraft = useSaveDraft();
-  const deleteDraft = useDeleteContentDraft();
-  const confirmAction = useConfirm();
-
-  useEffect(() => {
-    if (!open) return;
-    void refetch();
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    const onFocus = () => void refetch();
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [open, onClose, refetch]);
-
-  if (!open) return null;
-
-  const usedSlots = slots?.usedSlots ?? 0;
+  const usedSlots = slots?.usedSlots ?? drafts.length;
   const maxSlots = slots?.maxSlots ?? 5;
-  const draftBySlot = new Map(drafts.map((d) => [d.slot, d]));
-  const currentContent = initialContent ?? "";
-  const currentDiceCount = parseInlineDiceNodes(currentContent).length;
-  const hasCurrentSnapshot = currentContent.trim().length > 0;
-
-  const handleRestore = async (draft: DraftItem) => {
-    const currentText = onRestore && flush ? flush() : initialContent ?? "";
-    if (currentText === null) return;
-    if (
-      onRestore &&
-      (saveDisabled || (currentText.trim().length > 0 && currentText !== draft.content)) &&
-      !(await confirmAction({
-        title: "恢复正文草稿",
-        description: "恢复草稿将覆盖当前编辑器内容，是否继续？",
-        confirmLabel: "覆盖并恢复",
-        destructive: true,
-      }))
-    ) {
-      return;
-    }
-    if (onRestore) {
-      if (flush && flush() !== currentText) { toast.error("正文已变化，请再次确认恢复"); return; }
-      onRestore({ content: draft.content, mediaDisplays: draft.mediaDisplays, mediaAudios: draft.mediaAudios });
-      onClose();
-      return;
-    }
-    navigator.clipboard
-      ?.writeText(draft.content)
-      .then(() => toast.success("正文草稿已复制，可粘贴到楼层/回复编辑器"))
-      .catch(() => toast.error("复制失败，请手动复制"));
-  };
-
-  const handleDelete = async (draft: DraftItem) => {
-    const deletingAutoSave = draft.slot === 1 && autoSaveEnabled;
-    const message = deletingAutoSave
-      ? "删除草稿 1 还会关闭自动保存，是否继续？"
-      : "确定要删除这条正文草稿吗？删除后无法恢复。";
-    if (!(await confirmAction({
-      title: "删除正文草稿",
-      description: message,
-      confirmLabel: "删除",
-      destructive: true,
-    }))) return;
-    try {
-      await deleteDraft.mutateAsync({ id: draft.id, version: draft.version });
-      if (deletingAutoSave) onAutoSaveChange?.(false);
-      toast.success("正文草稿已删除");
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, "删除失败，请稍后重试"));
-    }
-  };
-
-  const handleSave = async (slot?: number) => {
-    const text = flush ? flush() : currentContent;
-    if (saveDisabled || text === null || !text.trim()) return;
-    const occupied = slot === undefined ? undefined : draftBySlot.get(slot);
-    if (occupied && !(await confirmAction({
-      title: `覆盖草稿 ${slot}`,
-      description: `这会替换草稿 ${slot} 的内容，是否继续？`,
-      confirmLabel: "覆盖",
-      destructive: true,
-    }))) return;
-    if (flush && flush() !== text) return;
-    try {
-      const savedDraft = await saveDraft.mutateAsync(
-        occupied
-          ? {
-              draftId: occupied.id,
-              content: text,
-              version: occupied.version,
-            }
-          : {
-              content: text,
-              ...(slot ? { slot } : {}),
-            },
-      );
-      if (slot === 1 && autoSaveEnabled) {
-        onAutoSaveChange?.(true, {
-          id: savedDraft.id,
-          version: savedDraft.version,
-        });
-      }
-      toast.success(occupied ? `草稿 ${slot} 已覆盖` : "正文草稿已保存");
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, "保存失败，请稍后重试"));
-    }
-  };
-
-  const handleAutoSaveToggle = async () => {
-    const next = !autoSaveEnabled;
-    const refreshed = next ? await refetch() : null;
-    const freshSlotOne = (refreshed?.data ?? drafts).find((draft) => draft.slot === 1);
-    if (
-      next &&
-      !!freshSlotOne &&
-      !(await confirmAction({
-        title: "开启自动保存",
-        description: "开启后会用当前正文覆盖草稿 1，是否继续？",
-        confirmLabel: "开启并覆盖",
-      }))
-    ) {
-      return;
-    }
-    onAutoSaveChange?.(
-      next,
-      next && freshSlotOne
-        ? { id: freshSlotOne.id, version: freshSlotOne.version }
-        : undefined,
-    );
-  };
+  const draftBySlot = new Map(drafts.map((draft) => [draft.slot, draft]));
+  const diceCount = parseInlineDiceNodes(initialContent).length;
+  const empty = !initialContent.trim();
+  const busy = pending !== null;
+  const cannotSave = saveDisabled || empty || busy;
 
   return (
     <section
       data-slot="content-drafts-panel"
-      className="border-t border-border bg-muted/20"
+      className="@container border-t border-border bg-muted/20"
       role="region"
       aria-label="正文草稿"
+      aria-busy={busy}
     >
-      <div className="flex items-start justify-between gap-3 px-3 py-2.5">
-        <div className="flex min-w-0 items-start gap-2.5">
-          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-brand-strong">
-            <StickyNote className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-foreground">正文草稿</h2>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              {usedSlots}/{maxSlots}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="收起正文草稿"
-          className="rounded-[var(--radius-control)] p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          <X className="size-4" />
-        </button>
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+        <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
+          <StickyNote className="size-4 shrink-0 text-brand-strong" />
+          正文草稿
+        </h2>
+        <span className="text-xs tabular-nums text-muted-foreground">{usedSlots}/{maxSlots}</span>
+        {busy && <Loader2 role="status" aria-label="处理中" className="size-3.5 animate-spin text-muted-foreground" />}
+        <Button type="button" size="icon-compact" variant="ghost" className="ml-auto text-muted-foreground"
+          onClick={close} aria-label="收起正文草稿">
+          <X />
+        </Button>
       </div>
 
-      <div className="max-h-[min(22rem,52vh)] overflow-y-auto border-t border-border px-3 py-3 overscroll-contain">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-compact)] border border-border bg-background px-3 py-2.5">
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-foreground">自动保存到草稿 1</p>
-            {autoSaveEnabled || autoSaveStatus === "error" ? (
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {autoSaveStatus === "error"
-                  ? "保存失败，请重新开启"
-                  : autoSaveStatus === "saving"
-                    ? "保存中…"
-                    : autoSaveStatus === "saved"
-                      ? "已保存"
-                      : "等待编辑"}
-              </p>
-            ) : null}
-            <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
-              {hasCurrentSnapshot ? `${Array.from(currentContent).length} 字` : "正文为空"}
-              {currentDiceCount > 0 ? ` · ${currentDiceCount} 个待掷骰子` : ""}
-            </p>
-          </div>
-          <button
-            type="button"
-            data-slot="content-drafts-autosave-switch"
-            role="switch"
-            aria-checked={autoSaveEnabled}
-            aria-label="自动保存到草稿 1"
-            onClick={() => void handleAutoSaveToggle()}
-            disabled={saveDisabled || !onAutoSaveChange || isLoading}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 ${
-              autoSaveEnabled ? "bg-brand-strong" : "bg-muted-foreground/30"
-            }`}
-          >
-            <span
-              data-slot="content-drafts-autosave-thumb"
-              aria-hidden="true"
-              className={`pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-card shadow transition-transform ${
-                autoSaveEnabled ? "translate-x-5" : "translate-x-0"
+      <div className="max-h-[min(22rem,52vh)] overflow-y-auto overscroll-contain px-3 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            <button
+              type="button"
+              data-slot="content-drafts-autosave-switch"
+              role="switch"
+              aria-checked={autoSaveEnabled}
+              aria-label="自动保存到草稿 1"
+              onClick={toggle}
+              disabled={busy || !onAutoSaveChange || (!autoSaveEnabled && (saveDisabled || isLoading || !!error))}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 ${
+                autoSaveEnabled ? "bg-brand-strong" : "bg-muted-foreground/30"
               }`}
-            />
-          </button>
+            >
+              <span
+                data-slot="content-drafts-autosave-thumb"
+                aria-hidden="true"
+                className={`pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-card shadow transition-transform ${
+                  autoSaveEnabled ? "translate-x-5" : "translate-x-0"
+                }`}
+              />
+            </button>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-foreground">自动保存到草稿 1</p>
+              {autoSaveStatus === "error" ? (
+                <p role="status" className="text-xs text-destructive">保存失败，请重新开启</p>
+              ) : empty || diceCount > 0 ? (
+                <p className="text-xs text-muted-foreground">{empty ? "正文为空" : diceCount + " 个待掷骰子"}</p>
+              ) : null}
+            </div>
+          </div>
+          {!isLoading && !error && usedSlots < maxSlots && (
+            <Button type="button" size="compact" variant="outline" className="gap-1.5 px-2.5 text-xs"
+              disabled={cannotSave} onClick={() => save()}>
+              <Save />
+              <span className="text-xs font-medium">保存到空闲位</span>
+            </Button>
+          )}
         </div>
 
         {isLoading ? (
@@ -280,33 +106,34 @@ export function ContentDraftsPanel({
           <div className="flex flex-col items-center gap-3 py-10">
             <Inbox className="h-9 w-9 text-muted-foreground/50" />
             <p className="text-sm text-muted-foreground">草稿加载失败</p>
-            <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => refetch()}>
               重试
             </Button>
           </div>
         ) : (
-          <ol className="grid gap-2 sm:grid-cols-2">
+          <ol className="grid grid-cols-1 gap-2 @min-[34rem]:grid-cols-2">
             {Array.from({ length: maxSlots }, (_, i) => i + 1).map((slot) => {
               const draft = draftBySlot.get(slot);
               if (!draft) {
                 return (
                   <li
                     key={slot}
-                    className="group flex min-h-20 items-center gap-3 rounded-[var(--radius-card)] border border-dashed border-border bg-background/60 px-3 py-2.5"
+                    className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-card)] border border-dashed border-border bg-background/60 px-3 py-2.5"
                   >
-                    <span className="font-utility text-xl font-medium tabular-nums text-muted-foreground/45">
+                    <span className="font-utility text-base font-medium tabular-nums text-muted-foreground">
                       {String(slot).padStart(2, "0")}
                     </span>
-                    <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2">
                       <p className="text-xs text-muted-foreground">未保存</p>
                       <Button
+                        type="button"
                         variant="ghost"
                         size="sm"
-                        className="mt-1 h-7 px-0 text-xs hover:bg-transparent hover:text-brand-strong"
-                        onClick={() => handleSave(slot)}
-                        disabled={saveDisabled || !hasCurrentSnapshot || saveDraft.isPending}
+                        className="px-0 text-xs text-brand-strong hover:bg-transparent hover:text-brand-strong"
+                        onClick={() => save(slot)}
+                        disabled={cannotSave}
                       >
-                        保存当前正文
+                        <span className="text-xs font-medium">保存当前正文</span>
                       </Button>
                     </div>
                   </li>
@@ -320,7 +147,7 @@ export function ContentDraftsPanel({
                   <span className="absolute inset-y-0 left-0 flex w-9 items-start justify-center border-r border-border bg-muted/35 pt-2.5 font-utility text-base font-medium tabular-nums text-brand-strong">
                     {String(slot).padStart(2, "0")}
                   </span>
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-x-2">
                     {slot === 1 && autoSaveEnabled ? (
                       <span className="text-[11px] font-medium text-muted-foreground">
                         自动保存
@@ -331,33 +158,37 @@ export function ContentDraftsPanel({
                   <p className="mt-1 line-clamp-2 min-h-8 whitespace-pre-wrap break-words text-xs leading-4 text-foreground">
                     {formatMarkdownPreview(draft.content) || "（无正文）"}
                   </p>
-                  <div className="mt-2 flex items-center gap-1">
+                  <div className="mt-2 flex flex-wrap items-center gap-1">
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => handleRestore(draft)}
+                      className="gap-1 px-2 text-xs"
+                      onClick={() => restore(draft)}
+                      disabled={busy}
                     >
-                      <RotateCcw className="mr-1 h-3 w-3" />
-                      恢复
+                      <RotateCcw className="size-3.5" />
+                      <span className="text-xs font-medium">恢复</span>
                     </Button>
                     <Button
+                      type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => handleSave(slot)}
-                      disabled={saveDisabled || !hasCurrentSnapshot || saveDraft.isPending}
+                      className="gap-1 px-2 text-xs"
+                      onClick={() => save(slot)}
+                      disabled={cannotSave}
                       aria-label={`覆盖草稿 ${slot}`}
                     >
-                      <Save className="mr-1 h-3 w-3" />
-                      覆盖
+                      <Save className="size-3.5" />
+                      <span className="text-xs font-medium">覆盖</span>
                     </Button>
                     <Button
+                      type="button"
                       variant="ghost"
                       size="sm"
-                      className="ml-auto h-7 px-2 text-xs text-destructive hover:text-destructive"
-                      onClick={() => handleDelete(draft)}
-                      disabled={deleteDraft.isPending}
+                      className="ml-auto px-2 text-muted-foreground hover:text-destructive"
+                      onClick={() => remove(draft)}
+                      disabled={busy}
                       aria-label="删除草稿"
                     >
                       <Trash2 className="h-3 w-3" />

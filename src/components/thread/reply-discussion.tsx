@@ -38,6 +38,7 @@ interface ReplyDiscussionProps {
   targetValidationPending?: boolean;
   onTargetRetry?: () => unknown;
   onTargetBack?: () => void;
+  onClearTarget?: () => void;
 }
 
 export function ReplyDiscussion({
@@ -46,6 +47,7 @@ export function ReplyDiscussion({
   targetValidationPending,
   onTargetRetry,
   onTargetBack,
+  onClearTarget,
 }: ReplyDiscussionProps) {
   const { user } = useAuth();
   const { isManager } = useThreadPermissions();
@@ -90,27 +92,29 @@ export function ReplyDiscussion({
   return (
     <ThreadReadingSurface id="reply-discussion-start" width="feed" className="scroll-mt-6">
       <h1 className="sr-only">{rootPost.thread.title}的楼层回复</h1>
-      <div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={originalFloorHref} className="inline-flex items-center gap-1 hover:text-foreground">
+      <div className="mx-3 flex min-w-0 items-center gap-2 text-sm text-muted-foreground sm:mx-6">
+        <Link href={originalFloorHref} className="inline-flex min-h-8 shrink-0 items-center gap-1 hover:text-foreground">
           <ArrowLeft className="h-4 w-4" />
           返回原楼层
         </Link>
-        <span>·</span>
+        <span aria-hidden="true">·</span>
         <Link href={`/threads/${rootPost.thread.id}`} className="truncate hover:text-foreground">
           {rootPost.thread.title}
         </Link>
-        <span>·</span>
-        <Link href={originalFloorHref} className="truncate hover:text-foreground">
-          {rootPost.subthread.title}
-        </Link>
+        {rootPost.subthread.title.trim() !== rootPost.thread.title.trim() ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="truncate" title={rootPost.subthread.title}>{rootPost.subthread.title}</span>
+          </>
+        ) : null}
       </div>
 
-      <section className="border-b border-border/60 px-4 py-5">
+      <section className="px-4 py-4 sm:px-6 sm:py-5">
         <div className="mb-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <ThreadPostAuthor author={rootPost.author} threadId={rootPost.thread.id} avatarClassName="h-9 w-9" />
-              <div>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <div className="flex items-center gap-1.5">
                   <LevelBadge level={rootPost.author.level} />
                   {isPinned ? (
@@ -161,16 +165,18 @@ export function ReplyDiscussion({
       </section>
 
       <section
-        className="mt-4"
+        className="mt-2"
         aria-label={`楼层回复，共 ${rootPost._count.replies} 条`}
       >
         <ReplyList
           postId={rootPost.id}
           variant="discussion"
+          initialReplyCount={rootPost._count.replies}
           targetReplyId={targetReplyId}
           targetValidationPending={targetValidationPending}
           onTargetRetry={onTargetRetry}
           onTargetBack={onTargetBack}
+          onClearTarget={onClearTarget}
         />
         <FloatingComposerDock sessionAnchorId={composerAnchorId}>
           <ReplyForm

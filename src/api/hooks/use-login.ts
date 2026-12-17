@@ -10,6 +10,9 @@ type LoginRequest = components["schemas"]["LoginDto"];
 export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     mutationFn: async (req: LoginRequest) => {
       const { data, error } = await apiClient.POST("/api/v1/auth/login", {
         body: req,

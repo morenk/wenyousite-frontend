@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuthenticatedFetch } from "@/api/client";
-import { ADMIN_SESSION_EVENT_KEY, acceptAdminSession, beginAdminSessionChange, getAdminCsrfToken, getAdminSessionSnapshot, registerAdminReset } from "@/lib/admin-session-store";
+import { ADMIN_SESSION_EVENT_KEY, acceptAdminSession, beginAdminSessionChange, getAdminCsrfToken, getAdminSessionSnapshot, markAdminChecking, markAdminUnavailable, registerAdminReset } from "@/lib/admin-session-store";
 import { clearAuthSession, getAuthAccessToken, setAuthSession } from "@/lib/auth-store";
 import type { AdminSessionData } from "@/api/admin-types";
 const session: AdminSessionData = { csrfToken: "csrf", user: { id: "admin", role: "ADMIN" }, session: { id: "a", createdAt: "", lastActiveAt: "", expiresAt: "2099-01-01T00:00:00Z", elevatedUntil: null } };
@@ -31,6 +31,20 @@ describe("后台 Cookie 请求与迟到响应", () => {
     await response.json();
     expect(getAdminSessionSnapshot().status).toBe("authenticated"); expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it.each(["checking", "unavailable"])("复核 %s 期间旧弹窗不能发送通知、处罚或升阶，同一会话恢复后方可提交", async status => {
+    const call = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const send = createAuthenticatedFetch(call);
+    const generation = markAdminChecking();
+    if (status === "unavailable") markAdminUnavailable(generation);
+    for (const path of ["notifications/system", "users/u/sanctions", "auth/step-up/challenge"]) {
+      await expect(send(`https://test.dev/api/v1/admin/${path}`, { method: "POST" })).rejects.toMatchObject({ name: "AbortError" });
+    }
+    expect(call).not.toHaveBeenCalled();
+    acceptAdminSession(session, generation);
+    await send("https://test.dev/api/v1/admin/notifications/system", { method: "POST" });
+    expect(call).toHaveBeenCalledOnce();
+  });
+
   it("网络中断不整体退出", async () => {
     await expect(createAuthenticatedFetch(vi.fn().mockRejectedValue(new TypeError("offline")))("https://test.dev/api/v1/admin/users")).rejects.toThrow("offline");
     expect(getAdminSessionSnapshot().status).toBe("authenticated");

@@ -2,12 +2,15 @@
 
 "use client";
 
+import type { Ref } from "react";
 import { ThreadPostAuthor } from "@/components/thread/thread-post-author";
 import { MarkdownContent } from "@/components/thread/markdown-content";
 import type { SubthreadDetail } from "@/api/hooks/use-thread-detail";
 import { hasVisibleMarkdownContent } from "@/lib/markdown";
+import { cn } from "@/lib/utils";
 
 interface SubthreadBodyProps {
+  ref?: Ref<HTMLElement>;
   subthread: SubthreadDetail;
   threadId?: string;
   isDefault?: boolean;
@@ -15,6 +18,7 @@ interface SubthreadBodyProps {
 }
 
 export function SubthreadBody({
+  ref,
   subthread,
   threadId,
   isDefault = false,
@@ -26,7 +30,7 @@ export function SubthreadBody({
   const titleId = `subthread-${subthread.id}-title`;
 
   return (
-    <section data-slot="subthread-body" aria-labelledby={titleId}>
+    <section ref={ref} tabIndex={-1} className="scroll-mt-20" data-slot="subthread-body" aria-labelledby={titleId}>
       <h2
         id={titleId}
         className={hideRepeatedTitle
@@ -36,9 +40,9 @@ export function SubthreadBody({
         {subthread.title}
       </h2>
 
-      {threadId && subthread.bodyPost?.author ? <div className="mt-3 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <ThreadPostAuthor author={subthread.bodyPost.author} threadId={threadId} avatarClassName="size-6" avatarTextClassName="text-xs" textClassName="text-xs" />
-        <span>正文作者</span>
+      {threadId && subthread.bodyPost?.author ? <div className={cn("mb-4 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground", !hideRepeatedTitle && "mt-3")}>
+        <ThreadPostAuthor author={subthread.bodyPost.author} threadId={threadId} avatarClassName="size-8" avatarTextClassName="text-sm" textClassName="min-w-0 text-sm [overflow-wrap:anywhere]" />
+        <span className="shrink-0">正文作者</span>
       </div> : null}
       {hasVisibleMarkdownContent(content) ? (
         <div className={hideRepeatedTitle ? undefined : "mt-5"}>

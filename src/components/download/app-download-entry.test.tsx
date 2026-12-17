@@ -1,3 +1,5 @@
+// @vitest-environment-options {"settings":{"enableIframePageLoading":true,"navigation":{"crossOriginPolicy":"sameOrigin"}}}
+// happy-dom 21 默认不加载 iframe。仅此套件允许同源页面，下载内容仍由 MSW 拦截。
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -18,7 +20,7 @@ function handlers() {
   const info = vi.fn(() => HttpResponse.json({ code: 0, data: availableDownload() }));
   const head = vi.fn(() => new HttpResponse(null, { headers: downloadHeaders() }));
   const get = vi.fn(() => HttpResponse.text("isolated-download"));
-  server.use(http.get("*/api/v1/app-downloads/android", info), http.head("*/api/v1/app-downloads/android/:build/file", head), http.get("*/api/v1/app-downloads/android/:build/file", get));
+  server.use(http.get("*/api/v1/app-downloads/android", info), http.head("*/api/v1/app-downloads/android/:build/file", head), http.get(`${location.origin}/api/v1/app-downloads/android/:build/file`, get));
   return { info, head, get };
 }
 async function openMenu() { await userEvent.click(screen.getByRole("button", { name: "外观：跟随系统" })); }

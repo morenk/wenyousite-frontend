@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { DiscussionPosition } from "@/components/shared/discussion-virtual-list";
 import { getVisibleDiscussionPosition } from "@/lib/discussion-target-reveal";
@@ -25,15 +25,26 @@ export function useDiscussionReading({ scope, subject, filters, initialTarget, l
   const context = contextFor(filters);
   const [location, setLocation] = useState<Location>();
   const [current, setCurrent] = useState<{ context: string; number: number }>();
+  const [readingContext, setReadingContext] = useState(context);
+  if (readingContext !== context) {
+    // 切序或手动筛选也会替换窗口。仅保留跳号清除筛选、回到刚才时为新窗口准备的位置。
+    setReadingContext(context);
+    if (location?.context !== context) setLocation(undefined);
+    setCurrent(undefined);
+  }
   const position = useRef<{ context: string; value: DiscussionPosition } | undefined>(undefined);
   const jumpOrigin = useRef<typeof position.current>(undefined);
   const currentContext = useRef(context);
   const operation = useRef<{ controller: AbortController; contexts: Set<string> } | undefined>(undefined);
   useLayoutEffect(() => {
+    if (currentContext.current !== context) {
+      position.current = undefined;
+      jumpOrigin.current = undefined;
+    }
     currentContext.current = context;
     if (operation.current && !operation.current.contexts.has(context)) operation.current.controller.abort();
   }, [context]);
-  useEffect(() => () => { operation.current?.controller.abort(); operation.current = undefined; }, []);
+  useLayoutEffect(() => () => { operation.current?.controller.abort(); operation.current = undefined; }, []);
   const begin = (signal?: AbortSignal) => {
     operation.current?.controller.abort();
     const next = { controller: new AbortController(), contexts: new Set([context]) };
@@ -76,6 +87,17 @@ export function useDiscussionReading({ scope, subject, filters, initialTarget, l
     if (!result?.target) throw new Error(`未找到该${subject}`);
     setLocation((old) => ({ context: contextFor(nextFilters), id: result.target!.id, activation: (old?.activation ?? 0) + 1, previous }));
   };
+  // 地址栏仍指向原楼层时，手动跳转和裁剪都可能已将它移出当前窗口。
+  const reopenTarget = async (request = begin()) => {
+    if (!initialTarget || !request.live()) return;
+    const result = await locate({ postId: initialTarget }, undefined, request.signal).catch((error) => {
+      if (!request.live()) return null;
+      throw error;
+    });
+    if (!request.live()) return;
+    if (result?.target?.id !== initialTarget) throw new Error(`未找到该${subject}`);
+    setLocation((old) => ({ context, id: initialTarget, activation: (old?.activation ?? 0) + 1 }));
+  };
   const returnToPrevious = active?.previous ? async () => {
     const previous = active.previous!;
     const request = begin();
@@ -91,12 +113,13 @@ export function useDiscussionReading({ scope, subject, filters, initialTarget, l
     if (!request.live()) return;
     setLocation({ context: contextFor(previous.filters), id: result.target.id, activation: active.activation + 1, offset: previous.position.offset });
   } : undefined;
+  const cancelNavigation = () => operation.current?.controller.abort();
   const cancelPending = () => {
-    operation.current?.controller.abort();
+    cancelNavigation();
     // 在弹层锁定滚动、焦点切换前采样；滚动 RAF 可能尚未更新上一次记录。
     const visible = getVisibleDiscussionPosition();
     if (visible) onPosition(visible);
     jumpOrigin.current = position.current ? { context: position.current.context, value: { ...position.current.value } } : undefined;
   };
-  return { cancelPending, current: current?.context === context ? current.number : undefined, targetId: active?.id ?? initialTarget, activation: active?.activation ?? 0, restoreOffset: active?.offset, jump, returnToPrevious, onPosition };
+  return { beginNavigation: begin, cancelNavigation, cancelPending, current: current?.context === context ? current.number : undefined, targetId: active?.id ?? initialTarget, activation: active?.activation ?? 0, restoreOffset: active?.offset, jump, reopenTarget, returnToPrevious, onPosition };
 }

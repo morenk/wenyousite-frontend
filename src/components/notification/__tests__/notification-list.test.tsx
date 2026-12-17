@@ -197,10 +197,21 @@ describe("NotificationList", () => {
 
     renderList();
     expect(screen.getAllByTestId("notification-item")).toHaveLength(1);
+    expect(screen.queryByText("没有更多了")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "全部已读" }));
     expect(markAllReadMutate).toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith("已全部标记为已读");
+  });
+
+  test("仅翻页到底时提示没有更多记录", () => {
+    mockUseNotifications.mockReturnValue({
+      data: { pages: [sampleNotification, { ...sampleNotification, id: "older" }].map(item => ({ data: [item] })) },
+      hasNextPage: false, isFetchingNextPage: false, isLoading: false, isError: false, refetch: vi.fn(),
+    });
+    renderList();
+    expect(screen.getAllByTestId("notification-item")).toHaveLength(2);
+    expect(screen.getByText("没有更多了")).toBeVisible();
   });
 
   test("当前筛选为空但全局仍有未读时保留全部已读入口", () => {
@@ -270,8 +281,8 @@ describe("NotificationList", () => {
       isFetchingNextPage: false,
       isFetchNextPageError: true,
       isLoading: false,
-      isError: false,
-      error: undefined,
+      isError: true,
+      error: new TypeError("offline"),
       refetch,
     });
     mockUseNotificationActions.mockReturnValue({

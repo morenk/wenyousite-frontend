@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("EditorMoreMenu", () => {
-  test("扁平展示且所有能力仅接受指针操作", async () => {
+  test("扁平展示，方向键可遍历工具且不增加 Tab 停靠项", async () => {
     const onSelect = vi.fn();
     const { anchor, measure } = createAnchor();
     render(
@@ -71,10 +71,17 @@ describe("EditorMoreMenu", () => {
       expect(item).toHaveAttribute("tabindex", "-1");
     }
 
-    fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(menu).toHaveFocus();
-
     const user = userEvent.setup();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "行内代码" })).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("menuitem", { name: "骰子" })).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("menuitemcheckbox", { name: "右对齐" })).toHaveFocus();
+    await user.keyboard("{End}{Enter}");
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("dice", expect.any(Object));
+    await user.keyboard("{Home}{ArrowRight}");
+    expect(screen.getByRole("menuitem", { name: "链接" })).toHaveFocus();
     await user.hover(screen.getByRole("menuitem", { name: "链接" }));
     expect(await screen.findByText("链接")).toBeVisible();
     await user.unhover(screen.getByRole("menuitem", { name: "链接" }));

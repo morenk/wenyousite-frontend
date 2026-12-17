@@ -20,6 +20,11 @@ async function mockAdmin(page: Page) {
     const url = new URL(request.url());
     const reply = (data: unknown, meta?: object) => route.fulfill({ json: { code: 0, message: "ok", data, ...(meta ? { meta } : {}) } });
     if (url.pathname.endsWith("/admin/auth/session")) return reply({ csrfToken: "test", user: { id: "admin-1", username: "管理员", role: "SUPER_ADMIN" }, session: { elevatedUntil: "2026-09-21T00:00:00.000Z" } });
+    if (url.pathname.endsWith("/admin/operations/settings")) return reply({
+      id: "default", updatedAt: now,
+      registrationPausedUntil: null, contentWritesPausedUntil: null,
+      maintenanceTitle: null, maintenanceContent: null, maintenanceStartsAt: null, maintenanceEndsAt: null,
+    });
     if (url.pathname.endsWith("/admin/thread-categories")) return reply([{ id: "cat-1", slug: "RPG", name: "角色扮演", description: "共同创作故事", sortOrder: 0, isActive: true }, { id: "cat-2", slug: "OTHER", name: "其他", description: "", sortOrder: 1, isActive: true }]);
     if (url.pathname.endsWith("/admin/tags")) return reply([{ id: "tag-1", name: "日常", isActive: true }]);
     if (url.pathname.endsWith("/admin/content")) {

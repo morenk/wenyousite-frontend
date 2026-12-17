@@ -53,7 +53,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  useEffect(() => () => resolveRef.current?.(false), []);
+  // 站务会话临时隐藏时清掉未决的确认，重新核验后必须再次主动发起。
+  useEffect(() => () => finish(false), [finish]);
 
   return (
     <ConfirmContext.Provider value={confirm}>

@@ -103,6 +103,23 @@ function useWindow<T extends { id: string }>(scope: Scope, id: string | undefine
     return value;
   } };
   const query = useInfiniteQuery(queryOptions);
+  // 数字跳转或五页裁剪可能让窗口离开链接目标。切换键时须等 Query
+  // 订阅迁移完再释放旧窗口，避免删除仍在使用的页面或影响正常续读。
+  const releaseWindow = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    releaseWindow.current?.();
+    releaseWindow.current = undefined;
+    if (!id || !initialTarget) return;
+    const queryKey = queryKeys[scope].window(id, filters, viewer, initialTarget);
+    releaseWindow.current = () => {
+      const cached = client.getQueryData<InfiniteData<DiscussionPage<T>>>(queryKey);
+      if (cached && !cached.pages.some((page) => page.data.some((item) => item.id === initialTarget))) {
+        client.removeQueries({ queryKey, exact: true, type: "inactive" });
+      }
+    };
+  }, [client, filters, id, initialTarget, scope, viewer]);
+  useEffect(() => () => releaseWindow.current?.(), []);
+
   const pages = query.data?.pages ?? [];
   const protects = (candidate?: DiscussionPage<T>) => !!candidate?.data.some((item) => protectedIds.includes(item.id));
   const canNext = pages.length < DISCUSSION_MAX_PAGES || !protects(pages[0]);
@@ -116,6 +133,11 @@ function useWindow<T extends { id: string }>(scope: Scope, id: string | undefine
     const live = () => operation.current === controller && currentContext.current === context && !combined.aborted;
     const value = await read(id, override ?? filters, locator, combined);
     if (!live()) throw new DOMException("定位已取消", "AbortError");
+    const target = value.target;
+    if (!target || ("postId" in locator ? locator.postId !== target.id : locator.number !== target.number)
+      || !value.items.some((item) => item.id === target.id)) {
+      throw new Error(scope === "floors" ? "未找到该楼层" : "未找到该回复");
+    }
     const key = queryKeys[scope].window(id, override ?? filters, viewer, initialTarget);
     await client.cancelQueries({ queryKey: key, exact: true });
     if (!live()) throw new DOMException("定位已取消", "AbortError");

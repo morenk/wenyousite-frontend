@@ -1,4 +1,4 @@
-import { setSelectedBlockStyle } from "./editor-block-commands";
+import { dispatchBlockFormat, setSelectedBlockStyle } from "./editor-block-commands";
 import { editorViewCtx, remarkPluginsCtx } from "@milkdown/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import type {
@@ -413,14 +413,14 @@ export function setSelectedTextAlignment(
     ),
     view.state.tr,
   );
-  view.dispatch(transaction);
+  dispatchBlockFormat(transaction, view.dispatch, view);
   return true;
 }
 
 /** 正文／标题以逻辑行转换，与引用共用块边界和选区映射。 */
 export function setSelectedEditorHeading(ctx: Ctx, level: number | null): boolean {
   const view = ctx.get(editorViewCtx);
-  const changed = setSelectedBlockStyle(level === 2 || level === 3 ? level : 0)(view.state, view.dispatch);
+  const changed = setSelectedBlockStyle(level === 2 || level === 3 ? level : 0)(view.state, view.dispatch, view);
   view.focus();
   return changed;
 }

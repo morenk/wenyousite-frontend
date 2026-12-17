@@ -123,14 +123,24 @@ function protectedSource(lines: string[]): { protectedLines: Set<number>; masked
   return { protectedLines, maskedLines };
 }
 
+function parseBoundaryTokens(lines: string[], protectedLines: Set<number>) {
+  return boundaryParser.parse(lines.join('\n'), { lines, protectedLines } satisfies BoundaryEnvironment);
+}
+
+/** 摘要只消费 token；仅对齐和空段规则读取保护行，其余内容不必先解析一轮代码/HTML 区间。 */
+export function parseMarkdownPreviewTokens(source: string) {
+  const lines = source.replace(/\r\n?/gu, '\n').split('\n');
+  const needsProtection = lines.some((line) =>
+    ALIGNMENT_MARKER_RE.test(line) || EMPTY_ROW_RE.test(line) || QUOTED_EMPTY_ROW_RE.test(line),
+  );
+  return parseBoundaryTokens(lines, needsProtection ? protectedSource(lines).protectedLines : new Set());
+}
+
 /** 输入为规范化正文；输出的 map/startLine/endLine 始终是原始零基行号（endLine 含尾行）。 */
 export function analyzeMarkdownBlockBoundaries(source: string, markdownContractVersion = 5) {
   const lines = source.replace(/\r\n?/gu, '\n').split('\n');
   const { protectedLines, maskedLines } = protectedSource(lines);
-  const tokens = boundaryParser.parse(lines.join('\n'), {
-    lines,
-    protectedLines,
-  } satisfies BoundaryEnvironment);
+  const tokens = parseBoundaryTokens(lines, protectedLines);
   const boundaries: MarkdownAlignmentBoundary[] = [];
   const markerLines = new Set<number>();
   const invalidMarkerLines: number[] = [];

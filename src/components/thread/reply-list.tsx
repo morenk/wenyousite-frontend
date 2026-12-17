@@ -24,21 +24,25 @@ import { DiscussionTargetMask } from "@/components/thread/discussion-target-mask
 interface ReplyListProps {
   postId: string;
   variant?: "embedded" | "discussion";
+  initialReplyCount?: number;
   targetReplyId?: string;
   targetActivationKey?: string | number;
   targetValidationPending?: boolean;
   onTargetRetry?: () => unknown;
   onTargetBack?: () => void;
+  onClearTarget?: () => void;
 }
 
 export function ReplyList({
   postId,
   variant = "embedded",
+  initialReplyCount,
   targetReplyId,
   targetActivationKey,
   targetValidationPending = false,
   onTargetRetry,
   onTargetBack = () => window.history.back(),
+  onClearTarget,
 }: ReplyListProps) {
   const { user } = useAuth();
   const { session, close } = useThreadComposerSession();
@@ -56,10 +60,9 @@ export function ReplyList({
     if (isProvided) setAuthorFilter({ subthreadId: "", parentPostId: postId, authorId });
     else setLocalAuthorId(authorId);
   };
-  const authorsQuery = useReplyAuthors(
-    variant === "discussion" ? postId : undefined,
-    user?.id,
-  );
+  const [authorScope, setAuthorScope] = useState<string>();
+  const wantAuthors = windowed && (authorScope === postId || Boolean(requestedAuthorId && !targetReplyId));
+  const authorsQuery = useReplyAuthors(wantAuthors ? postId : undefined, user?.id);
   const authorId = targetReplyId
     ? undefined
     : requestedAuthorId && (
@@ -121,18 +124,35 @@ export function ReplyList({
   const content = (
     <div className={variant === "discussion" ? "flex flex-col" : "mt-3 ml-3 rounded-[var(--radius-card)] bg-muted/55 px-3 py-1"}>
       {variant === "discussion" ? (
-        <DiscussionPositionBar key={`${windowQuery.viewerScope}:${postId}:${targetReplyId ?? ""}`} subject="回复" current={reading.current} maxNumber={windowQuery.maxNumber} total={windowQuery.total} onJump={reading.jump} onOpen={reading.cancelPending} onReturn={reading.returnToPrevious}>
-        <DiscussionListControls
+        <DiscussionPositionBar
+          key={`${windowQuery.viewerScope}:${postId}:${targetReplyId ?? ""}`}
           subject="回复"
-          order={order}
-          onOrderChange={setOrder}
-          authorId={authorId}
-          onAuthorChange={setAuthorId}
-          authors={authorsQuery.data ?? []}
-          authorsLoading={authorsQuery.isLoading}
-          authorsError={authorsQuery.isError}
-          onRetryAuthors={() => void authorsQuery.refetch()}
-        />
+          current={reading.current}
+          maxNumber={windowQuery.maxNumber}
+          total={windowQuery.total}
+          filtered={Boolean(authorId)}
+          pending={isLoading && (Boolean(authorId) || initialReplyCount === undefined || initialReplyCount > 1)}
+          onJump={reading.jump}
+          onOpen={reading.cancelPending}
+          onReturn={reading.returnToPrevious}
+        >
+          <DiscussionListControls
+            subject="回复"
+            order={order}
+            canSort={windowQuery.total > 1 || isLoading}
+            onOrderChange={async (next) => { if (await close()) setOrder(next); }}
+            authorId={authorId}
+            onAuthorChange={async (next) => {
+              if (next === authorId || !(await close())) return;
+              setAuthorId(next);
+              if (targetReplyId) onClearTarget?.();
+            }}
+            authors={authorsQuery.data ?? []}
+            authorsLoading={!wantAuthors || authorsQuery.isLoading}
+            authorsError={authorsQuery.isError}
+            onRequestAuthors={() => setAuthorScope(postId)}
+            onRetryAuthors={() => void authorsQuery.refetch()}
+          />
         </DiscussionPositionBar>
       ) : null}
 
@@ -152,7 +172,7 @@ export function ReplyList({
       )}
 
       {!isLoading && !error && replies.length === 0 && (
-        <p className="py-2 text-xs text-muted-foreground">
+        <p data-feedback-state="empty" className={windowed ? "py-6 text-center text-sm text-muted-foreground" : "py-2 text-xs text-muted-foreground"}>
           {authorId ? "这位成员还没有回复" : "还没有回复"}
         </p>
       )}
@@ -199,7 +219,7 @@ export function ReplyList({
       validationPending={targetValidationPending}
       error={error}
       onLoadMore={fetchNextPage}
-      onRetry={onTargetRetry ?? refetch}
+      onRetry={() => Promise.all([refetch(), onTargetRetry?.()])}
       onBack={onTargetBack}
       onMaskChange={handleTargetMaskChange}
     >

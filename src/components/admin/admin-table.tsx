@@ -25,7 +25,7 @@ export function AdminTableHeader({ className, ...props }: ComponentProps<"th">) 
     <th
       scope="col"
       className={cn(
-        "border-y border-border px-3 py-2 font-utility text-xs font-bold tracking-[0.04em] whitespace-nowrap first:pl-3 last:pr-3",
+        "border-b border-border px-3 py-2 text-xs font-semibold whitespace-nowrap first:pl-3 last:pr-3",
         className,
       )}
       {...props}
@@ -34,14 +34,14 @@ export function AdminTableHeader({ className, ...props }: ComponentProps<"th">) 
 }
 
 export function AdminTableBody({ className, ...props }: ComponentProps<"tbody">) {
-  return <tbody className={cn("divide-y divide-border bg-card", className)} {...props} />;
+  return <tbody className={cn("bg-card", className)} {...props} />;
 }
 
 export function AdminTableRow({ className, ...props }: ComponentProps<"tr">) {
   return (
     <tr
       className={cn(
-        "group/admin-row transition-colors duration-[var(--motion-fast)] hover:bg-muted/70 data-[selected=true]:bg-accent/60",
+        "group/admin-row transition-colors duration-[var(--motion-fast)] hover:bg-muted focus-within:bg-muted data-[selected=true]:bg-accent motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -52,7 +52,7 @@ export function AdminTableRow({ className, ...props }: ComponentProps<"tr">) {
 export function AdminTableCell({ className, ...props }: ComponentProps<"td">) {
   return (
     <td
-      className={cn("h-10 border-b border-border px-3 py-1 align-middle first:pl-3 last:pr-3", className)}
+      className={cn("h-10 border-b border-border/80 px-3 py-1 align-middle first:pl-3 last:pr-3", className)}
       {...props}
     />
   );
@@ -62,7 +62,7 @@ export function AdminTableActionHeader({ className, ...props }: ComponentProps<"
   return (
     <AdminTableHeader
       data-slot="admin-table-action-header"
-      className={cn("sticky right-0 z-10 min-w-24 border-l bg-muted text-right", className)}
+      className={cn("sticky right-0 z-10 w-px min-w-24 border-l bg-muted text-right", className)}
       {...props}
     />
   );
@@ -73,7 +73,7 @@ export function AdminTableActionCell({ className, ...props }: ComponentProps<"td
     <AdminTableCell
       data-slot="admin-table-action-cell"
       className={cn(
-        "sticky right-0 z-10 min-w-24 border-l border-border bg-card py-0 text-right transition-colors group-hover/admin-row:bg-muted/70 group-data-[selected=true]/admin-row:bg-accent/60",
+        "sticky right-0 z-10 min-w-24 border-l border-border bg-card py-0 text-right transition-colors duration-[var(--motion-fast)] group-hover/admin-row:bg-muted group-focus-within/admin-row:bg-muted group-data-[selected=true]/admin-row:bg-accent motion-reduce:transition-none",
         className,
       )}
       {...props}

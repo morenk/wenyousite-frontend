@@ -1,6 +1,7 @@
 /** 认证操作 API hooks（忘记密码、重置密码、换绑邮箱、登出等） */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { accountWriteOptions } from "./account-write-options";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 
@@ -46,6 +47,7 @@ interface ChangePasswordRequest {
 /** 修改密码：成功后后端吊销全部 refresh token，需重新登录 */
 export function useChangePassword() {
   return useMutation({
+    ...accountWriteOptions,
     mutationFn: async (req: ChangePasswordRequest) => {
       const { data, error } = await apiClient.POST("/api/v1/auth/change-password", {
         body: req,
@@ -64,6 +66,7 @@ interface ChangeEmailRequest {
 /** 更换邮箱第一步：校验当前密码后向新邮箱发送验证码 */
 export function useChangeEmailRequest() {
   return useMutation({
+    ...accountWriteOptions,
     mutationFn: async (req: ChangeEmailRequest) => {
       const { data, error } = await apiClient.POST(
         "/api/v1/auth/change-email/request-code",
@@ -84,6 +87,7 @@ interface ChangeEmailVerifyRequest {
 export function useChangeEmailVerify() {
   const queryClient = useQueryClient();
   return useMutation({
+    ...accountWriteOptions,
     mutationFn: async (req: ChangeEmailVerifyRequest) => {
       const { data, error } = await apiClient.POST(
         "/api/v1/auth/change-email/verify",
@@ -100,9 +104,11 @@ export function useChangeEmailVerify() {
 /** 服务端吊销当前 Web refresh 会话；本地认证状态由调用方在成功后清理。 */
 export function useLogout() {
   return useMutation({
+    ...accountWriteOptions,
     mutationFn: async () => {
       const { data, error } = await apiClient.POST("/api/v1/auth/logout", {
         body: {},
+        signal: AbortSignal.timeout(15000),
       });
       if (error) throw error;
       return data;

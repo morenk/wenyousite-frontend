@@ -118,12 +118,12 @@ export function FloorCard({
       data-slot="discussion-row"
       tabIndex={focused ? -1 : undefined}
       className={cn(
-        "scroll-mt-6 border-b border-border/60 bg-transparent px-4 py-5 transition-[border-color,background-color] duration-[var(--motion-slow)] ease-[var(--ease-standard)]",
+        "scroll-mt-6 border-b border-border/60 bg-transparent px-4 py-4 sm:px-6 sm:py-5 transition-[border-color,background-color] duration-[var(--motion-slow)] ease-[var(--ease-standard)]",
         highlightVisible && "border-primary bg-primary/10",
       )}
     >
       {/* 楼层头部 */}
-      <div className="mb-3 flex items-start justify-between gap-2">
+      <div className="mb-2 flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           <ThreadPostAuthor author={floor.author} threadId={floor.threadId} avatarClassName="h-8 w-8" />
           <LevelBadge level={floor.author.level} />
@@ -169,7 +169,7 @@ export function FloorCard({
       {/* 内容时间与直接回复入口：承接正文，并保持在楼中楼预览上方。 */}
       <div
         data-testid="floor-card-meta"
-        className="mt-3 flex min-h-6 items-center justify-between gap-3"
+        className="mt-2 flex min-h-6 items-center justify-between gap-3 text-sm"
       >
         <WenyouTime value={floor.editedAt ?? floor.createdAt} labelPrefix={floor.editedAt ? "编辑于" : undefined} className="text-xs text-muted-foreground" />
         {!isEditing && user ? (

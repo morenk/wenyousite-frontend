@@ -383,6 +383,32 @@ describe("ThreadDetailHeader", () => {
     expect(stats.getByText("0")).toBeInTheDocument();
   });
 
+  test("主题和子贴同名时排头仍显示当前子贴名和楼层数", async () => {
+    mockUseAuth.mockReturnValue({ user: null, isInitialized: true });
+    const user = userEvent.setup();
+    const subthreads = [
+      { ...baseThread.defaultSubthread, title: baseThread.title },
+      { ...baseThread.defaultSubthread, id: "s2", title: "设定区", sortOrder: 1 },
+    ];
+    const onChange = vi.fn();
+    renderWithQC(
+      <ThreadDetailHeader
+        thread={{ ...baseThread, subthreads, defaultSubthread: subthreads[0] }}
+        subthreads={subthreads}
+        selectedSubthreadId="s1"
+        onSubthreadChange={onChange}
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "切换子贴，当前：测试主题帖" });
+    expect(trigger).toHaveTextContent("测试主题帖5 楼");
+    await user.click(trigger);
+    const current = screen.getByRole("option", { name: "测试主题帖 5 楼" });
+    expect(current).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("option", { name: "设定区 5 楼" }));
+    expect(onChange).toHaveBeenCalledWith("s2");
+  });
+
   test("子贴切换入口合并在排头卡中并通过菜单切换", async () => {
     const user = userEvent.setup();
     const onSubthreadChange = vi.fn();

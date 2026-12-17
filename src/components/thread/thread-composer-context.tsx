@@ -193,7 +193,11 @@ function ThreadComposerScope({ children, threadId, drafts }: { children: ReactNo
       return closeGuardRef.current?.() !== false;
     };
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (live.current.pending || !synchronize() || (drafts instanceof ThreadReplyDraftStore && drafts.hasUnsaved())) {
+      const synchronized = !live.current.pending && synchronize();
+      const current = live.current;
+      const unsavedEdit = current.session?.type === "edit" &&
+        (!current.valid || current.unsynchronized || current.content !== current.session.initialContent);
+      if (!synchronized || unsavedEdit || (drafts instanceof ThreadReplyDraftStore && drafts.hasUnsaved())) {
         event.preventDefault(); event.returnValue = "";
       }
     };

@@ -16,7 +16,9 @@
 - 使用 Web Locks 协调多个浏览器标签页的 refresh token 轮转
 - access token 仅驻留内存，页面启动时用 httpOnly refresh cookie 恢复会话
 - 认证模块在 `localStorage` 中只保存不含凭证的用户 ID/修订号会话标记，用于跨标签页同步；独立外观模块另存不含账号信息的主题偏好
-- 登出时检查服务端错误，确保 refresh cookie 与当前登录终端确实退出
+- 主动退出先检查当前页未保存的编辑和进行中的提交。取消确认不发送退出请求，断网失败不留待重连时执行。确认或退出回执迟到时，切换账号、退出后重登均会使原操作失效，同一账号正常续期不受影响。退出请求等待期间禁止开始新的编辑，最长等待 15 秒，成功后统一回到首页。
+- 跨标签页换号后，即使当前页尚未收到同步事件，也不发送携带旧凭据的请求。取消或超时的请求停止等待，不干扰其他请求共用的凭据刷新。旧终端的 401 或刷新回执不能清除或覆盖同一账号的新登录，也不会借用新登录重放旧操作。
+- 个人资料、密码、邮箱、登录终端、黑名单和注销等账号设置只在提交时尝试一次，失败后由用户决定是否重试，恢复网络不会自动执行旧确认。
 - 双端登录：每个账号最多一个 Web 登录终端和一个原生移动端登录终端，PC/手机网页共用 Web 槽位
 - 登录/注册使用 OpenAPI 生成请求与响应类型，Web 响应体不假定存在 refresh token
 - 验证码发码请求成功、超时、5xx 或 429 后统一进入跨认证页面的 60 秒冷却，结果不明时仍允许输入已可能送达的验证码
@@ -35,6 +37,9 @@
 | Method | Path | Guard | 用途 |
 |--------|------|-------|------|
 | POST | `/auth/login` | Public | 登录 |
+| POST | `/moderation/appeal-token` | Public | 受限账号主动核验 |
+| GET | `/moderation/decisions/mine` | 申诉或普通 Bearer | 本人近 30 天的决定和申诉 |
+| POST | `/moderation/appeals` | 申诉或普通 Bearer | 按决定提交一次申诉 |
 | POST | `/auth/register/request-code` | Public | 注册第一步：发验证码 |
 | POST | `/auth/register/verify-and-complete` | Public | 注册第二步：完成注册 |
 | POST | `/auth/logout` | AuthRead | 登出 |
@@ -55,6 +60,12 @@
 | 发码冷却截止时间 | 当前标签页最近一次成功或结果不明的发码请求 | `sessionStorage`，仅保存时间戳，不保存邮箱、验证码或凭证 |
 | 表单状态 | react-hook-form | 组件本地 |
 | 提交 loading | useState | 组件本地 |
+
+### 受限账号申诉
+
+登录返回 `40108` 或 `40109` 时清空密码，提供申诉入口。用户主动进入并重新输入密码才核验。核验、本人查询和提交仅请求同源，忽略 Cookie、普通与站务认证，禁用重定向、缓存和普通刷新重试。申诉令牌仅保留在当前组件内存，限本人决定查询和提交。离页、身份变化、到期或接口拒绝授权立即清除，重新核验后才能查看。普通登录仍使用 `/me/moderation`。
+
+仅展示公开决定和申诉处理结果。没有公开决定时显示空状态，不能从内部处罚理由推断可申诉资格。
 
 **刷新与缓存策略：** 注册/登录成功后把 access token 与 user 写入模块内存，绝不把 access token 写入 Web Storage。刷新页面时 `AuthProvider` 先调用 `/auth/refresh`，用 httpOnly cookie 恢复内存会话，完成后才把 `isInitialized` 置为 true。仅 `40101 TOKEN_EXPIRED` 触发刷新；单个标签页内的并发过期请求共享一个刷新 Promise，不会把登录失败、验证码错误或无效 token 等其他 401xx 错当成 access token 过期。不同标签页通过名为 `wenyousite-auth-refresh` 的 Web Lock 串行轮换。登录/登出的会话标记变化会通知其他标签页重新恢复或清空，但标记本身不含凭证。确认刷新失败才清理登录态并跳转登录页。
 

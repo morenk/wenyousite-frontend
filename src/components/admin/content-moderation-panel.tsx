@@ -1,6 +1,7 @@
 "use client";
 
 import { LANGUAGE_ACTIONS } from "@wenyousite/foundation/language";
+import { useConfirm } from "@/components/ui/confirm-provider";
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
@@ -64,6 +65,7 @@ const actionLabels: Record<FormValues["action"], string> = {
 export function ContentModerationPanel() {
   const actions = useAdminContentActions();
   const submission = useSubmissionLock();
+  const confirm = useConfirm();
   const [lastAction, setLastAction] = useState<LastAction | null>(null);
   const [moderationOpen, setModerationOpen] = useState(false);
   const form = useForm<FormValues>({
@@ -87,6 +89,13 @@ export function ContentModerationPanel() {
       form.setError("reference", { message: "无法识别此链接；请使用站内内容链接或直接填写内容编号" });
       return;
     }
+    const hide = values.action === "hide";
+    if (!await confirm({
+      title: `确认${actionLabels[values.action]}${targetLabels[target.type]}？`,
+      description: `${target.id} · ${values.reason}`,
+      confirmLabel: hide ? "隐藏内容" : "恢复内容",
+      destructive: hide,
+    })) return;
     try {
       const mutation = values.action === "hide" ? actions.hide : actions.restore;
       await mutation.mutateAsync({ ...target, reason: values.reason });
@@ -100,7 +109,7 @@ export function ContentModerationPanel() {
         reason: "",
       });
     } catch (error) {
-      toast.error(getApiErrorMessage(error, `${actionLabels[values.action]}失败`));
+      form.setError("root", { message: getApiErrorMessage(error, `${actionLabels[values.action]}失败`) });
     }
   }));
 
@@ -152,6 +161,7 @@ export function ContentModerationPanel() {
               <form onSubmit={submit} className="space-y-4 px-4 py-4">
                 <div className="grid grid-cols-2 gap-5">
                   <FormField id="content-moderation-action" label="执行动作" error={form.formState.errors.action?.message}>{(controlProps) => <Select
+                      disabled={pending}
                       value={action}
                       onValueChange={(value) => form.setValue("action", value as FormValues["action"], { shouldValidate: true })}
                     >
@@ -162,6 +172,7 @@ export function ContentModerationPanel() {
                       </SelectContent>
                     </Select>}</FormField>
                   <FormField id="content-moderation-type" label="目标类型" error={form.formState.errors.targetType?.message}>{(controlProps) => <Select
+                      disabled={pending}
                       value={targetType}
                       onValueChange={(value) => form.setValue("targetType", value as AdminContentType, { shouldValidate: true })}
                     >
@@ -178,14 +189,15 @@ export function ContentModerationPanel() {
                   description={form.formState.errors.reference ? undefined : parsedPreview ? <>
                     <CheckCircle2 className="mr-1.5 inline size-3.5 text-success" />
                     将处置{targetLabels[parsedPreview.type]} · <code className="font-utility">{parsedPreview.id}</code>
-                  </> : "粘贴链接自动识别；直接填编号时需选择类型。"}>
-                  {(controlProps) => <Input {...controlProps} placeholder="例如 https://wenyou.site/moments/… 或直接填写编号" {...form.register("reference")} />}
+                  </> : "直接填编号时需选择类型"}>
+                  {(controlProps) => <Input {...controlProps} readOnly={pending} {...form.register("reference")} />}
                 </FormField>
                 <FormField id="content-moderation-reason" label="处置理由" error={form.formState.errors.reason?.message}>
-                  {(controlProps) => <Textarea {...controlProps} rows={5}
+                  {(controlProps) => <Textarea {...controlProps} readOnly={pending} rows={5}
                     placeholder={action === "hide" ? "说明违反的规则与隐藏依据。" : "说明复核结论与恢复依据。"} {...form.register("reason")} />}
                 </FormField>
 
+                {form.formState.errors.root ? <p role="alert" className="text-sm text-destructive">{form.formState.errors.root.message}</p> : null}
                 <div className="flex items-center justify-between gap-4 border-t border-border pt-5">
                   <p className="max-w-xl text-xs leading-5 text-muted-foreground">
                     {action === "hide"

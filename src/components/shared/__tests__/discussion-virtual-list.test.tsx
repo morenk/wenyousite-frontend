@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { DiscussionVirtualList } from "../discussion-virtual-list";
-const mock = vi.hoisted(() => ({ scroll: vi.fn(), start: 0, options: {} as Record<string, unknown>, reveal: vi.fn(), refresh: vi.fn(), dispose: vi.fn() }));
-vi.mock("@/lib/discussion-target-reveal", () => ({ getDiscussionReadingTop: () => 24, startDiscussionTargetReveal: (...args: unknown[]) => { mock.reveal(...args); return { refresh: mock.refresh, dispose: mock.dispose }; } }));
+const mock = vi.hoisted(() => ({ readingTop: vi.fn(() => 24), scroll: vi.fn(), start: 0, options: {} as Record<string, unknown>, reveal: vi.fn(), refresh: vi.fn(), dispose: vi.fn() }));
+vi.mock("@/lib/discussion-target-reveal", () => ({ getDiscussionReadingTop: mock.readingTop, startDiscussionTargetReveal: (...args: unknown[]) => { mock.reveal(...args); return { refresh: mock.refresh, dispose: mock.dispose }; } }));
 vi.mock("@tanstack/react-virtual", () => ({
   defaultRangeExtractor: ({ startIndex, endIndex }: { startIndex: number; endIndex: number }) => Array.from({ length: endIndex - startIndex + 1 }, (_, index) => index + startIndex),
   useWindowVirtualizer: (options: { count: number; rangeExtractor: (range: object) => number[]; getItemKey: (index: number) => string }) => {
@@ -23,6 +23,24 @@ const renderItem = (item: { id: string }) => <div id={`post-${item.id}`}>{item.i
 const items = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `p-${index}`, number: index + 1 }));
 
 describe("讨论动态窗口", () => {
+  test("同一帧滚动只测量一次吸顶栏，跳过上方已不可见的行", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, (Number(this.dataset.index ?? 0) - 5) * 100, 500, 100);
+    });
+    const onPosition = vi.fn();
+    render(<DiscussionVirtualList items={items(8)} numberOf={numberOf} renderItem={renderItem} onPosition={onPosition} />);
+    await waitFor(() => expect(onPosition).toHaveBeenCalledWith(expect.objectContaining({ id: "p-5" })));
+    onPosition.mockClear();
+    mock.readingTop.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+      window.dispatchEvent(new Event("scroll"));
+      await new Promise(requestAnimationFrame);
+    });
+    expect(onPosition).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "p-5", offset: -24 }));
+    expect(mock.readingTop).toHaveBeenCalledOnce();
+  });
+
   test.each([100, 1200])("前置内容移除只保持真实可见条目（原top=%s）", async (top) => {
     let currentTop = top;
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {

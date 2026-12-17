@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { adminUploadFetch } from "../upload-progress";
-import { beginAdminSessionChange } from "@/lib/admin-session-store";
+import { acceptAdminSession, beginAdminSessionChange } from "@/lib/admin-session-store";
 
 class FakeXhr {
   static latest: FakeXhr;
@@ -16,7 +16,14 @@ class FakeXhr {
   abort = vi.fn(() => this.onabort?.());
   advance(loaded: number, total = 100) { this.upload.onprogress?.({ loaded, total, lengthComputable: true }); }
 }
-beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("XMLHttpRequest", FakeXhr); });
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("XMLHttpRequest", FakeXhr);
+  acceptAdminSession({
+    csrfToken: "test-only", user: { id: "admin", role: "ADMIN" },
+    session: { id: "upload", createdAt: "", lastActiveAt: "", expiresAt: "2099-01-01T00:00:00Z", elevatedUntil: null },
+  }, beginAdminSessionChange());
+});
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); beginAdminSessionChange(); });
 async function start() {
   const progress = vi.fn();
@@ -49,7 +56,6 @@ test("管理会话退出立刻中止上传并清理计时器", async () => {
 });
 
 test("统一apiClient上传保持CSRF和二进制，剥离社区Bearer并携带submissionId", async () => {
-  const { acceptAdminSession } = await import("@/lib/admin-session-store");
   const { setAuthSession, clearAuthSession } = await import("@/lib/auth-store");
   const { fontSubmissionApi } = await import("../hooks/admin/use-admin-font-submission");
   const generation = beginAdminSessionChange();

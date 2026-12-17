@@ -88,6 +88,8 @@ export function expireAdminSession(
   return true;
 }
 export function markAdminChecking() {
+  // 已经锁定的工作区必须等到服务端重新确认身份，不能因开始重试而提前显示。
+  if (snapshot.status === "unavailable" && snapshot.data) return snapshot.generation;
   snapshot = { ...snapshot, status: "checking" };
   emit();
   return snapshot.generation;
@@ -102,6 +104,7 @@ export function acceptAdminSession(data: AdminSessionData, generation: number) {
   if (
     snapshot.data &&
     (snapshot.data.user.id !== data.user.id ||
+      snapshot.data.user.role !== data.user.role ||
       snapshot.data.session.id !== data.session.id)
   )
     reset("checking");

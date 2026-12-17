@@ -8,7 +8,6 @@ import { getDiscussionReadingTop } from "@/lib/discussion-target-reveal";
 import { isContentUnavailableError } from "@/api/errors";
 import type { PostData } from "@/api/hooks/use-floors";
 import { FloorCard } from "./floor-card";
-import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import { DiscussionRowsSkeleton } from "@/components/shared/discussion-rows-skeleton";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -38,6 +37,20 @@ interface FloorListProps {
   onProtectedIdsChange?: (ids: string[]) => void;
   preserveId?: string;
   restoreOffset?: number;
+}
+
+/** 普通行已经到达阅读线时，排在它前面的置顶区一定已经离屏。 */
+function visiblePinnedFloor(pins?: PostData[], position?: DiscussionPosition): DiscussionPosition | undefined {
+  if (!pins?.length || (position && position.offset <= 0)) return;
+  const top = position?.viewportTop === undefined
+    ? getDiscussionReadingTop()
+    : position.viewportTop - position.offset;
+  for (const floor of pins) {
+    const rect = document.getElementById(`post-${floor.id}`)?.getBoundingClientRect();
+    if (rect && rect.bottom > top && rect.top < window.innerHeight) {
+      return { id: floor.id, number: floor.floorNumber ?? 0, offset: rect.top - top };
+    }
+  }
 }
 
 export function FloorList({
@@ -82,25 +95,12 @@ export function FloorList({
   });
 
   const handlePosition = useCallback((position: DiscussionPosition) => {
-    // 置顶区尚在阅读视口时，它才是当前阅读条目，不能提前报自然列表第一项。
-    for (const floor of pinnedItems ?? []) {
-      const node = document.getElementById(`post-${floor.id}`);
-      const rect = node?.getBoundingClientRect();
-      if (rect && rect.bottom > getDiscussionReadingTop() && rect.top < window.innerHeight) {
-        onPosition?.({ id: floor.id, number: floor.floorNumber ?? 0, offset: rect.top - getDiscussionReadingTop() });
-        return;
-      }
-    }
-    onPosition?.(position);
+    onPosition?.(visiblePinnedFloor(pinnedItems, position) ?? position);
   }, [onPosition, pinnedItems]);
 
   const loadPrevious = () => {
     // 回到置顶区阅读时不让自然窗口前插把用户带离置顶内容。
-    const readingPin = (pinnedItems ?? []).some((floor) => {
-      const rect = document.getElementById(`post-${floor.id}`)?.getBoundingClientRect();
-      return rect && rect.bottom > getDiscussionReadingTop() && rect.top < window.innerHeight;
-    });
-    if (!readingPin) return onLoadPrevious?.();
+    if (!visiblePinnedFloor(pinnedItems)) return onLoadPrevious?.();
   };
 
   let content: React.ReactNode;
@@ -112,15 +112,15 @@ export function FloorList({
     );
   } else if (error && (floors.length === 0 || isContentUnavailableError(error))) {
     content = (
-      <div className="flex flex-col items-center justify-center gap-4 py-20">
-        <EmptyState title="加载失败" />
+      <div role="alert" className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+        加载失败
         <Button variant="outline" size="sm" onClick={onRetry}>
           重试
         </Button>
       </div>
     );
   } else if (floors.length === 0) {
-    content = <EmptyState title={emptyTitle} />;
+    content = <p data-feedback-state="empty" className="py-6 text-center text-sm text-muted-foreground">{emptyTitle}</p>;
   } else {
     const pinnedFloors = pinnedItems ?? floors.filter((floor) => Boolean(floor.pinnedAt));
     const pinnedIds = new Set(pinnedFloors.map((floor) => floor.id));

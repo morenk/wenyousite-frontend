@@ -11,7 +11,7 @@ import {
   useChangeEmailVerify,
 } from "@/api/hooks/use-auth-actions";
 import { getApiError } from "@/api/errors";
-import { useAuth } from "@/lib/auth";
+import { useSettingsActionScope } from "./use-settings-action-scope";
 import { buildLoginHref } from "@/lib/login-redirect";
 import {
   changeEmailSchema,
@@ -31,7 +31,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { useSettingsLeaveGuard } from "./use-settings-leave-guard";
 
 export function ChangeEmailForm() {
-  const { logout } = useAuth();
+  const begin = useSettingsActionScope();
   const changeEmailRequest = useChangeEmailRequest();
   const changeEmailVerify = useChangeEmailVerify();
   const {
@@ -60,16 +60,20 @@ export function ChangeEmailForm() {
       setError("newEmail", { message: parsed.error.issues[0].message });
       return;
     }
+    const scope = begin();
+    if (!scope) return;
     try {
       await send(async () => {
         await changeEmailRequest.mutateAsync({
           newEmail: parsed.data.email,
           oldPassword: getValues("oldPassword"),
         });
+        if (!scope.isCurrent()) return;
         setCodeSent(true);
         toast.success("验证码已发送至新邮箱");
       });
     } catch (err) {
+      if (!scope.isCurrent()) return;
       const e = getApiError(err);
       if (e.code === 40900 || e.code === 40901) {
         setError("newEmail", { message: "该邮箱已被其他用户使用" });
@@ -84,20 +88,24 @@ export function ChangeEmailForm() {
       } else {
         setError("root", { message: e.message || "发送失败，请稍后重试" });
       }
+    } finally {
+      scope.dispose();
     }
   };
 
   const onSubmit = async (values: ChangeEmailFormData) => {
     if (sending || changeEmailVerify.isPending) return;
+    const scope = begin();
+    if (!scope) return;
     clearErrors();
     try {
       await changeEmailVerify.mutateAsync({
         newEmail: values.newEmail.trim(),
         code: values.code,
       });
-      toast.success("邮箱已更换，请重新登录");
-      logout({ redirectTo: buildLoginHref("/me#security") });
+      scope.endSession(buildLoginHref("/me#security"), "邮箱已更换，请重新登录");
     } catch (err) {
+      if (!scope.isCurrent()) return;
       const e = getApiError(err);
       // 已提交契约：40111–40114 分别为过期、错误、次数超限与缺少记录。
       if (e.code === 40001 || (e.code !== undefined && [40111, 40112, 40113, 40114].includes(e.code))) {
@@ -107,6 +115,8 @@ export function ChangeEmailForm() {
       } else {
         setError("root", { message: e.message || "更换失败，请稍后重试" });
       }
+    } finally {
+      scope.dispose();
     }
   };
 

@@ -6,8 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { UserMe } from "@/api/hooks/use-me";
 
-const { mockMe, mutateAsync } = vi.hoisted(() => ({
-  mockMe: vi.fn(), mutateAsync: vi.fn(),
+const { mockMe, mutateAsync, loadProfileCover } = vi.hoisted(() => ({
+  mockMe: vi.fn(), mutateAsync: vi.fn(), loadProfileCover: vi.fn(),
 }));
 
 vi.mock("@/api/hooks/use-me", () => ({
@@ -41,7 +41,10 @@ vi.mock("@/components/user/avatar-uploader", () => ({
 }));
 
 vi.mock("@/components/user/profile-cover-uploader", () => ({
-  ProfileCoverUploader: () => <div data-testid="profile-cover-uploader" />,
+  get ProfileCoverUploader() {
+    loadProfileCover();
+    return function MockProfileCoverUploader() { return <div data-testid="profile-cover-uploader" />; };
+  },
 }));
 
 vi.mock("sonner", () => ({
@@ -107,7 +110,7 @@ describe("设置首页", () => {
     expect(refetch).toHaveBeenCalled();
   });
 
-  test("首页只显示分组摘要，编辑器与危险表单按需挂载", () => {
+  test("首页只显示分组摘要，编辑器与危险表单按需挂载", async () => {
     render(<ProfileEditForm />, { wrapper: createWrapper() });
     expect(screen.getByRole("region", { name: "个人资料" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "隐私与关系" })).toBeInTheDocument();
@@ -126,8 +129,26 @@ describe("设置首页", () => {
     expect(screen.getByText("a***@example.com")).toBeInTheDocument();
     expect(screen.queryByText(baseMe.email)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "头像" }));
-    expect(screen.getByTestId("avatar-uploader")).toBeInTheDocument();
+    expect(await screen.findByTestId("avatar-uploader")).toBeInTheDocument();
     expect(screen.queryByTestId("profile-cover-uploader")).not.toBeInTheDocument();
+  });
+
+  test("主页背景组件下载失败时可关闭并继续编辑其他设置，返回后可原地重试", async () => {
+    loadProfileCover.mockImplementationOnce(() => { throw new Error("下载失败"); });
+    render(<ProfileEditForm />, { wrapper: createWrapper() });
+    const cover = screen.getByRole("button", { name: "主页背景" });
+    expect(loadProfileCover).not.toHaveBeenCalled();
+    fireEvent.click(cover);
+    const failure = await screen.findByRole("dialog", { name: "此项设置加载失败" });
+    fireEvent.click(within(failure).getByRole("button", { name: "关闭此项设置加载失败" }));
+    await waitFor(() => expect(cover).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "个人简介" }));
+    expect(await screen.findByRole("textbox", { name: "个人简介" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(cover);
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    expect(await screen.findByTestId("profile-cover-uploader")).toBeInTheDocument();
   });
 
   test("简介回填并按 Unicode 字符计数，未修改时不能保存", () => {
@@ -249,13 +270,44 @@ describe("设置首页", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  test.each([
+    [1, "mist"],
+    [6, "coral"],
+  ] as const)("Lv.%i 的经验条使用当前档文字色并保留实际进度", (level, tier) => {
+    mockMe.mockReturnValue({ data: { ...baseMe, level } });
+    render(<ProfileEditForm />, { wrapper: createWrapper() });
+    fireEvent.click(screen.getByRole("button", { name: "等级与创作激励" }));
+    const progress = screen.getByRole("progressbar", { name: "当前等级经验进度" });
+
+    expect(progress).toHaveAttribute("aria-valuenow", "20");
+    expect(progress.firstElementChild).toHaveStyle({ width: "20%" });
+    expect(progress.firstElementChild?.getAttribute("style")).toContain(
+      `--element-level-${tier}-foreground`,
+    );
+  });
+
   test("等级详情保持精确累计收款与最高等级状态", () => {
-    mockMe.mockReturnValue({ data: { ...baseMe, nextLevelExperience: null } });
+    mockMe.mockReturnValue({ data: { ...baseMe, level: 9, nextLevelExperience: null } });
     render(<ProfileEditForm />, { wrapper: createWrapper() });
     fireEvent.click(screen.getByRole("button", { name: "等级与创作激励" }));
     expect(screen.getByText("已达最高等级")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
     expect(screen.getByText("累计收到 9,007,199,254,740,993 升温油，共 7 次投入")).toBeInTheDocument();
+  });
+
+  test("深链首次定位后，资料刷新不会把用户拉回旧锚点", async () => {
+    window.history.replaceState(null, "", "/me#security");
+    const view = render(<ProfileEditForm />, { wrapper: createWrapper() });
+    const section = screen.getByRole("region", { name: "账号与安全" });
+    const scroll = vi.fn();
+    section.scrollIntoView = scroll;
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+
+    mockMe.mockReturnValue({ data: { ...baseMe, bio: "更新后的简介" } });
+    view.rerender(<ProfileEditForm />);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(screen.getByText("更新后的简介")).toBeInTheDocument();
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 
   test("同页进入旧外观锚点时规范化地址", async () => {

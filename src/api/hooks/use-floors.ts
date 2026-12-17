@@ -3,7 +3,7 @@
 import { floorWindowQueryOptions } from "./use-discussion-window";
 import { useViewerScope } from "@/api/use-viewer-scope";
 import { useCallback } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import {
@@ -92,8 +92,12 @@ export function usePrefetchFloors(
   const viewerScope = useViewerScope();
   return useCallback((subthreadId: string) => {
     if (!subthreadId) return;
-    void queryClient.prefetchInfiniteQuery(
-      floorWindowQueryOptions(subthreadId, { order }, viewerScope),
-    );
+    const options = floorWindowQueryOptions(subthreadId, { order }, viewerScope);
+    const cached = queryClient.getQueryState<InfiniteData<unknown>>(options.queryKey);
+    // InfiniteQuery 对过期缓存会从旧游标开始逐页重取。预取只处理首屏，
+    // 不替换用户已经翻页、裁剪或按编号跳转后的阅读窗口。
+    if (cached && cached.fetchStatus !== "idle") return;
+    if (cached?.data && (cached.data.pages.length > 1 || cached.data.pageParams[0] != null)) return;
+    void queryClient.prefetchInfiniteQuery(options);
   }, [order, queryClient, viewerScope]);
 }

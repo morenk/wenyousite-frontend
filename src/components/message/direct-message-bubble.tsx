@@ -38,7 +38,7 @@ function ExternalTextLinks({ content }: { content: string }) {
 
 function DirectMessageText({ content }: { content: string }) {
   return (
-    <p className="whitespace-pre-wrap break-words text-base leading-7">
+    <p className="whitespace-pre-wrap text-base leading-7 [overflow-wrap:anywhere]">
       {tokenizeInternalReferenceText(content).map((segment, index) =>
         segment.type === "portal" ? (
           <InternalReferenceLink
@@ -100,13 +100,13 @@ export const DirectMessageBubble = memo(function DirectMessageBubble({
   return (
     <div className={cn("flex", mine ? "justify-end" : "justify-start")}>
       <div className={cn(
-        "group relative flex max-w-[72%] flex-col",
+        "group relative flex min-w-0 max-w-[72%] flex-col",
         mine ? "items-end" : "items-start",
       )}>
         <div
           className={cn(
             !pureSticker && "w-fit max-w-full rounded-[var(--radius-panel)] px-3 py-2",
-            !pureSticker && (mine
+            !pureSticker && (mine && !recalled
               ? "rounded-br-md bg-primary text-primary-foreground"
               : "rounded-bl-md bg-muted text-foreground"),
             recalled && "text-muted-foreground",
@@ -124,6 +124,7 @@ export const DirectMessageBubble = memo(function DirectMessageBubble({
                       type="button"
                       variant="outline"
                       size="sm"
+                      className="h-auto min-h-8 max-w-full flex-wrap whitespace-normal px-2"
                       onClick={() => setImageRevealed(true)}
                     >
                       <ImageIcon className="h-4 w-4" />
@@ -133,7 +134,7 @@ export const DirectMessageBubble = memo(function DirectMessageBubble({
                     failedImage === imageUrl ? <Button variant="secondary" onClick={() => setFailedImage(null)}>重试图片</Button> : <button
                       type="button"
                       onClick={() => setLightboxOpen(true)}
-                      className="block overflow-hidden rounded-[var(--radius-control)]"
+                      className="block max-w-full overflow-hidden rounded-[var(--radius-control)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -194,7 +195,7 @@ export const DirectMessageBubble = memo(function DirectMessageBubble({
                 type="button"
                 onClick={() => onRecall?.(message.id)}
                 disabled={recalling}
-                className="hover:text-foreground disabled:opacity-50"
+                className="min-h-6 px-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
               >
                 {recalling ? "撤回中…" : "撤回"}
               </button>

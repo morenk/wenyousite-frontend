@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { MentionCandidateMenu } from "@/components/editor/mention-candidate-menu";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const baseProps: React.ComponentProps<typeof MentionCandidateMenu> = {
-  position: { top: 20, left: 30 },
+  position: { top: 0, bottom: 16, left: 30 },
   items: [],
   activeIndex: 0,
   pending: false,
@@ -77,28 +77,34 @@ test("重名角色通过账号区分且选择仍携带账号 ID", () => {
 });
 
 test("同账号的重名角色使用不同候选键，长列表滚动到键盘选中项", () => {
-  const original = HTMLElement.prototype.scrollIntoView;
-  const scroll = vi.fn();
-  HTMLElement.prototype.scrollIntoView = scroll;
-  try {
-    const selected: string[] = [];
-    const items = Array.from({ length: 11 }, (_, index) => ({
-      id: "target-" + index, username: "白鸦", label: "@白鸦", accountUsername: "小明",
-      relation: "PLAYER" as const,
-    }));
-    const onSelect: typeof baseProps.onSelect = (event) => selected.push(event.currentTarget.dataset.mentionId!);
-    const view = render(<MentionCandidateMenu {...baseProps} items={items} onSelect={onSelect} />);
-    expect(screen.getByRole("listbox")).toHaveClass("overflow-y-auto");
-    expect(screen.getByRole("listbox")).toHaveStyle({ maxHeight: "320px" });
-    const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(11);
-    fireEvent.mouseDown(options[0]!); fireEvent.mouseDown(options[1]!);
-    expect(selected).toEqual(["target-0", "target-1"]);
-    view.rerender(<MentionCandidateMenu {...baseProps} items={items} activeIndex={10} onSelect={onSelect} />);
-    expect(options[10]).toHaveAttribute("aria-selected", "true");
-    expect(scroll).toHaveBeenLastCalledWith({ block: "nearest" });
-    expect(scroll.mock.contexts.at(-1)).toBe(options[10]);
-  } finally { HTMLElement.prototype.scrollIntoView = original; }
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  const selected: string[] = [];
+  const items = Array.from({ length: 11 }, (_, index) => ({
+    id: "target-" + index, username: "白鸦", label: "@白鸦", accountUsername: "小明",
+    relation: "PLAYER" as const,
+  }));
+  const onSelect: typeof baseProps.onSelect = (event) => selected.push(event.currentTarget.dataset.mentionId!);
+  const view = render(<MentionCandidateMenu {...baseProps} items={items} onSelect={onSelect} />);
+  expect(screen.getByRole("listbox")).toHaveClass("overflow-y-auto");
+  expect(screen.getByRole("listbox")).toHaveStyle({ maxHeight: "320px" });
+  const options = screen.getAllByRole("option");
+  expect(options).toHaveLength(11);
+  fireEvent.mouseDown(options[0]!); fireEvent.mouseDown(options[1]!);
+  expect(selected).toEqual(["target-0", "target-1"]);
+  const list = screen.getByRole("listbox");
+  vi.spyOn(list, "clientHeight", "get").mockReturnValue(160);
+  vi.spyOn(options[10]!, "offsetTop", "get").mockReturnValue(520);
+  vi.spyOn(options[10]!, "offsetHeight", "get").mockReturnValue(52);
+  view.rerender(<MentionCandidateMenu {...baseProps} items={items} activeIndex={10} onSelect={onSelect} />);
+  expect(options[10]).toHaveAttribute("aria-selected", "true");
+  expect(list.scrollTop).toBe(412);
+  // 同一候选重绘不能把手动滚动强制拉回；键盘回到开头时只滚列表。
+  list.scrollTop = 280;
+  view.rerender(<MentionCandidateMenu {...baseProps} items={[...items]} activeIndex={10} onSelect={onSelect} />);
+  expect(list.scrollTop).toBe(280);
+  view.rerender(<MentionCandidateMenu {...baseProps} items={items} onSelect={onSelect} />);
+  expect(list.scrollTop).toBe(0);
+  expect(scroll).not.toHaveBeenCalled();
 });
 
 test("用户提及关闭与搜索无匹配使用不同状态，不妨碍全体玩家入口", () => {
@@ -143,7 +149,7 @@ test("保留根元素 scrollbar gutter 的可用宽度，缩放或调整窗口�
   vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(360);
   const rect = vi.spyOn(document.documentElement, "getBoundingClientRect")
     .mockReturnValue({ width: 345 } as DOMRect);
-  render(<MentionCandidateMenu {...baseProps} position={{ top: 180, left: 64 }} />);
+  render(<MentionCandidateMenu {...baseProps} position={{ top: 160, bottom: 180, left: 64 }} />);
   const menu = screen.getByRole("listbox");
   expect(menu).toHaveStyle({ maxWidth: "329px" });
 
@@ -151,4 +157,33 @@ test("保留根元素 scrollbar gutter 的可用宽度，缩放或调整窗口�
   fireEvent.resize(window);
   expect(menu).toHaveStyle({ maxWidth: "284px" });
 
+});
+
+test.each([
+  { height: 560, top: 508, bottom: 528, max: 320, above: true },
+  { height: 256, top: 204, bottom: 224, max: 192, above: true },
+  { height: 256, top: 66, bottom: 86, max: 158, above: false },
+])("视口高 $height、光标在 $top 时，长列表避开光标并保留屏幕边距", ({ height, top, bottom, max, above }) => {
+  vi.spyOn(window, "innerHeight", "get").mockReturnValue(height);
+  const items = Array.from({ length: 15 }, (_, i) => ({ id: String(i), label: "候选" + i }));
+  render(<MentionCandidateMenu {...baseProps} items={items} position={{ top, bottom, left: 30 }} />);
+  const menu = screen.getByRole("listbox");
+  expect(menu.style.top).toBe((above ? top - 4 : bottom + 4) + "px");
+  expect(menu.style.maxHeight).toBe(max + "px");
+  expect(menu.style.transform).toBe(above ? "translateY(-100%)" : "");
+  expect(menu).toHaveClass("overscroll-y-contain");
+});
+
+test("软键盘缩短或平移可视区时，长列表在光标上下换边", async () => {
+  const viewport = Object.assign(new EventTarget(), { height: 700, width: 360, offsetTop: 0, offsetLeft: 0 });
+  vi.stubGlobal("visualViewport", viewport);
+  render(<MentionCandidateMenu {...baseProps} position={{ top: 280, bottom: 300, left: 35 }} />);
+  const menu = screen.getByRole("listbox");
+  expect(menu.style.top).toBe("304px");
+  expect(menu.style.maxHeight).toBe("320px");
+  Object.assign(viewport, { height: 310, offsetTop: 90 });
+  viewport.dispatchEvent(new Event("resize"));
+  await waitFor(() => expect(menu.style.top).toBe("276px"));
+  expect(menu.style.maxHeight).toBe("178px");
+  expect(menu.style.transform).toBe("translateY(-100%)");
 });

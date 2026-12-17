@@ -2,9 +2,36 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DiscussionJump } from "../discussion-jump";
+import { DiscussionPositionBar } from "../discussion-position-bar";
 afterEach(cleanup);
 
 describe("精简编号定位", () => {
+  test.each(["楼层", "回复"] as const)("空列表和单条%s不摆放无效工具，筛选后的单条例外", (subject) => {
+    const props = { subject, maxNumber: 9, onJump: vi.fn(), children: <button>筛选</button> };
+    const { rerender } = render(<DiscussionPositionBar {...props} total={0} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(<DiscussionPositionBar {...props} total={1} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(<DiscussionPositionBar {...props} total={1} filtered />);
+    expect(screen.getByRole("button", { name: "筛选" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "跳转到" + subject })).toBeEnabled();
+    rerender(<DiscussionPositionBar {...props} total={0} filtered onReturn={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "回到刚才" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "筛选" })).toBeEnabled();
+  });
+
+  test("键盘打开即可输入，Escape 取消后焦点归还给触发器", async () => {
+    const user = userEvent.setup();
+    const onJump = vi.fn();
+    render(<DiscussionJump subject="楼层" total={12} maxNumber={14} onJump={onJump} />);
+    const trigger = screen.getByRole("button", { name: "跳转到楼层" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "楼层编号" })).toHaveFocus());
+    await user.keyboard("5{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(onJump).not.toHaveBeenCalled();
+  });
   test("仅保留编号表单，打开不自动聚焦输入，可用 Enter 跳转", async () => {
     const user = userEvent.setup();
     const onJump = vi.fn().mockResolvedValue(undefined);
@@ -69,4 +96,47 @@ describe("精简编号定位", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+});
+
+test("一次越过整行回复统计，显示编号入口，跳回行前时收起", () => {
+  const observers = new Map<Element, (visible: boolean) => void>();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private notify: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      observers.set(target, (visible) => this.notify([{
+        target, isIntersecting: visible, boundingClientRect: target.getBoundingClientRect(),
+      } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    }
+    disconnect() { observers.clear(); }
+  });
+  try {
+    const { container, unmount } = render(
+      <DiscussionPositionBar subject="回复" current={500} total={999} maxNumber={1000} onJump={vi.fn()} />,
+    );
+    const anchor = container.querySelector('[data-slot="discussion-position-anchor"]')!;
+    const row = anchor.nextElementSibling!;
+    let top = 440;
+    vi.spyOn(row, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top, 320, 32));
+    act(() => observers.get(row)?.(false));
+    expect(screen.queryByText("#500")).not.toBeInTheDocument();
+
+    // 统计行从视口下方直接跳到上方，前后均不可见，只有吸顶锚点发生交叉变化。
+    top = -460;
+    act(() => observers.get(anchor)?.(true));
+    expect(screen.getByText("#500")).toBeInTheDocument();
+    top = 440;
+    act(() => observers.get(anchor)?.(false));
+    expect(screen.queryByText("#500")).not.toBeInTheDocument();
+
+    top = -8;
+    act(() => observers.get(row)?.(true));
+    expect(screen.queryByText("#500")).not.toBeInTheDocument();
+    top = -36;
+    act(() => observers.get(row)?.(false));
+    expect(screen.getByText("#500")).toBeInTheDocument();
+    unmount();
+    expect(observers.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

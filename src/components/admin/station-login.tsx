@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { safeAdminLoginReturn } from "@/lib/admin-session-url";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight } from "lucide-react";
@@ -32,6 +33,8 @@ export function StationLogin() {
   const router = useRouter();
   const session = useAdminSession();
   const { challenge, verify } = useAdminLogin();
+  const submission = useSubmissionLock();
+  const busy = submission.pending || challenge.isPending || verify.isPending;
   const [challengeId, setChallengeId] = useState<string>();
   const credentials = useForm<Credentials>({
     resolver: zodResolver(credentialsSchema),
@@ -56,7 +59,7 @@ export function StationLogin() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-6 py-14">
+    <main data-slot="station-login" className="flex min-h-screen items-center justify-center bg-background px-6 py-14">
       <section className="w-full max-w-[27rem]" aria-label="温油站管理后台">
         <h1 className="font-sans text-3xl font-semibold">
           {challengeId ? "查收邮箱验证码" : "温油站管理后台"}
@@ -88,7 +91,7 @@ export function StationLogin() {
           <form
             key="credentials"
             className="mt-8 space-y-5"
-            onSubmit={credentials.handleSubmit(async (values) => {
+            onSubmit={credentials.handleSubmit(submission.guard(async (values) => {
               try {
                 const result = await challenge.mutateAsync({
                   account: values.account,
@@ -98,8 +101,10 @@ export function StationLogin() {
                 setChallengeId(result.challengeId);
               } catch (error) {
                 toast.error(getApiErrorMessage(error, "无法开始管理员登录"));
+              } finally {
+                challenge.reset();
               }
-            })}
+            }))}
           >
             <FormField
               id="station-account"
@@ -110,6 +115,7 @@ export function StationLogin() {
               {(controlProps) => (
                 <Input
                   {...controlProps}
+                  readOnly={busy}
                   autoComplete="username"
                   {...credentials.register("account")}
                 />
@@ -124,6 +130,7 @@ export function StationLogin() {
               {(controlProps) => (
                 <PasswordInput
                   {...controlProps}
+                  readOnly={busy}
                   autoComplete="current-password"
                   {...credentials.register("password")}
                 />
@@ -132,6 +139,7 @@ export function StationLogin() {
             <label className="flex min-h-8 cursor-pointer items-center gap-2 text-sm">
               <input
                 type="checkbox"
+                disabled={busy}
                 className="size-4 accent-primary"
                 {...credentials.register("rememberDevice")}
               />
@@ -141,7 +149,7 @@ export function StationLogin() {
               type="submit"
               size="large"
               className="w-full"
-              pending={challenge.isPending}
+              pending={busy}
               pendingLabel="正在核验…"
             >
               继续
@@ -152,7 +160,7 @@ export function StationLogin() {
           <form
             key="code"
             className="mt-8 space-y-5"
-            onSubmit={code.handleSubmit(async (values) => {
+            onSubmit={code.handleSubmit(submission.guard(async (values) => {
               try {
                 await verify.mutateAsync({
                   challengeId,
@@ -161,9 +169,12 @@ export function StationLogin() {
                 });
                 code.reset();
               } catch (error) {
+                code.resetField("code");
                 toast.error(getApiErrorMessage(error, "验证码无效或已过期"));
+              } finally {
+                verify.reset();
               }
-            })}
+            }))}
           >
             <FormField
               id="station-code"
@@ -175,6 +186,7 @@ export function StationLogin() {
                 <Input
                   {...controlProps}
                   inputMode="numeric"
+                  readOnly={busy}
                   autoComplete="one-time-code"
                   maxLength={6}
                   className="font-utility text-center text-xl tracking-[0.45em]"
@@ -186,7 +198,7 @@ export function StationLogin() {
               type="submit"
               size="large"
               className="w-full"
-              pending={verify.isPending}
+              pending={busy}
               pendingLabel="正在登录…"
             >
               登录
@@ -195,6 +207,7 @@ export function StationLogin() {
             <Button
               type="button"
               variant="ghost"
+              disabled={busy}
               className="w-full"
               onClick={() => {
                 code.reset();

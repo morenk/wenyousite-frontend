@@ -257,28 +257,40 @@ export function fitCustomMilkdownToolbar(
   return remaining;
 }
 
-/** 自定义主栏按实际 DOM 顺序支持键盘，复用 Crepe 的原命令和选区。 */
-export function handleCustomToolbarKeyDown(event: KeyboardEvent): void {
-  const target = event.target instanceof HTMLElement ? event.target : null;
-  const toolbar = target?.closest<HTMLElement>(".milkdown-top-bar");
-  if (!target || !toolbar || !target.matches("button") || target.closest("[hidden]") || target.matches(":disabled")) return;
-  if (toolbar.dataset.editorDensity !== "custom" && !(["audio", "more"].includes(target.dataset.editorTool ?? "") && toolbar.dataset.editorAudioEnabled === "true")) return;
-  if (event.key === "Enter" || event.key === " ") {
-    event.preventDefault();
-    target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
-    return;
-  }
-  const options = toolbar.querySelector<HTMLElement>(".top-bar-heading-dropdown");
-  const scope = options && target.closest(".top-bar-heading-dropdown") ? options : toolbar;
-  const buttons = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).filter((button) => !button.closest("[hidden]") && !button.disabled
-    && (scope !== toolbar || !button.closest(".top-bar-heading-dropdown")));
-  const index = buttons.indexOf(target as HTMLButtonElement);
-  let next = index;
-  if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % buttons.length;
-  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + buttons.length) % buttons.length;
-  else if (event.key === "Home") next = 0;
+/** 默认栏只从 T 等既有 Tab 停靠点进入，方向键与自定义栏、更多托盘共用可见顺序。 */
+function isPlainToolbarKey(event: KeyboardEvent): boolean {
+  return !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 &&
+    !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+}
+
+export function moveToolbarFocus(event: KeyboardEvent, scope: HTMLElement): void {
+  if (!isPlainToolbarKey(event)) return;
+  const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
+  const backward = event.key === "ArrowLeft" || event.key === "ArrowUp";
+  if (!forward && !backward && event.key !== "Home" && event.key !== "End") return;
+  const buttons = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).filter(button =>
+    !button.closest("[hidden]") && !button.matches(":disabled, [aria-disabled=true]") &&
+    (scope.matches(".top-bar-heading-dropdown") || !button.closest(".top-bar-heading-dropdown")));
+  if (buttons.length === 0) return;
+  const index = buttons.findIndex(button => button === event.target);
+  let next = 0;
+  if (forward) next = (index + 1) % buttons.length;
+  else if (backward) next = index <= 0 ? buttons.length - 1 : index - 1;
   else if (event.key === "End") next = buttons.length - 1;
-  else return;
   event.preventDefault();
   buttons[next]?.focus();
+}
+
+export function handleCustomToolbarKeyDown(event: KeyboardEvent): void {
+  const target = event.target instanceof HTMLButtonElement ? event.target : null;
+  const toolbar = target?.closest<HTMLElement>(".milkdown-top-bar");
+  if (!target || !toolbar || target.closest("[hidden]") || target.matches(":disabled, [aria-disabled=true]")) return;
+  if (event.key === "Enter" || event.key === " ") {
+    if (!isPlainToolbarKey(event)) return;
+    // Crepe 在 pointerdown 执行命令，阻止原生 click 再次触发。
+    event.preventDefault();
+    if (!event.repeat) target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+    return;
+  }
+  moveToolbarFocus(event, target.closest<HTMLElement>(".top-bar-heading-dropdown") ?? toolbar);
 }

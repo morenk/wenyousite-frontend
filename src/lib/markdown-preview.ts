@@ -1,12 +1,12 @@
-import { mentionSourceTokens, parseMentionTarget } from "@/lib/mention";
+import { mentionSourceTokens } from "@/lib/mention";
 import { mentionDisplayName, type MentionIdentity } from "@/lib/thread-identity";
 import type Token from "markdown-it/lib/token.mjs";
 import { DICE_INLINE_MARKER_SOURCE } from "@/lib/dice-inline";
 import { formatInternalReferencePreview } from "@/lib/internal-reference";
-import { analyzeMarkdownBlockBoundaries } from "@/lib/markdown-block-boundaries";
+import { parseMarkdownPreviewTokens } from "@/lib/markdown-block-boundaries";
 import { recoverCodeAttention } from "@/lib/markdown-attention";
 
-function inlinePreview(tokens: Token[], omitImages: boolean, recoverAttention = true, identities?: MentionIdentity[]): string {
+function inlinePreview(tokens: Token[], omitImages: boolean, recoverAttention = true): string {
   if (recoverAttention) {
     let linkDepth = 0;
     for (let index = 0; index < tokens.length; index++) {
@@ -47,10 +47,8 @@ function inlinePreview(tokens: Token[], omitImages: boolean, recoverAttention = 
     } else if (token.type === "link_open") {
       let end = index + 1;
       while (end < tokens.length && tokens[end]!.type !== "link_close") end++;
-      let label = inlinePreview(tokens.slice(index + 1, end), omitImages, false).trim();
+      const label = inlinePreview(tokens.slice(index + 1, end), omitImages, false).trim();
       const href = token.attrGet("href") ?? "";
-      const target = parseMentionTarget(href, label);
-      if (target) label = "@" + mentionDisplayName(target.userId, label.slice(1), identities, href);
       const raw = token.info === "auto"
         ? tokens.slice(index + 1, end).map((child) => child.content).join("")
         : `[${label}](${href})`;
@@ -68,12 +66,13 @@ export function formatMarkdownPreview(markdown: string, options: { omitImages?: 
   // 摘要只投影一份副本；源节点和草稿原文不变。实体逐字编码后不再被格式解析。
   let previewSource = markdown;
   for (const token of mentionSourceTokens(markdown).reverse()) {
-    if (token.mode === "LEGACY") continue;
-    const label = token.label;
+    // 标签格式或转义在解析后可能消失，必须在源节点上匹配完整地址和原名。
+    const label = "@" + mentionDisplayName(token.userId, token.label.slice(1), options.mentionIdentities, token.sourceHref);
+    if (token.mode === "LEGACY" && label === token.label) continue;
     const literal = Array.from(label).map((character) => "&#x" + character.codePointAt(0)!.toString(16) + ";").join("");
     previewSource = previewSource.slice(0, token.start) + "[" + literal + "](" + token.sourceHref + ")" + previewSource.slice(token.end);
   }
-  const { tokens } = analyzeMarkdownBlockBoundaries(previewSource);
+  const tokens = parseMarkdownPreviewTokens(previewSource);
   const lineCount = markdown.split("\n").length;
   return tokens.map((token) => {
     if (token.type === "inline") {
@@ -84,7 +83,7 @@ export function formatMarkdownPreview(markdown: string, options: { omitImages?: 
         && last?.type === "text" && last.content.endsWith("\\")) {
         last.content = last.content.slice(0, -1);
       }
-      return inlinePreview(token.children ?? [], options.omitImages ?? false, true, options.mentionIdentities);
+      return inlinePreview(token.children ?? [], options.omitImages ?? false);
     }
     if (token.type === "code_block" || token.type === "fence") return token.content;
     return "";

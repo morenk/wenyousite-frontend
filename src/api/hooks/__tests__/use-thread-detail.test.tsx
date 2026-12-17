@@ -3,7 +3,7 @@
 import { beforeEach, describe, test, expect, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useThreadDetail, normalizeThreadDetail } from "@/api/hooks/use-thread-detail";
+import { useThreadDetail, normalizeThreadDetail, useResolveThreadSubthread } from "@/api/hooks/use-thread-detail";
 import { queryKeys } from "@/api/query-keys";
 import type { RawThreadDetail } from "@/api/hooks/use-thread-detail";
 import React from "react";
@@ -202,6 +202,59 @@ describe("useThreadDetail", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data?.defaultSubthread.title).toBe("设定区");
+  });
+});
+
+describe("搜索时复核子贴归属", () => {
+  const key = queryKeys.threads.detailForViewer("thread-1", "anonymous");
+  const updated = {
+    ...rawThread,
+    subthreads: [...rawThread.subthreads, { ...rawThread.subthreads[0], id: "sub-2" }],
+  };
+
+  function setup(data = updated) {
+    const { qc, Wrapper } = createHarness();
+    const initial = qc.setQueryData(key, normalizeThreadDetail(rawThread));
+    mockGET.mockResolvedValueOnce({ data: { ...responseData, data } });
+    const { result } = renderHook(() => useResolveThreadSubthread("thread-1"), { wrapper: Wrapper });
+    const controller = new AbortController();
+    return { qc, initial, controller, resolve: () => result.current("sub-2", controller.signal) };
+  }
+
+  test("复核独立于阅读查询，确认后仅更新同一查看者的目录", async () => {
+    const { qc, initial, controller, resolve } = setup();
+    const commit = await resolve();
+    expect(mockGET).toHaveBeenCalledWith("/api/v1/threads/{id}", {
+      params: { path: { id: "thread-1" } }, signal: controller.signal,
+    });
+    expect(qc.getQueryData(key)).toBe(initial);
+    expect(commit?.()?.subthreads).toHaveLength(2);
+    expect(qc.getQueryData(key)).toEqual(normalizeThreadDetail(updated));
+    expect(qc.getQueryData(queryKeys.threads.detailForViewer("thread-1", "other"))).toBeUndefined();
+  });
+
+  test.each([rawThread, { ...updated, id: "other" }, {
+    ...updated,
+    subthreads: updated.subthreads.map((item) => ({ ...item, threadId: "other" })),
+  }])("拒绝不匹配的主题或子贴 %#", async (data) => {
+    const { qc, initial, resolve } = setup(data);
+    expect(await resolve()).toBeUndefined();
+    expect(qc.getQueryData(key)).toBe(initial);
+  });
+
+  test.each(["取消", "删除", "更新", "已包含目标"])("等待编辑确认时发生%s，不覆盖当前数据", async (action) => {
+    const { qc, controller, resolve } = setup();
+    const commit = await resolve();
+    if (action === "取消") controller.abort();
+    if (action === "删除") qc.removeQueries({ queryKey: key });
+    if (action === "更新" || action === "已包含目标") {
+      qc.setQueryData(key, normalizeThreadDetail({
+        ...(action === "更新" ? rawThread : updated), title: "更新后的主题",
+      }));
+    }
+    const current = qc.getQueryData(key);
+    expect(commit?.()).toBe(action === "已包含目标" ? current : undefined);
+    expect(qc.getQueryData(key)).toBe(current);
   });
 });
 

@@ -25,17 +25,13 @@
     "design:check": "node scripts/check-foundation.mjs && node scripts/check-design-system.mjs && node scripts/check-motion.mjs && pnpm fonts:check",
     "docs:check": "tsx scripts/check-doc-links.ts && tsx scripts/check-doc-truth.ts",
     "security:audit": "pnpm audit --prod",
-    "check": "pnpm security:audit && pnpm lint && pnpm typecheck && pnpm contract:check && pnpm tools:names:check && pnpm tools:historical-names:check && pnpm tools:advanced-names:check && pnpm arch:check && pnpm design:check && pnpm test:coverage && pnpm test:deploy-preflight && pnpm docs:check && pnpm build",
+    "check": "pnpm security:audit && pnpm lint && pnpm typecheck && pnpm contract:check && pnpm arch:check && pnpm design:check && pnpm test:coverage && pnpm test:deploy-preflight && pnpm docs:check && pnpm build",
     "check:full": "pnpm check && pnpm test:e2e:candidate",
     "fonts:check": "node scripts/check-system-fonts.mjs",
     "fonts:check:build": "node scripts/check-system-fonts.mjs --build",
     "test:smoke:readonly": "node scripts/readonly-smoke.mjs",
     "test:smoke:guard": "node --test scripts/readonly-smoke-browser.test.mjs",
-    "test:e2e:guards": "node --test scripts/rich-text-real-api-preflight.test.mjs scripts/readonly-smoke-browser.test.mjs scripts/e2e-network-proxy.test.mjs",
-    "tools:names:generate": "node scripts/generate-tool-name-data.mjs",
-    "tools:names:check": "node scripts/generate-tool-name-data.mjs --check",
-    "tools:historical-names:check": "node scripts/check-historical-name-data.mjs",
-    "tools:advanced-names:check": "node scripts/check-advanced-name-data.mjs"
+    "test:e2e:guards": "node --test scripts/rich-text-real-api-preflight.test.mjs scripts/readonly-smoke-browser.test.mjs scripts/e2e-network-proxy.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
@@ -50,7 +46,7 @@
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.14.9",
-    "@wenyousite/foundation": "github:morenk/wenyousite-foundation#v7.6.0",
+    "@wenyousite/foundation": "github:morenk/wenyousite-foundation#v7.6.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -58,7 +54,7 @@
     "framer-motion": "^12.43.0",
     "lucide-react": "1.28.0",
     "markdown-it": "14.3.3",
-    "next": "16.4.1",
+    "next": "16.4.5",
     "nuqs": "^2.9.5",
     "openapi-fetch": "^0.17.0",
     "react": "19.2.4",
@@ -77,7 +73,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.12.1",
-    "@faker-js/faker": "10.6.0",
     "@playwright/test": "^1.62.0",
     "@tailwindcss/postcss": "^4",
     "@tailwindcss/typography": "^0.5.20",
@@ -89,17 +84,18 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.0.4",
-    "@vitest/coverage-v8": "4.1.10",
+    "@vitest/coverage-v8": "4.1.12",
     "eslint": "^9",
-    "eslint-config-next": "16.4.1",
+    "eslint-config-next": "16.4.5",
     "fake-indexeddb": "^6.2.5",
-    "happy-dom": "^20.11.1",
+    "happy-dom": "^21.0.4",
     "mdast-util-to-markdown": "2.1.2",
     "msw": "^2.15.0",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.5",
     "typescript": "^5",
-    "vitest": "^4.1.10"
+    "vite": "8.1.6",
+    "vitest": "^4.1.12"
   }
 }

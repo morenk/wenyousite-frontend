@@ -56,6 +56,7 @@ describe("useNotifications", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockGET).toHaveBeenCalledWith("/api/v1/notifications", {
+      signal: expect.any(AbortSignal),
       params: { query: { limit: "20" } },
     });
     const pages = result.current.data?.pages ?? [];
@@ -75,6 +76,7 @@ describe("useNotifications", () => {
 
     await waitFor(() => expect(mockGET).toHaveBeenCalled());
     expect(mockGET).toHaveBeenCalledWith("/api/v1/notifications", {
+      signal: expect.any(AbortSignal),
       params: { query: { limit: "20", type: "mention" } },
     });
   });
@@ -134,6 +136,7 @@ describe("useNotifications", () => {
     rerender({ userId: "u1" });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockGET).toHaveBeenCalledWith("/api/v1/notifications", {
+      signal: expect.any(AbortSignal),
       params: { query: { limit: "20" } },
     });
   });

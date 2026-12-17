@@ -23,6 +23,7 @@ import { MessageCenterTabs } from "@/components/message/message-center-tabs";
 import { UnreadCountsProvider } from "@/components/layout/unread-counts-context";
 import { DirectConversationList } from "@/components/message/direct-conversation-list";
 import { DirectMessagesFrame } from "@/components/message/direct-messages-frame";
+import { ConversationLoading } from "@/components/message/conversation-loading";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -126,6 +127,8 @@ describe("DirectConversationList", () => {
     expect(mockConversations).toHaveBeenCalledWith("REQUESTS", "u1", { poll: true });
     expect(mockConversations).toHaveBeenCalledWith("ARCHIVED", "u1", { poll: false });
     expect(screen.getByRole("link", { name: /用户二/ })).toHaveAttribute("href", "/messages/c1");
+    expect(screen.getByRole("link", { name: /用户二/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /请求用户/ })).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: /请求用户/ })).toHaveAttribute("href", "/messages/c2");
     expect(screen.getByText(/等待接受/)).toHaveTextContent("[图片]");
     expect(screen.getByText(/消息请求/)).toHaveTextContent("你好，可以聊聊吗？");
@@ -156,12 +159,17 @@ describe("DirectConversationList", () => {
     expect(screen.getByRole("button", { name: /已归档/ })).toHaveTextContent("1 个会话");
     expect(screen.queryByRole("link", { name: /归档用户/ })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /已归档/ }));
+    const user = userEvent.setup();
+    const folder = screen.getByRole("button", { name: /已归档/ });
+    folder.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "返回聊天列表" })).toHaveFocus();
     expect(screen.getByRole("link", { name: /归档用户/ })).toHaveAttribute(
       "href",
       "/messages/archived-1",
     );
-    await userEvent.click(screen.getByRole("button", { name: "返回聊天列表" }));
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: /已归档/ })).toHaveFocus();
     expect(screen.queryByRole("link", { name: /归档用户/ })).not.toBeInTheDocument();
   });
 
@@ -204,6 +212,30 @@ describe("DirectConversationList", () => {
     expect(screen.queryByRole("button", { name: "请求" })).not.toBeInTheDocument();
   });
 
+  test.each([true, false])("归档首次失败可单独重试，保留主列表和内容区（已有聊天 %s）", async (hasChats) => {
+    const retryArchived = vi.fn();
+    const retryMain = vi.fn();
+    const chat = { id: "c1", otherUser: { id: "u2", username: "林间灯" }, unreadCount: 0 };
+    let folder = query({ data: undefined, isError: true, refetch: retryArchived });
+    mockConversations.mockImplementation((view: string) => view === "ARCHIVED" ? folder : query({
+      data: { pages: [{ data: hasChats && view === "INBOX" ? [chat] : [] }] },
+      refetch: retryMain,
+    }));
+    const page = <DirectConversationList overview={hasChats}>私聊正文</DirectConversationList>;
+    const rendered = render(page);
+    expect(screen.getByText("私聊正文")).toBeVisible();
+    expect(screen.queryByText("暂无私聊")).not.toBeInTheDocument();
+    if (hasChats) expect(screen.getByRole("link", { name: /林间灯/ })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "重试加载已归档私聊" }));
+    expect(retryArchived).toHaveBeenCalledOnce();
+    expect(retryMain).not.toHaveBeenCalled();
+    folder = query({ data: { pages: [{ data: [{ id: "archived" }] }] } });
+    rendered.rerender(<DirectConversationList overview={hasChats}>私聊正文</DirectConversationList>);
+    expect(screen.getByRole("button", { name: /^已归档/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "重试加载已归档私聊" })).not.toBeInTheDocument();
+    if (hasChats) expect(screen.getByRole("link", { name: /林间灯/ })).toBeVisible();
+  });
+
   test("错误态可重试，加载态不展示空文案", async () => {
     const refetch = vi.fn();
     mockConversations.mockImplementation((view: string) => view === "INBOX"
@@ -221,13 +253,63 @@ describe("DirectConversationList", () => {
 });
 
 describe("DirectMessagesFrame", () => {
+  test("只有私聊首页合并空面板，新会话入口仍能直接写消息", () => {
+    mockConversations.mockReturnValue(query());
+    const view = render(<DirectMessagesFrame>选择一条私聊</DirectMessagesFrame>);
+    expect(screen.getByText("暂无私聊")).toBeVisible();
+    expect(screen.getByText("在对方主页点击「私聊」即可开始对话")).toBeVisible();
+    expect(screen.queryByText("选择一条私聊")).not.toBeInTheDocument();
+    const list = screen.getByRole("complementary", { name: "私聊列表" });
+    mockPathname.mockReturnValue("/messages/new/u2");
+    view.rerender(<DirectMessagesFrame>给对方发消息</DirectMessagesFrame>);
+    expect(screen.getByRole("complementary", { name: "私聊列表" })).toBe(list);
+    expect(screen.getByText("给对方发消息")).toBeVisible();
+    expect(screen.queryByText(/在对方主页点击/)).not.toBeInTheDocument();
+  });
+
+  test("主列表为空时等待归档，归档失败时只重试失败项", async () => {
+    const refetch = vi.fn();
+    const retryInbox = vi.fn();
+    let folder = query({ isLoading: true });
+    mockConversations.mockImplementation((view: string) => view === "ARCHIVED" ? folder : query({ refetch: retryInbox }));
+    const view = render(<DirectMessagesFrame>选择一条私聊</DirectMessagesFrame>);
+    expect(screen.getByRole("status", { name: "正在加载会话" })).toBeVisible();
+    expect(screen.queryByText("暂无私聊")).not.toBeInTheDocument();
+    folder = query({ isError: true, refetch });
+    view.rerender(<DirectMessagesFrame>选择一条私聊</DirectMessagesFrame>);
+    await userEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(retryInbox).not.toHaveBeenCalled();
+    expect(screen.queryByText("选择一条私聊")).not.toBeInTheDocument();
+    folder = query({ data: { pages: [{ data: [{ id: "archived" }] }] } });
+    view.rerender(<DirectMessagesFrame>选择一条私聊</DirectMessagesFrame>);
+    expect(screen.getByRole("button", { name: /已归档/ })).toBeVisible();
+    expect(screen.getByText("选择一条私聊")).toBeVisible();
+  });
+
+  test("切换会话只替换内容区，不卸载列表或额外插入整页骨架", () => {
+    mockConversations.mockReturnValue(query());
+    const view = render(<DirectMessagesFrame>会话正文</DirectMessagesFrame>);
+    const list = screen.getByRole("complementary", { name: "私聊列表" });
+    mockPathname.mockReturnValue("/messages/c2");
+    view.rerender(<DirectMessagesFrame><ConversationLoading /></DirectMessagesFrame>);
+    expect(screen.getByRole("complementary", { name: "私聊列表" })).toBe(list);
+    expect(screen.getByRole("region", { name: "私聊" })).toContainElement(
+      screen.getByRole("status", { name: "正在加载会话" }),
+    );
+    expect(screen.queryByText("会话正文")).toBeNull();
+    expect(view.container.querySelectorAll('[data-slot="page-shell"]')).toHaveLength(1);
+  });
+
   test("从会话路径提取选中 ID 并展示子页面", () => {
     mockPathname.mockReturnValue("/messages/c1");
     mockConversations.mockReturnValue(query());
     const { container } = render(
       <DirectMessagesFrame><div>会话内容</div></DirectMessagesFrame>,
     );
-    expect(screen.getByRole("heading", { name: "私聊" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "消息", level: 1 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "私聊" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("region", { name: "私聊" })).toContainElement(screen.getByText("会话内容"));
     expect(screen.getByText("会话内容")).toBeInTheDocument();
     expect(container.firstElementChild).toHaveClass(
       "h-screen",

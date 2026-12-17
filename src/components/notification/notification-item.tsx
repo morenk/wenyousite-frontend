@@ -2,10 +2,13 @@
 
 "use client";
 
+import { memo, useRef } from "react";
 import Link from "next/link";
+import { MarkSystemMessageRead, messagePreview, readNotification, SystemMessage } from "./system-message";
 import {
   MessageSquare,
   AtSign,
+  ArrowRight,
   PenLine,
   FilePlus,
   UserPlus,
@@ -13,9 +16,13 @@ import {
   Fuel,
   TrendingUp,
   Megaphone,
-  X,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { StackListRow } from "@/components/ui/stack-list";
+import { useConfirmedDelete } from "@/hooks/use-confirmed-delete";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
 import { getPostHref } from "@/lib/post-navigation";
@@ -28,12 +35,21 @@ interface NotificationItemProps {
   notification: NotificationItemData;
 }
 
-export function NotificationItem({ notification }: NotificationItemProps) {
+export const NotificationItem = memo(function NotificationItem({ notification }: NotificationItemProps) {
+  const { user } = useAuth();
+  // 账号或通知变化时卸载旧操作，未完成的确认不再有权删除。
+  return <NotificationRow key={`${user?.id}:${notification.id}`} notification={notification} />;
+});
+
+function NotificationRow({ notification }: NotificationItemProps) {
   const { markRead, remove } = useNotificationActions();
+  const marking = useRef(false);
+  const deletion = useConfirmedDelete();
+  const deleting = deletion.pending || remove.isPending;
 
   const Icon = typeIconMap[notification.type] ?? MessageSquare;
-  const displayContent = sanitizeNotificationContent(notification);
-  const structuredContent = getStructuredNotificationContent(notification);
+  const preview = notification.type === "system" ? messagePreview(notification.content) : undefined;
+  const structuredContent = getStructuredNotificationContent(notification, preview);
   const unavailableHint = getUnavailableHint(notification);
   const targetActive = notification.target.state === "ACTIVE";
   const effectivelyRead = notification.isRead || unavailableHint !== null;
@@ -48,7 +64,7 @@ export function NotificationItem({ notification }: NotificationItemProps) {
         postId: notification.target.postId,
         parentPostId: notification.post?.parentPostId,
       })
-    : notification.target.kind === "thread" && notification.target.threadId
+    : notification.target.kind === "thread" && typeof notification.target.threadId === "string" && /^[\w-]{1,200}$/.test(notification.target.threadId)
       ? `/threads/${notification.target.threadId}`
     : notification.target.kind === "moment" && targetMomentId
       ? getMomentNotificationHref(
@@ -60,48 +76,68 @@ export function NotificationItem({ notification }: NotificationItemProps) {
       ? `/users/${notification.target.userId}`
       : null;
 
-  const handleOpen = () => {
-    if (!effectivelyRead && targetActive) {
-      markRead.mutate(notification.id);
+  const handleOpen = (event: React.MouseEvent) => {
+    if (deleting) {
+      event.preventDefault();
+      return;
+    }
+    if (!effectivelyRead && targetActive && !marking.current && !markRead.isPending) {
+      marking.current = true;
+      void readNotification(() => markRead.mutateAsync(notification.id)).finally(() => {
+        marking.current = false;
+      });
     }
     if (unavailableHint) {
       toast.info(unavailableHint);
     }
   };
 
-  const handleDelete = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    try {
-      await remove.mutateAsync(notification.id);
-      toast.success("已删除");
-    } catch {
-      toast.error("操作失败，请稍后重试");
-    }
+  const handleDelete = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (deleting) return;
+    event.currentTarget.focus({ preventScroll: true });
+    void deletion.run({
+      title: "删除这条通知？",
+      description: "删除后无法恢复。",
+      successMessage: "通知已删除",
+    }, () => remove.mutateAsync(notification.id));
   };
 
+  const contentClass = "flex min-w-0 flex-1 items-start gap-3 rounded-[var(--radius-compact)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring @max-[15rem]:flex-col @max-[15rem]:gap-2";
+  const topic = href && notification.target.kind === "post" && notification.thread
+    && notification.thread.id === notification.target.threadId && !notification.thread.deletedAt
+    ? notification.thread.title?.trim() : undefined;
+  const hasSource = typeof notification.payload?.subthreadTitle === "string" && !!notification.payload.subthreadTitle.trim();
+  const action = notification.target.kind === "thread" ? "查看主题帖" : "查看详情";
+  const targetLabel = <>{action}<ArrowRight aria-hidden className="size-3.5" /></>;
   const inner = (
     <>
-      {notification.fromUser ? (
-        <UserAvatar
-          name={notification.fromUser.username}
-          src={notification.fromUser.avatar} display={notification.fromUser.avatarDisplay}
-          className="h-9 w-9"
-          textClassName="text-sm"
-        />
-      ) : (
-        <div
-          className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-            effectivelyRead
-              ? "bg-muted text-muted-foreground"
-              : "bg-primary/10 text-brand-strong",
-          )}
-        >
-          <Icon className="h-4.5 w-4.5" />
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
+      <div className="relative shrink-0">
+        {notification.fromUser ? (
+          <UserAvatar
+            name={notification.fromUser.username}
+            src={notification.fromUser.avatar} display={notification.fromUser.avatarDisplay}
+            className="h-9 w-9"
+            textClassName="text-sm"
+          />
+        ) : (
+          <div
+            className={cn(
+              "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+              effectivelyRead
+                ? "bg-muted text-muted-foreground"
+                : "bg-primary/10 text-brand-strong",
+            )}
+          >
+            <Icon className="h-4.5 w-4.5" />
+          </div>
+        )}
+        {!effectivelyRead && (
+          <span className="absolute right-0 top-0 size-2 rounded-full bg-brand-strong ring-2 ring-card">
+            <span className="sr-only">未读</span>
+          </span>
+        )}
+      </div>
+      <div className="min-w-0 max-w-full flex-1 [overflow-wrap:anywhere] @max-[15rem]:w-full">
         <p
           className={cn(
             "text-sm leading-relaxed",
@@ -110,60 +146,86 @@ export function NotificationItem({ notification }: NotificationItemProps) {
               : "text-foreground",
           )}
         >
-          {structuredContent ?? (displayContent || "（图片内容）")}
+          {structuredContent ?? (sanitizeNotificationContent(notification) || "（图片内容）")}
         </p>
         {unavailableHint && (
           <p className="mt-1 text-xs font-medium text-destructive">{unavailableHint}</p>
         )}
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          <WenyouTime value={notification.createdAt} />
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
+          <WenyouTime value={notification.createdAt} className="shrink-0" />
+          {topic && !hasSource && !notification.content?.includes(topic) && (
+            <span className="min-w-0 flex-1 truncate" title={topic}>
+              <span aria-hidden className="mr-2">·</span>
+              {topic}
+            </span>
+          )}
+          {notification.type === "system" && href && (preview || notification.target.kind === "thread") && (
+            preview && !deleting ? (
+              <Link href={href} onClick={handleOpen} className="inline-flex min-h-8 items-center gap-1 font-semibold text-brand-strong hover:underline">
+                {targetLabel}
+              </Link>
+            ) : (
+              <span aria-disabled={deleting || undefined}
+                className={cn("inline-flex items-center gap-1 font-semibold text-brand-strong aria-disabled:opacity-50", preview && "min-h-8")}>
+                {targetLabel}
+              </span>
+            )
+          )}
+          {notification.type === "system" && !effectivelyRead && !href && (
+            <MarkSystemMessageRead
+              pending={markRead.isPending}
+              disabled={deleting}
+              onRead={() => markRead.mutateAsync(notification.id)}
+            />
+          )}
         </p>
       </div>
-      {!effectivelyRead && (
-        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-strong" />
-      )}
     </>
   );
 
-  const content = href ? (
+  const content = href && !preview && !deleting ? (
     <Link
       href={href}
       onClick={handleOpen}
-      className="flex w-full items-start gap-3"
+      className={contentClass}
     >
       {inner}
     </Link>
-  ) : unavailableHint ? (
+  ) : unavailableHint && notification.type !== "system" ? (
     <div
       aria-disabled="true"
       onClick={handleOpen}
-      className="flex cursor-default items-start gap-3"
+      className={cn(contentClass, "cursor-default")}
     >
       {inner}
     </div>
   ) : (
-    <div className="flex items-start gap-3">{inner}</div>
+    <div className={contentClass}>{inner}</div>
   );
 
   return (
-    <div
+    <StackListRow
+      role="listitem"
       className={cn(
-        "relative w-full rounded-[var(--radius-card)] border p-3.5",
-        effectivelyRead
-          ? "border-border bg-card"
-          : "border-brand-strong/35 bg-primary/[0.08]",
+        "group/notice @container flex w-full items-start gap-2 px-5 py-3.5 after:pointer-events-none after:absolute after:inset-x-5 after:bottom-0 after:border-b after:border-border/60 last:after:hidden max-[639px]:px-3 max-[639px]:after:inset-x-3",
+        !effectivelyRead && "bg-accent/20 hover:bg-accent/35",
       )}
     >
       {content}
-      <button
+      <Button
         type="button"
-        onClick={handleDelete}
+        variant="ghost"
+        size="icon-compact"
+        aria-label="删除通知"
         title="删除通知"
-        className="absolute right-1.5 top-1.5 rounded-[var(--radius-control)] p-1 text-muted-foreground/60 hover:bg-muted hover:text-foreground"
+        aria-disabled={deleting}
+        aria-busy={remove.isPending}
+        onClick={handleDelete}
+        className="text-muted-foreground hover:bg-destructive-soft hover:text-destructive focus-visible:text-destructive aria-disabled:opacity-50 pointer-fine:opacity-0 group-hover/notice:opacity-100 group-focus-within/notice:opacity-100 @max-[15rem]:absolute @max-[15rem]:right-2.5 @max-[15rem]:top-3.5"
       >
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </div>
+        <Trash2 aria-hidden />
+      </Button>
+    </StackListRow>
   );
 }
 
@@ -171,6 +233,9 @@ export function NotificationItem({ notification }: NotificationItemProps) {
 function getUnavailableHint(notification: NotificationItemData): string | null {
   if (notification.target.state === "USER_DEACTIVATED") return "该用户已注销";
   if (notification.target.state !== "CONTENT_DELETED") return null;
+  if (notification.type === "system" && (notification.payload?.campaignId ||
+      (typeof notification.payload?.title === "string" && notification.payload.title.trim()) ||
+      notification.target.kind === "thread" || notification.threadId)) return "主题帖不可用";
   if (notification.momentComment || notification.momentCommentId) return "该评论已删除";
   if (notification.moment || notification.momentId) return "该动态已删除";
   if (notification.post || notification.postId) return "该内容已删除";
@@ -203,8 +268,11 @@ function sanitizeNotificationContent(notification: NotificationItemData): string
 }
 
 /** 结构化通知优先使用 payload，content 仅作为旧数据和未知类型的降级字段。 */
-function getStructuredNotificationContent(notification: NotificationItemData): React.ReactNode | null {
+function getStructuredNotificationContent(notification: NotificationItemData, systemPreview?: string): React.ReactNode | null {
   const payload = notification.payload;
+  if (notification.type === "system") {
+    return <SystemMessage key={notification.id} title={payload?.title} content={notification.content} preview={systemPreview} />;
+  }
   const actorName = typeof payload?.actorName === "string" ? payload.actorName.trim() : "";
   const rpValue = payload?.rpIdentity;
   const rpName = rpValue && typeof rpValue === "object" && "nickname" in rpValue && typeof rpValue.nickname === "string" ? rpValue.nickname : "";
@@ -243,7 +311,7 @@ function getStructuredNotificationContent(notification: NotificationItemData): R
       <span className="font-medium text-foreground">{actorName}</span>{" "}
       {rpName ? <span className="text-muted-foreground">以「{rpName}」</span> : null}
       <span>{actionText}</span>
-      {preview && <span className="text-muted-foreground">：{preview}</span>}
+      {preview && <span className="mt-0.5 block text-foreground">{preview}</span>}
     </>
   );
 }

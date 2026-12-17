@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, ChevronRight, FolderArchive, Inbox, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, ChevronRight, FolderArchive, Inbox, Loader2, MessageCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import {
   type DirectConversation,
@@ -39,57 +39,78 @@ function mergeConversations(...groups: DirectConversation[][]) {
   });
 }
 
-function ConversationLink({
+const ConversationLink = memo(function ConversationLink({
   conversation,
   selected,
 }: {
   conversation: DirectConversation;
   selected: boolean;
 }) {
+  const { otherUser, lastMessageAt } = conversation;
+  const request = conversation.status === "PENDING"
+    ? conversation.requestDirection === "INCOMING" ? "消息请求" : "等待接受"
+    : null;
   return (
-    <Tooltip content={conversation.otherUser.username} side="right">
-    <Link
-      aria-current={selected ? "page" : undefined}
-      href={`/messages/${conversation.id}`}
-      className={cn(
-        "flex w-full flex-wrap gap-2 px-2 py-2.5 transition-colors hover:bg-accent/25",
-        selected && "bg-accent/45",
-      )}
-    >
-      <UserAvatar
-        name={conversation.otherUser.username}
-        src={conversation.otherUser.avatar} display={conversation.otherUser.avatarDisplay}
-        className="h-7 w-7 shrink-0"
-      />
-      <div className="min-w-0 flex-[1_1_5rem]">
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-          <span className="truncate text-sm font-bold">
-            {conversation.otherUser.username}
-          </span>
-          {conversation.lastMessageAt && (
-            <WenyouTime value={conversation.lastMessageAt} className="shrink-0 text-[10px] text-muted-foreground" />
-          )}
+    <Tooltip content={otherUser.username} side="right">
+      <Link
+        aria-current={selected ? "page" : undefined}
+        href={`/messages/${conversation.id}`}
+        className={cn(
+          "relative flex w-full flex-wrap gap-2 items-center px-2.5 py-3 transition-colors hover:bg-accent/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[9rem]:justify-center @max-[9rem]:gap-1 @max-[9rem]:px-1.5",
+          selected && "bg-accent/45 before:absolute before:inset-y-3 before:left-0 before:w-0.5 before:bg-brand-strong hover:bg-accent/45",
+        )}
+      >
+        <div className="relative shrink-0">
+          <UserAvatar
+            name={otherUser.username}
+            src={otherUser.avatar}
+            display={otherUser.avatarDisplay}
+            className="size-8 @max-[9rem]:size-7"
+          />
+          <UnreadCountBadge count={conversation.unreadCount} className="absolute -right-1 -top-1 ring-1 ring-card" />
         </div>
-        <div className="mt-1 flex items-center gap-2">
-          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {conversation.requestDirection === "INCOMING" && conversation.status === "PENDING"
-              ? "[消息请求] "
-              : conversation.requestDirection === "OUTGOING" && conversation.status === "PENDING"
-                ? "[等待接受] "
-                : ""}
-            {previewText(conversation)}
+        <div className="min-w-0 flex-1 @max-[9rem]:basis-full @max-[9rem]:text-center">
+          <div className="flex items-baseline gap-1">
+            <span className={cn("min-w-0 flex-1 truncate font-semibold", selected && "text-brand-strong")}>
+              {otherUser.username}
+            </span>
+            {lastMessageAt && (
+              <WenyouTime value={lastMessageAt} className="shrink-0 text-[0.6875rem] text-muted-foreground @max-[10rem]:sr-only" />
+            )}
+          </div>
+          <p className={cn("mt-0.5 truncate text-xs", request ? "text-brand-strong" : "text-muted-foreground")}>
+            {request && `${request} · `}{previewText(conversation)}
           </p>
-          <UnreadCountBadge count={conversation.unreadCount} />
         </div>
-      </div>
-    </Link>
+      </Link>
     </Tooltip>
   );
-}
+});
 
-export function DirectConversationList({ selectedId }: { selectedId?: string }) {
+export function DirectConversationList({ selectedId, overview = false, children }: {
+  selectedId?: string;
+  overview?: boolean;
+  children?: ReactNode;
+}) {
   const { user } = useAuth();
   const [showArchived, setShowArchived] = useState(false);
+  const folderButton = useRef<HTMLButtonElement>(null);
+  const returnButton = useRef<HTMLButtonElement>(null);
+  const listPane = useRef<HTMLDivElement>(null);
+  const switchFolder = useRef(false);
+
+  const openFolder = (archived: boolean) => {
+    switchFolder.current = true;
+    setShowArchived(archived);
+  };
+
+  useLayoutEffect(() => {
+    if (!switchFolder.current) return;
+    switchFolder.current = false;
+    const trigger = showArchived ? returnButton.current : folderButton.current;
+    if (listPane.current) listPane.current.scrollTop = 0;
+    (trigger ?? listPane.current)?.focus({ preventScroll: true });
+  }, [showArchived]);
   const inboxQuery = useDirectConversations("INBOX", user?.id, { poll: !showArchived });
   const requestsQuery = useDirectConversations("REQUESTS", user?.id, { poll: !showArchived });
   // 隐藏时仍首查一次以决定是否展示“已归档”入口，但不持续轮询。
@@ -110,18 +131,25 @@ export function DirectConversationList({ selectedId }: { selectedId?: string }) 
     () => mergeConversations(inboxConversations, requestConversations),
     [inboxConversations, requestConversations],
   );
+  const hasArchivedFolder = archivedConversations.length > 0;
+  const archiveFailed = !showArchived && !hasArchivedFolder && archivedQuery.isError;
+  // 只有私聊首页需要合并空面板。首聊和详情即使列表为空也要保留右栏。
+  const singlePane = overview && !showArchived && !mainConversations.length && !hasArchivedFolder;
   const activeQueries = showArchived
     ? [archivedQuery]
     : [inboxQuery, requestsQuery];
+  const visibleQueries = singlePane ? [...activeQueries, archivedQuery] : activeQueries;
   const conversations = showArchived ? archivedConversations : mainConversations;
-  const isLoading = activeQueries.some((query) => query.isLoading);
-  const isError = activeQueries.some((query) => query.isError);
+  const isLoading = visibleQueries.some((query) => query.isLoading) ||
+    (!showArchived && !mainConversations.length && archivedQuery.isLoading);
+  const isError = visibleQueries.some((query) => query.isError);
   const hasNextPage = activeQueries.some((query) => query.hasNextPage);
   const isFetchingNextPage = activeQueries.some((query) => query.isFetchingNextPage);
-  const hasArchivedFolder = archivedConversations.length > 0;
 
-  const refetchActive = () => {
-    activeQueries.forEach((query) => void query.refetch());
+  const retryFailed = () => {
+    visibleQueries.forEach((query) => {
+      if (query.isError && !query.isFetching) void query.refetch();
+    });
   };
 
   const fetchMore = () => {
@@ -130,59 +158,83 @@ export function DirectConversationList({ selectedId }: { selectedId?: string }) 
     });
   };
 
-  return (
-    <aside className="flex min-h-0 w-full flex-col border-r border-border bg-card">
+  const list = (
+    <aside
+      aria-label={showArchived ? "已归档私聊" : "私聊列表"}
+      className={cn(
+        "@container flex min-h-0 w-full flex-col text-sm",
+        singlePane ? "col-span-full" : "border-r border-border/70 bg-muted/30",
+      )}
+    >
       {showArchived && (
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="返回聊天列表"
-            onClick={() => setShowArchived(false)}
-          >
-            <ArrowLeft />
-          </Button>
-          <span className="text-sm font-medium">已归档</span>
-        </div>
+        <Button
+          ref={returnButton}
+          type="button"
+          variant="ghost"
+          aria-label="返回聊天列表"
+          className="h-11 w-full justify-start border-b border-border/60 px-3 text-muted-foreground @max-[9rem]:justify-center @max-[9rem]:px-1"
+          onClick={() => openFolder(false)}
+        >
+          <ArrowLeft aria-hidden />
+          <span>返回<span className="@max-[9rem]:sr-only">聊天列表</span></span>
+        </Button>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={listPane}
+        tabIndex={-1}
+        className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-ring", singlePane && "grid place-items-center")}
+      >
         {isLoading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          <div role="status" aria-label="正在加载会话" className="flex justify-center py-12">
+            <Loader2 aria-hidden className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : isError ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-muted-foreground">
+          <div className="flex flex-col items-center gap-2 px-1 py-10 text-center text-xs text-muted-foreground">
             <AlertCircle className="h-6 w-6" />
             会话加载失败
-            <Button variant="outline" size="sm" onClick={refetchActive}>
+            <Button variant="outline" size="sm" onClick={retryFailed} disabled={visibleQueries.some((query) => query.isError && query.isFetching)}>
               重试
             </Button>
           </div>
-        ) : conversations.length === 0 && !hasArchivedFolder ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-12 text-center text-xs text-muted-foreground">
+        ) : singlePane ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-muted-foreground">
+            <MessageCircle aria-hidden className="mb-1 size-10 opacity-40" />
+            <p className="font-medium text-foreground">暂无私聊</p>
+            <p className="text-pretty text-xs">在对方主页点击「私聊」即可开始对话</p>
+          </div>
+        ) : conversations.length === 0 && !hasArchivedFolder && !archiveFailed ? (
+          <div className="flex flex-col items-center gap-2 px-1 py-10 text-center text-xs text-muted-foreground">
             <Inbox className="h-7 w-7" />
             {showArchived ? "暂无归档会话" : "暂无私聊"}
           </div>
         ) : (
-          <div className="divide-y divide-border">
-            {!showArchived && hasArchivedFolder && (
+          <div>
+            {archiveFailed && (
               <button
                 type="button"
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60"
-                onClick={() => setShowArchived(true)}
+                aria-label="重试加载已归档私聊"
+                disabled={archivedQuery.isFetching}
+                onClick={() => void archivedQuery.refetch()}
+                className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-1 border-b border-border/60 px-3 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[9rem]:justify-center @max-[9rem]:px-1"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                  <FolderArchive className="h-5 w-5" />
+                <span className="text-xs text-muted-foreground">归档加载失败</span>
+                <span className="text-xs text-brand-strong">重试</span>
+              </button>
+            )}
+            {!showArchived && hasArchivedFolder && (
+              <button
+                ref={folderButton}
+                type="button"
+                className="flex min-h-11 w-full items-center gap-2 border-b border-border/60 px-3 text-left text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[9rem]:justify-center @max-[9rem]:gap-1 @max-[9rem]:px-1"
+                onClick={() => openFolder(true)}
+              >
+                <FolderArchive aria-hidden className="size-4 shrink-0" />
+                <span className="whitespace-nowrap">已归档</span>
+                <span className="ml-auto whitespace-nowrap text-xs tabular-nums @max-[9rem]:sr-only">
+                  {archivedConversations.length}{archivedQuery.hasNextPage ? "+" : ""}<span className="sr-only"> 个会话</span>
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">已归档</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {archivedConversations.length}{archivedQuery.hasNextPage ? "+" : ""} 个会话
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                <ChevronRight aria-hidden className="size-3.5 shrink-0 @max-[9rem]:hidden" />
               </button>
             )}
             {conversations.map((conversation) => (
@@ -197,11 +249,11 @@ export function DirectConversationList({ selectedId }: { selectedId?: string }) 
       </div>
 
       {hasNextPage && (
-        <div className="border-t border-border p-2">
+        <div className="border-t border-border/60 p-1 text-xs">
           <Button
             variant="ghost"
             size="sm"
-            className="w-full"
+            className="w-full px-1"
             disabled={isFetchingNextPage}
             onClick={fetchMore}
           >
@@ -211,4 +263,5 @@ export function DirectConversationList({ selectedId }: { selectedId?: string }) 
       )}
     </aside>
   );
+  return <>{list}{!singlePane && children}</>;
 }

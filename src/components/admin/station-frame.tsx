@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
   BellRing,
@@ -25,11 +25,28 @@ import {
   Users,
 } from "lucide-react";
 import { useAdminLogout, useAdminSession } from "@/api/hooks/use-admin";
+import { BrandTitleMark } from "@/components/ui/brand-title-mark";
 import { Button } from "@/components/ui/button";
+import { ConfirmProvider } from "@/components/ui/confirm-provider";
+import { DialogSuspended } from "@/components/ui/dialog";
 import { adminLoginHref } from "@/lib/admin-session-url";
 import { getApiErrorMessage } from "@/api/errors";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+
+const primaryNavigation = [
+  { href: "/station/dashboard", label: "总览", icon: Gauge },
+  { href: "/station/users", label: "用户管理", icon: Users },
+  { href: "/station/content", label: "内容管理", icon: LayoutList },
+] as const;
+
+function navigationClass(active: boolean) {
+  return cn(
+    "flex h-9 items-center gap-2.5 rounded-[var(--radius-control)] px-3 text-sm transition-colors duration-[var(--motion-fast)]",
+    "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none",
+    active ? "bg-accent font-semibold text-accent-foreground" : "font-medium text-foreground hover:bg-muted",
+  );
+}
 
 const navigationGroups = [
   {
@@ -102,7 +119,7 @@ export function StationFrame({
         {session.sessionStatus === "unavailable" ? (
           <div className="space-y-3 text-center">
             <p>暂时无法验证登录状态</p>
-            <Button onClick={() => void session.refetch()}>重试</Button>
+            <Button pending={session.isFetching} onClick={() => void session.refetch()}>重试</Button>
           </div>
         ) : (
           "正在验证登录状态…"
@@ -112,6 +129,15 @@ export function StationFrame({
   }
 
   const administrator = session.data;
+  const locked = session.sessionStatus === "unavailable";
+  const signOut = async () => {
+    if (logout.isPending) return;
+    try {
+      await logout.mutateAsync();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "退出失败，请重试"));
+    }
+  };
   const visibleGroups = navigationGroups.map((group) => ({
     ...group,
     items: group.items.filter(
@@ -121,21 +147,25 @@ export function StationFrame({
         administrator.user.role === "SUPER_ADMIN",
     ),
   }));
-  const dashboardActive = pathname === "/station/dashboard";
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
-  return (
+  const workspace = (
     <div
+      hidden={locked}
       data-slot="station-shell"
       className="min-h-screen w-full min-w-0 overflow-x-hidden bg-muted/55 text-foreground"
     >
-      <aside className="w-full bg-foreground text-background md:fixed md:inset-y-0 md:left-0 md:z-20 md:flex md:w-52 md:flex-col">
-        <div className="flex items-center gap-2 border-b border-background/15 py-3 pl-4 pr-16 md:px-4">
+      <a href="#station-workspace" className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-3 focus-visible:z-[var(--layer-chrome)] focus-visible:rounded-[var(--radius-control)] focus-visible:bg-card focus-visible:px-3 focus-visible:py-2">
+        跳到工作区
+      </a>
+      <aside className="w-full border-border bg-card md:fixed md:inset-y-0 md:left-0 md:z-20 md:flex md:w-52 md:flex-col md:border-r">
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border pl-3 pr-16 md:px-4">
           <Button
             ref={navigationToggle}
             type="button"
             variant="ghost"
             size="icon-compact"
-            className="shrink-0 text-background hover:bg-background/10 md:hidden"
+            className="shrink-0 md:hidden"
             aria-label={navigationOpen ? "收起管理导航" : "展开管理导航"}
             aria-expanded={navigationOpen}
             aria-controls="station-navigation"
@@ -143,19 +173,16 @@ export function StationFrame({
           >
             <Menu />
           </Button>
-          <Link href="/station/dashboard" className="flex items-center gap-3">
-            <span>
-              <span className="block font-sans text-base font-semibold">
-                温油站管理后台
-              </span>
-            </span>
+          <Link href="/station/dashboard" className="flex min-h-8 items-center gap-2.5 rounded-[var(--radius-control)]">
+            <BrandTitleMark size={24} />
+            <span className="font-sans text-base font-semibold">温油站管理后台</span>
           </Link>
         </div>
 
         <div
           id="station-navigation"
           className={cn(
-            "max-h-[calc(100dvh-3.5rem)] flex-col overflow-y-auto md:flex md:min-h-0 md:max-h-none md:flex-1",
+            "max-h-[calc(100dvh-3rem)] flex-col overflow-y-auto md:flex md:min-h-0 md:max-h-none md:flex-1",
             navigationOpen ? "flex" : "hidden",
           )}
           onClickCapture={(event) => {
@@ -175,84 +202,47 @@ export function StationFrame({
           <nav
             inert={session.sessionStatus !== "authenticated"}
             aria-label="管理功能"
-            className="flex-1 space-y-1 overflow-y-auto px-2 py-2"
+            className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 py-2"
           >
-            <Link
-              href="/station/dashboard"
-              aria-current={dashboardActive ? "page" : undefined}
-              className={cn(
-                "flex h-10 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm font-semibold transition-colors",
-                dashboardActive
-                  ? "bg-background text-foreground"
-                  : "text-background/70 hover:bg-background/10 hover:text-background",
-              )}
-            >
-              <Gauge className="size-4" />
-              总览
-            </Link>
-
-            {[
-              { href: "/station/users", label: "用户管理", icon: Users },
-              { href: "/station/content", label: "内容管理", icon: LayoutList },
-            ].map(({ href, label, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                aria-current={pathname.startsWith(href) ? "page" : undefined}
-                className={cn(
-                  "flex h-9 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm font-semibold",
-                  pathname.startsWith(href)
-                    ? "bg-background text-foreground"
-                    : "text-background/70 hover:bg-background/10 hover:text-background",
-                )}
-              >
-                <Icon className="size-4" />
+            {primaryNavigation.map(({ href, label, icon: Icon }) => (
+              <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}
+                className={navigationClass(isActive(href))}>
+                <Icon className="size-4" aria-hidden />
                 {label}
               </Link>
             ))}
             {visibleGroups.map((group) => {
-              const groupActive = group.items.some(
-                (item) =>
-                  pathname === item.href ||
-                  pathname.startsWith(`${item.href}/`),
-              );
+              const groupActive = group.items.some(item => isActive(item.href));
               const GroupIcon = group.icon;
               return (
                 <Collapsible.Root
                   key={group.label}
                   defaultOpen
-                  className="pt-1"
+                  className="mt-2 border-t border-border/70 pt-1"
                 >
                   <Collapsible.Trigger
                     className={cn(
-                      "group flex h-10 w-full items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm font-semibold text-background/70 transition-colors hover:bg-background/10 hover:text-background",
-                      groupActive && "text-background",
+                      "group flex h-8 w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground motion-reduce:transition-none",
+                      groupActive && "text-brand-strong",
                     )}
                   >
-                    <GroupIcon className="size-4" />
+                    <GroupIcon className="size-4" aria-hidden />
                     <span className="flex-1 text-left">{group.label}</span>
-                    <ChevronDown className="size-4 transition-transform group-data-[panel-open]:rotate-180" />
+                    <ChevronDown aria-hidden className="size-3.5 transition-transform duration-[var(--motion-fast)] group-data-[panel-open]:rotate-180 motion-reduce:transition-none" />
                   </Collapsible.Trigger>
-                  <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] data-[closed]:h-0">
-                    <div className="ml-5 space-y-1 border-l border-background/20 py-1 pl-2">
+                  <Collapsible.Panel data-slot="station-navigation-panel" className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-[var(--motion-fast)] data-[closed]:h-0 motion-reduce:transition-none">
+                    <div className="space-y-0.5 pt-0.5">
                       {group.items.map((item) => {
-                        const active =
-                          pathname === item.href ||
-                          pathname.startsWith(`${item.href}/`);
+                        const active = isActive(item.href);
                         const Icon = item.icon;
                         return (
                           <Link
                             key={item.href}
                             href={item.href}
                             aria-current={active ? "page" : undefined}
-                            className={cn(
-                              "flex h-9 items-center gap-3 rounded-[var(--radius-control)] px-3 text-sm font-semibold transition-colors",
-                              active
-                                ? "bg-background text-foreground"
-                                : "text-background/65 hover:bg-background/10 hover:text-background",
-                            )}
+                            className={navigationClass(active)}
                           >
-                            <Icon className="size-4" />
+                            <Icon className="size-4" aria-hidden />
                             {item.label}
                           </Link>
                         );
@@ -264,12 +254,12 @@ export function StationFrame({
             })}
           </nav>
 
-          <div className="border-t border-background/15 p-4">
-            <div className="mb-3 px-2">
-              <p className="truncate text-sm font-bold">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-4 py-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold">
                 {administrator.user.username}
               </p>
-              <p className="font-utility text-xs text-background/60">
+              <p className="text-xs text-muted-foreground">
                 {administrator.user.role === "SUPER_ADMIN"
                   ? "超级管理员"
                   : "管理员"}
@@ -278,27 +268,23 @@ export function StationFrame({
             <Button
               type="button"
               variant="ghost"
-              className="w-full justify-start text-background hover:bg-background/10"
-              disabled={logout.isPending}
-              onClick={async () => {
-                try {
-                  await logout.mutateAsync();
-                } catch (error) {
-                  toast.error(getApiErrorMessage(error, "退出失败，请重试"));
-                }
-              }}
+              size="icon-compact"
+              title="退出登录"
+              aria-label="退出登录"
+              className="text-muted-foreground hover:text-foreground"
+              pending={logout.isPending}
+              onClick={signOut}
             >
-              <LogOut />
-              退出登录
+              <LogOut aria-hidden />
             </Button>
           </div>
         </div>
       </aside>
 
       <div data-slot="station-content" className="min-w-0 md:pl-52">
-        <header className="flex h-12 min-w-0 items-center justify-between border-b border-border bg-background px-4">
+        <header className="flex min-h-12 min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2 md:pr-16">
           <div>
-            <h1 className="font-sans text-xl font-semibold tracking-tight">
+            <h1 className="font-sans text-lg font-semibold">
               {title}
             </h1>
           </div>
@@ -307,27 +293,41 @@ export function StationFrame({
               正在验证登录状态…
             </span>
           ) : null}
-          {session.sessionStatus === "unavailable" ? (
-            <div className="flex items-center gap-2 text-sm">
-              <span role="alert">暂时无法验证登录状态</span>
-              <Button size="compact" onClick={() => void session.refetch()}>
-                重试
-              </Button>
-            </div>
-          ) : null}
         </header>
         <main
           key={`${session.generation}:${administrator.user.id}`}
           inert={session.sessionStatus !== "authenticated"}
+          id="station-workspace"
+          tabIndex={-1}
           data-slot="station-workspace"
           className={cn(
             "min-w-0 max-w-full",
             fullBleed ? "h-[calc(100vh-3rem)]" : "p-4",
           )}
         >
-          {children}
+          {/* 复核中断只隐藏原会话草稿，身份或权限变化由外层 key 彻底卸载。 */}
+          <DialogSuspended value={locked}>
+            <Activity mode={locked ? "hidden" : "visible"}>
+              <ConfirmProvider>{children}</ConfirmProvider>
+            </Activity>
+          </DialogSuspended>
         </main>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      {locked && (
+        <section className="grid min-h-screen place-content-center gap-3 bg-background text-center text-sm">
+          <p role="alert">暂时无法验证登录状态</p>
+          <div className="flex justify-center gap-2">
+            <Button size="compact" variant="outline" disabled={logout.isPending} onClick={signOut}>退出登录</Button>
+            <Button size="compact" pending={session.isFetching} onClick={() => void session.refetch()}>重试</Button>
+          </div>
+        </section>
+      )}
+      {workspace}
+    </>
   );
 }

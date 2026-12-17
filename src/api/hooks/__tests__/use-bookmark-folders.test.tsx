@@ -56,7 +56,7 @@ describe("bookmark folder hooks", () => {
     const { result } = renderHook(() => useBookmarkFolders(), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockGET).toHaveBeenCalledWith("/api/v1/bookmarks/folders");
+    expect(mockGET).toHaveBeenCalledWith("/api/v1/bookmarks/folders", { signal: expect.any(AbortSignal) });
     expect(result.current.data).toEqual([mappedFolder]);
   });
 
@@ -82,10 +82,25 @@ describe("bookmark folder hooks", () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(mockGET).toHaveBeenCalledWith("/api/v1/moments/bookmark-folders");
+    expect(mockGET).toHaveBeenCalledWith("/api/v1/moments/bookmark-folders", { signal: expect.any(AbortSignal) });
     expect(result.current.data).toEqual([
       expect.objectContaining({ name: "默认收藏夹", itemCount: 4 }),
     ]);
+  });
+
+  test.each(["threads", "moments"] as const)("%s 目录在严格模式下只请求一次，最后一个使用者离开后取消", async (kind) => {
+    mockGET.mockImplementationOnce((_path, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    const wrapper = createWrapper();
+    const page = renderHook(() => useBookmarkFolders(kind), { wrapper, reactStrictMode: true });
+    const picker = renderHook(() => useBookmarkFolders(kind), { wrapper });
+    await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(1));
+    const signal = mockGET.mock.calls[0][1].signal;
+    page.unmount();
+    expect(signal.aborted).toBe(false);
+    picker.unmount();
+    expect(signal.aborted).toBe(true);
   });
 
   test("新建收藏夹提交名称", async () => {

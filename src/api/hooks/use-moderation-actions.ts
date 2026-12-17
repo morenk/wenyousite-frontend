@@ -1,28 +1,38 @@
 "use client";
 
+import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import type { components } from "@/api/types";
 
-export interface UserModerationDecision {
-  id: string;
-  targetType: string;
-  targetId: string;
-  action: string;
-  policyCode: string;
-  publicExplanation: string;
-  active: boolean;
-  reversedAt: string | null;
-  createdAt: string;
-  appeal: {
-    id: string;
-    statement: string;
-    status: "PENDING" | "UPHELD" | "OVERTURNED";
-    handledNote: string | null;
-    createdAt: string;
-    handledAt: string | null;
-  } | null;
+const decisionList = z.array(z.object({
+  id: z.string(),
+  targetType: z.string(),
+  targetId: z.string(),
+  action: z.string(),
+  policyCode: z.string(),
+  publicExplanation: z.string(),
+  active: z.boolean(),
+  reversedAt: z.string().nullable().default(null),
+  createdAt: z.string(),
+  appeal: z.object({
+    id: z.string(),
+    statement: z.string(),
+    status: z.enum(["PENDING", "UPHELD", "OVERTURNED"]),
+    handledNote: z.string().nullable().default(null),
+    createdAt: z.string(),
+    handledAt: z.string().nullable().default(null),
+  }).nullable(),
+}));
+
+export type UserModerationDecision = z.infer<typeof decisionList>[number];
+
+/** 公开决定的 appeal 兼容开放对象。只提取本人申诉页使用的公开字段。 */
+export function readModerationDecisions(data: unknown) {
+  const parsed = decisionList.safeParse(data);
+  if (!parsed.success) throw new Error("治理决定读取失败");
+  return parsed.data;
 }
 
 export function useSubmitReport() {
@@ -41,7 +51,7 @@ export function useMyModerationDecisions(userId?: string) {
     queryFn: async () => {
       const { data, error } = await apiClient.GET("/api/v1/moderation/decisions/mine");
       if (error) throw error;
-      return data.data as UserModerationDecision[];
+      return readModerationDecisions(data.data);
     },
     enabled: Boolean(userId),
   });

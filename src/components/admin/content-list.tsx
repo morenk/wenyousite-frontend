@@ -15,6 +15,7 @@ import { WenyouTime } from "@/components/shared/wenyou-time";
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { adminDetailHref, rememberAdminListPosition, useAdminListReturn } from "@/hooks/use-admin-list-return";
 import { adminContentFilterParsers } from "@/lib/admin-url-state";
+import { dateRangeIssue } from "@/lib/admin-time";
 import { adminBeijingDate, adminContentLabels } from "@/lib/admin-content-management";
 import { AdminFilterBar, AdminFilterField, AdminPagination } from "./admin-list-controls";
 import { AdminTable, AdminTableActionCell, AdminTableActionHeader, AdminTableBody, AdminTableCell, AdminTableEmpty, AdminTableHead, AdminTableHeader, AdminTableRow } from "./admin-table";
@@ -23,19 +24,21 @@ const emptyContent: AdminContent[] = [];
 
 export function ContentList({ headerAction }: { headerAction?: ReactNode }) {
   const [filters, setFilters] = useQueryStates(adminContentFilterParsers, { shallow: true });
-  const [query] = useDebounce(filters.q, 250);
+  const [query] = useDebounce(filters.q.trim(), 250);
   const taxonomy = useAdminTaxonomy();
   const pagination = useCursorPagination(JSON.stringify({ ...filters, q: query }), "admin-content");
-  const invalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
+  const invalidRange = dateRangeIssue(filters.from, filters.to);
+  const searching = filters.q.trim() !== query;
   const content = useAdminContent({
-    type: filters.type, q: query || undefined, id: filters.id || undefined,
-    authorId: filters.authorId || undefined, status: filters.status ?? undefined,
+    type: filters.type, q: query || undefined, id: filters.id.trim() || undefined,
+    authorId: filters.authorId.trim() || undefined, status: filters.status ?? undefined,
     createdAfter: adminBeijingDate(filters.from), createdBefore: adminBeijingDate(filters.to, true),
     category: filters.type === "thread" ? filters.category || undefined : undefined,
     tagId: filters.type === "thread" ? filters.tagId || undefined : undefined,
     cursor: pagination.cursor, limit: filters.limit === "50" ? 50 : 20,
-  });
-  useAdminListReturn(Boolean(content.data));
+  }, !invalidRange);
+  const records = invalidRange || content.isError || searching ? undefined : content.data;
+  useAdminListReturn(Boolean(records));
   const columns = useMemo<ColumnDef<AdminContent>[]>(() => [
     { header: "内容", cell: ({ row }) => <Link className="block max-w-md truncate font-semibold hover:underline" href={adminDetailHref(`/station/content/${row.original.type}/${row.original.id}`, "/station/content")} onClick={rememberAdminListPosition}>{row.original.title || row.original.summary || "无文字内容"}</Link> },
     { header: "作者", cell: ({ row }) => <Link className="hover:underline" href={adminDetailHref(`/station/users/${row.original.author.id}`, "/station/content")} onClick={rememberAdminListPosition}>{row.original.author.username}</Link> },
@@ -45,9 +48,9 @@ export function ContentList({ headerAction }: { headerAction?: ReactNode }) {
     { id: "actions", header: "操作", cell: ({ row }) => <Link className={buttonVariants({ size: "compact", variant: "ghost" })} href={adminDetailHref(`/station/content/${row.original.type}/${row.original.id}`, "/station/content")} onClick={rememberAdminListPosition}>查看</Link> },
   ], [taxonomy.data]);
   // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({ data: content.data?.items ?? emptyContent, columns, getCoreRowModel: getCoreRowModel() });
+  const table = useReactTable({ data: records?.items ?? emptyContent, columns, getCoreRowModel: getCoreRowModel() });
   const activeCount = [filters.q, filters.id, filters.authorId, filters.status, filters.from, filters.to, filters.category, filters.tagId].filter(Boolean).length;
-  return <section aria-busy={content.isFetching} className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card">
+  return <section aria-busy={Boolean(invalidRange) || searching || content.isFetching} className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1">
       <Tabs value={filters.type} onValueChange={(value) => void setFilters({ type: value as typeof filters.type, category: "", tagId: "" })} className="w-auto">
         <TabsList variant="line" className="max-w-full flex-wrap justify-start" style={{ height: "auto", minHeight: 40 }}>{Object.entries(adminContentLabels).map(([type, label]) => <TabsTrigger key={type} value={type} className="min-h-8">{label}</TabsTrigger>)}</TabsList>
@@ -66,17 +69,17 @@ export function ContentList({ headerAction }: { headerAction?: ReactNode }) {
       </> : null}
       <AdminFilterField label="每页" className="w-24"><Select value={filters.limit} onValueChange={(value) => void setFilters({ limit: value as "20" | "50" })}><SelectTrigger size="compact" className="w-full"><SelectValue>{filters.limit} 条</SelectValue></SelectTrigger><SelectContent><SelectItem value="20">20 条</SelectItem><SelectItem value="50">50 条</SelectItem></SelectContent></Select></AdminFilterField>
     </AdminFilterBar>
-    {invalidRange ? <p role="alert" className="px-3 py-2 text-sm text-destructive">结束日期不能早于开始日期</p> : null}
+    {invalidRange ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{invalidRange}</p> : null}
     {taxonomy.isError && filters.type === "thread" ? <p role="alert" className="px-3 py-2 text-sm text-destructive">分类与标签读取失败 <Button size="compact" variant="ghost" onClick={() => void taxonomy.refetch()}>重试</Button></p> : null}
     <AdminTable aria-label="内容列表" className="min-w-[48rem]">
       <AdminTableHead>{table.getHeaderGroups().map((group) => <tr key={group.id}>{group.headers.map((header) => header.column.id === "actions" ? <AdminTableActionHeader key={header.id}>{flexRender(header.column.columnDef.header, header.getContext())}</AdminTableActionHeader> : <AdminTableHeader key={header.id}>{flexRender(header.column.columnDef.header, header.getContext())}</AdminTableHeader>)}</tr>)}</AdminTableHead>
       <AdminTableBody>
-        {content.isLoading ? <AdminTableEmpty colSpan={6}>正在读取内容…</AdminTableEmpty> : null}
-        {content.isError ? <AdminTableEmpty colSpan={6}><span role="alert" className="text-destructive">内容加载失败</span><Button size="compact" variant="ghost" onClick={() => void content.refetch()}>重试</Button></AdminTableEmpty> : null}
+        {!invalidRange && (searching || content.isLoading) ? <AdminTableEmpty colSpan={6}>正在读取内容…</AdminTableEmpty> : null}
+        {!invalidRange && !searching && content.isError ? <AdminTableEmpty colSpan={6}><span role="alert" className="text-destructive">内容加载失败</span><Button size="compact" variant="ghost" onClick={() => void content.refetch()}>重试</Button></AdminTableEmpty> : null}
         {!invalidRange && !content.isError && table.getRowModel().rows.map((row) => <AdminTableRow key={row.original.id}>{row.getVisibleCells().map((cell) => cell.column.id === "actions" ? <AdminTableActionCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</AdminTableActionCell> : <AdminTableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</AdminTableCell>)}</AdminTableRow>)}
-        {!content.isLoading && !content.isError && !content.data?.items.length ? <AdminTableEmpty colSpan={6}>当前筛选下没有内容</AdminTableEmpty> : null}
+        {!invalidRange && !searching && !content.isLoading && !content.isError && !records?.items.length ? <AdminTableEmpty colSpan={6}>当前筛选下没有内容</AdminTableEmpty> : null}
       </AdminTableBody>
     </AdminTable>
-    <AdminPagination page={pagination.page} pageSize={Number(filters.limit)} visibleCount={content.data?.items.length ?? 0} hasPrevious={pagination.hasPrevious} hasNext={Boolean(content.data?.meta?.hasMore && content.data.meta.cursor)} onPrevious={pagination.previous} onNext={() => { if (content.data?.meta?.cursor) pagination.next(content.data.meta.cursor); }} busy={content.isFetching} />
+    <AdminPagination page={pagination.page} pageSize={Number(filters.limit)} visibleCount={records?.items.length ?? 0} hasPrevious={pagination.hasPrevious} hasNext={Boolean(records?.meta?.hasMore && records.meta.cursor)} onPrevious={pagination.previous} onNext={() => { if (records?.meta?.cursor) pagination.next(records.meta.cursor); }} busy={Boolean(invalidRange) || searching || content.isFetching} />
   </section>;
 }
