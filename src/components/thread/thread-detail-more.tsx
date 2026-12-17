@@ -147,7 +147,7 @@ export function ThreadDetailMore({
                     onClick={() => runAction(onExport)}
                   >
                     <Download className="size-4" aria-hidden="true" />
-                    导出主题档案
+                    导出帖子
                   </button>
                 ) : null}
                 {onManage ? (

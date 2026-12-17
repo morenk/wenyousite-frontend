@@ -41,6 +41,7 @@ export const API_ERROR_CODE = {
   POST_NOT_FOUND: 40403,
   CONFLICT: 40900,
   IDEMPOTENCY_KEY_REUSED: 40912,
+  THREAD_EXPORT_MEDIA_LIMIT: 41301,
   RATE_LIMITED: 42900,
 } as const satisfies Record<string, BusinessErrorCode>;
 

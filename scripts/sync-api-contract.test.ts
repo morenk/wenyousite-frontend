@@ -41,6 +41,7 @@ function workspace() {
     "markdown-editor-newline-v1-fixtures.json": { contract: "wenyousite-editor-newline", version: 1 },
     "markdown-audio-v1-fixtures.json": { version: 1, markdownContractVersion: 5, cases: [], invalidProjectionCases: [] },
     "markdown-audio-v1.schema.json": { $schema: "https://json-schema.org/draft/2020-12/schema" },
+    "thread-export-v1-fixtures.json": { version: 1, apiContractVersion: "test", formats: [], retryCases: [] },
     "openapi.json": { openapi: "3.0.3", info: { version: "test" } },
     "internal-reference-v1-fixtures.json": { contract: "wenyousite-internal-reference", version: 1 },
     "editor-clipboard-v2-fixtures.json": { contract: "wenyousite-editor-clipboard", version: 2 },

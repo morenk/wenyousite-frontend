@@ -1,9 +1,15 @@
 import { useMutation } from "@tanstack/react-query";
 
 import { apiClient } from "@/api/client";
+import { API_ERROR_CODE, getApiError } from "@/api/errors";
 import type { components } from "@/api/types";
 
 export type ThreadExportOptions = components["schemas"]["ThreadExportDto"];
+
+export function isThreadExportMediaLimitError(error: unknown): boolean {
+  const { status, code } = getApiError(error);
+  return status === 413 && code === API_ERROR_CODE.THREAD_EXPORT_MEDIA_LIMIT;
+}
 
 export function filenameFromResponse(response: Response, threadId: string) {
   const header = response.headers.get("content-disposition");
@@ -36,8 +42,10 @@ export function useThreadExport() {
           parseAs: "blob",
         },
       );
-      if (error) throw error;
-      if (!(data instanceof Blob)) throw new Error("主题档案响应为空");
+      if (!response.ok) {
+        throw { ...getApiError(error), status: response.status };
+      }
+      if (!(data instanceof Blob) || data.size === 0) throw new Error("导出文件为空，请重试。");
       return { blob: data, filename: filenameFromResponse(response, threadId) };
     },
   });

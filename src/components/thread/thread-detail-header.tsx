@@ -357,7 +357,6 @@ export function ThreadDetailHeader({
       {exportOpen ? (
         <ThreadExportDialog
           threadId={thread.id}
-          threadTitle={thread.title}
           open
           onOpenChange={setExportOpen}
         />

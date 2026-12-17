@@ -586,7 +586,7 @@ describe("ThreadDetailHeader", () => {
     renderWithQC(<ThreadDetailHeader thread={baseThread} onManage={vi.fn()} />);
     await openThreadDetails();
     expect(screen.getByRole("button", { name: "管理主题帖" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "导出主题档案" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "导出帖子" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "互动操作" })).toHaveClass(
       "shrink-0",
       "flex-nowrap",
@@ -595,6 +595,30 @@ describe("ThreadDetailHeader", () => {
     // OWNER 不应该看到加入/退出按钮
     expect(screen.queryByText("加入")).toBeNull();
     expect(screen.queryByText("退出")).toBeNull();
+  });
+
+  test("真实更多入口以导出帖子为可访问名称并打开同名弹窗", async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      user: { id: "owner-1", username: "帖主" },
+      isInitialized: true,
+    });
+    renderWithQC(<ThreadDetailHeader thread={baseThread} />);
+    await openThreadDetails();
+    const entry = screen.getByRole("button", { name: "导出帖子" });
+    expect(entry).toHaveTextContent(/^导出帖子$/);
+    await user.click(entry);
+    const dialog = await screen.findByRole("dialog", { name: "导出帖子" });
+    expect(within(dialog).getByRole("heading", { name: "导出帖子" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "关闭导出帖子" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test.each([null, { id: "reader-1", username: "读者" }])("非管理者不能从更多面板导出：%s", async (user) => {
+    mockUseAuth.mockReturnValue({ user, isInitialized: true });
+    renderWithQC(<ThreadDetailHeader thread={baseThread} />);
+    await openThreadDetails();
+    expect(screen.queryByRole("button", { name: "导出帖子" })).not.toBeInTheDocument();
   });
 
   test("OWNER 在更多面板看到管理按钮", async () => {
@@ -642,6 +666,7 @@ describe("ThreadDetailHeader", () => {
     expect(screen.queryByText("编辑")).not.toBeInTheDocument();
     expect(screen.queryByTitle("删除主题帖")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "管理更新订阅" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "导出帖子" })).toBeInTheDocument();
   });
 
   test("详情更多面板不再承载删除主题帖入口", async () => {

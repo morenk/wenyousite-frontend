@@ -319,7 +319,11 @@ test.describe("帖子共同创作管理台", () => {
     await title.evaluate(async () => { await document.fonts.ready; });
     await expect(title).toHaveCSS("font-family", "system-ui, sans-serif");
     await page.getByRole("button", { name: "更多帖子信息与操作" }).click();
-    await page.getByRole("button", { name: "导出主题档案" }).click();
+    await page.getByRole("button", { name: "导出帖子", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "导出帖子", exact: true });
+    await expect(dialog.getByRole("radio", { name: "HTML" })).toBeChecked();
+    await expect(dialog.getByRole("radio")).toHaveCount(3);
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     await expectFunctionalTitles(page.getByRole("dialog").getByRole("heading"));
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
