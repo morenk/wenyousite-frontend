@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AUTH_SESSION_MARKER_KEY, clearAuthSession, setAuthSession } from "@/lib/auth-store";
 import { trackNavigationHistory } from "@/lib/navigation-history";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NavBar } from "@/components/layout/nav-bar";
 
@@ -67,6 +67,19 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clearAuthSession(); });
 
 describe("NavBar", () => {
+  test.each([null, { id: "u1", username: "用户" }])("访客与登录用户都只保留三个主要页面 %#", (user) => {
+    mockUseAuth.mockReturnValue({ user, logout: vi.fn() });
+    render(<NavBar compact />);
+
+    const nav = within(screen.getByRole("navigation", { name: "主要页面" }));
+    expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/", "/moments", "/search",
+    ]);
+    expect(nav.getByRole("link", { name: "发现" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "动态" })).toHaveAttribute("href", "/moments");
+    expect(nav.getByRole("link", { name: "搜索" })).toHaveAttribute("href", "/search");
+  });
+
   test("登录后展示统一发布与个人导航入口", () => {
     mockUseAuth.mockReturnValue({ user: { id: "u1", username: "用户" }, logout: vi.fn() });
     render(<NavBar />);
@@ -83,8 +96,6 @@ describe("NavBar", () => {
     mockUseAuth.mockReturnValue({ user: null, logout: vi.fn() });
     render(<NavBar />);
 
-    expect(screen.getByRole("link", { name: "温油工具箱" }).querySelector("svg")).toHaveAttribute("data-icon-semantic", "content.category");
-    expect(screen.getByRole("link", { name: "温油工具箱" }).querySelector("svg")).toHaveAttribute("data-icon-glyph", "shapes");
     const login = screen.getByRole("link", { name: "登录" });
     expect(login).toHaveAttribute("href", "/login");
     expect(screen.getByRole("link", { name: "注册" })).toHaveAttribute("href", "/register");

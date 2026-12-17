@@ -19,9 +19,6 @@ import { ThreadReplyDraftsProvider } from "@/components/thread/thread-composer-c
 
 import { AppDownloadProvider } from "@/components/download/app-download-provider";
 
-import { isToolEmbedPath } from "@/lib/tools/catalog";
-import { EmbedEnvironment } from "@/components/tools/embed-environment";
-
 import { CoverPlaybackNavigation } from "@/components/layout/cover-playback-navigation";
 
 function createQueryClient(scope: "community" | "station" = "community") {
@@ -90,14 +87,6 @@ function AdminSessionLifecycle() {
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(observeMotionVisibility, []);
   useEffect(() => { trackNavigationHistory(); }, []);
-  const pathname = usePathname() ?? "";
-  if (isToolEmbedPath(pathname)) {
-    return <Suspense fallback={null}><EmbedEnvironment>{children}</EmbedEnvironment></Suspense>;
-  }
-  return <CommunityProviders>{children}</CommunityProviders>;
-}
-
-function CommunityProviders({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
       <NuqsAdapter>

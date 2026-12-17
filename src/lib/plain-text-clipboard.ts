@@ -1,5 +1,5 @@
 /** 普通文本复制；仅由用户操作触发，不承载邀请凭据或站内富文本协议。 */
-export async function copyToolText(text: string): Promise<boolean> {
+export async function copyPlainText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
