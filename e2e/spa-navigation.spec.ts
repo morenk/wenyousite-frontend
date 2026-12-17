@@ -683,6 +683,27 @@ test.describe("公开浏览的单页式导航体验", () => {
     await expect(page).toHaveURL(/\/threads\/spa-thread-1\?order=NEWEST$/);
   });
 
+  test("长正文深链切换排序后工具栏仍在视口内，后退可重新定位", async ({ page }) => {
+    await mockPublicBrowsing(page, 150, (index) => {
+      const detail = makeMultiSubthreadDetail(index);
+      detail.subthreads[0].bodyPost.content = "沿着石板路再往前走一段。\n\n".repeat(64);
+      return detail;
+    }, { withLatestPost: true, withDiscussion: true });
+    await page.goto("/threads/spa-thread-1?post=spa-floor-1");
+    const target = page.locator("#post-spa-floor-1");
+    await expect(target).toBeFocused();
+    const sort = page.getByRole("button", { name: "楼层排序" });
+    await sort.click();
+    await expect(page).toHaveURL(/\/threads\/spa-thread-1\?order=NEWEST$/);
+    await expect(sort).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-discussion-number="2"]')).toBeVisible();
+    await expect(sort).toBeInViewport();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/threads\/spa-thread-1\?post=spa-floor-1$/);
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+  });
+
   test("深链进入非默认子贴后按发言者过滤，清除定位但保留子贴和排序", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mockPublicBrowsing(page, 0, makeMultiSubthreadDetail, {

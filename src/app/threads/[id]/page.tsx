@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useQueryState, useQueryStates } from "nuqs";
+import { useQueryStates } from "nuqs";
 import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 
@@ -27,7 +27,7 @@ import {
 import { useContentAccessCache } from "@/api/hooks/use-content-access-cache";
 import { useFloorAuthors } from "@/api/hooks/use-discussion-authors";
 import { useLatestThreadPost } from "@/api/hooks/use-latest-thread-post";
-import type { FloorFilters, FloorOrder } from "@/api/floor-query";
+import type { FloorFilters } from "@/api/floor-query";
 import { ThreadDetailHeader } from "@/components/thread/thread-detail-header";
 import { ThreadReadingBar } from "@/components/thread/thread-reading-bar";
 import { ThreadPostSearch } from "@/components/thread/thread-post-search";
@@ -52,17 +52,21 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageShell } from "@/components/layout/page-shell";
 import { ThreadReadingSurface } from "@/components/thread/thread-reading-surface";
 import { PageRouteFallback } from "@/components/layout/page-route-fallback";
-import {
-  floorOrderParser,
-  threadContentCoordinateParsers,
-} from "@/lib/thread-url-state";
+import { threadContentCoordinateParsers } from "@/lib/thread-url-state";
 
 function useThreadCoordinates() {
-  return useQueryStates(threadContentCoordinateParsers, {
+  const [contentCoordinate, setContentCoordinate] = useQueryStates(threadContentCoordinateParsers, {
     history: "replace",
     shallow: true,
     clearOnDefault: true,
   });
+  // 进入精确链接或历史返回都重新校验。仅在当前正文手动切序/筛选时
+  // 同步解除目标，不让短骨架替换长正文、把滚动位置挤回页首。
+  const { post } = contentCoordinate;
+  const [session, setSession] = useState({ post, key: 0 });
+  if (session.post !== post) setSession({ post, key: session.key + 1 });
+  const releaseTarget = () => setSession({ post: null, key: session.key });
+  return { contentCoordinate, setContentCoordinate, releaseTarget, sessionKey: session.key };
 }
 
 export default function ThreadDetailPage() {
@@ -70,14 +74,11 @@ export default function ThreadDetailPage() {
   const threadId = params.id as string;
   const coordinates = useThreadCoordinates();
   const pendingBodyRef = useRef<string | null>(null);
-  const { post } = coordinates[0];
-  // 同帖切换定位无需 RSC 往返。仅重挂阅读区，让每个新地址和历史返回
-  // 都先复核主题及目标，编辑会话和作者筛选继续由外层管理。
   return (
     <ThreadComposerProvider threadId={threadId}>
       <ThreadPermissionsProvider threadId={threadId}>
         <ThreadDetailPageContent
-          key={post === null ? "thread" : `post:${post}`}
+          key={`${threadId}:${coordinates.sessionKey}`}
           threadId={threadId}
           coordinates={coordinates}
           pendingBodyRef={pendingBodyRef}
@@ -94,17 +95,10 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
 }) {
   const router = useRouter();
   const { clearPost, clearThread } = useContentAccessCache();
-  const [contentCoordinate, setContentCoordinate] = coordinates;
+  const { contentCoordinate, setContentCoordinate, releaseTarget } = coordinates;
   const targetPostId = contentCoordinate.post ?? undefined;
   const querySubthreadId = contentCoordinate.subthread ?? undefined;
-  const [floorOrder, setFloorOrder] = useQueryState(
-    "order",
-    floorOrderParser.withOptions({
-      history: "push",
-      shallow: true,
-      clearOnDefault: true,
-    }),
-  );
+  const floorOrder = contentCoordinate.order;
   const { user, isInitialized } = useAuth();
   const { close: closeComposer, session: composerSession } = useThreadComposerNavigation();
   const latestPost = useLatestThreadPost();
@@ -233,7 +227,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
   const [visibleFloorId, setVisibleFloorId] = useState<string>();
   const preserveFloorId = composerSession?.type === "edit" ? composerSession.postId : composerSession?.type === "reply" ? composerSession.replyToPostId : undefined;
   const {
-    total: floorTotal, maxNumber: floorMaxNumber, pinnedItems, locate, viewerScope,
+    total: floorTotal, maxNumber: floorMaxNumber, pinnedItems, locate, prepareFirstPage, viewerScope,
     fetchPreviousPage, hasPreviousPage, isFetchingPreviousPage,
     data: floorsData,
     fetchNextPage,
@@ -249,7 +243,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     beforeJump: closeComposer, filteredErrorCode: API_ERROR_CODE.DISCUSSION_TARGET_FILTERED,
     onFiltersChange: async (next) => {
       setFloorAuthorSelection(next.authorId && effectiveSubthreadId ? { subthreadId: effectiveSubthreadId, authorId: next.authorId } : undefined);
-      if (next.order !== floorOrder) await setFloorOrder(next.order);
+      if (next.order !== floorOrder) await setContentCoordinate({ order: next.order }, { history: "push", shallow: true });
     },
   });
 
@@ -416,27 +410,28 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     );
   };
 
-  const handleFloorOrderChange = async (nextOrder: FloorOrder) => {
-    if (nextOrder === floorOrder) return;
-    if (await closeComposer()) {
-      await setFloorOrder(nextOrder);
-    }
-  };
-
-  const handleFloorAuthorChange = async (nextAuthorId?: string) => {
-    if (nextAuthorId === floorAuthorId) return;
-    if (await closeComposer()) {
-      setFloorAuthorSelection(
-        nextAuthorId && effectiveSubthreadId
-          ? { subthreadId: effectiveSubthreadId, authorId: nextAuthorId }
-          : undefined,
-      );
-      if (nextAuthorId && targetPostId && effectiveSubthreadId) {
-        await setContentCoordinate({
+  const handleFloorFiltersChange = async (next: FloorFilters) => {
+    const sorting = next.order !== floorOrder;
+    if (!sorting && next.authorId === floorAuthorId) return;
+    const request = reading.beginNavigation();
+    if (!(await closeComposer()) || !request.live()) return;
+    prepareFirstPage(next);
+    setFloorAuthorSelection(
+      next.authorId && effectiveSubthreadId
+        ? { subthreadId: effectiveSubthreadId, authorId: next.authorId }
+        : undefined,
+    );
+    // 同一次浅路由更新清除深链并保留实际子贴，避免新顺序再次定位旧楼层。
+    if (sorting || targetPostId) {
+      if (targetPostId) releaseTarget();
+      await setContentCoordinate(
+        {
+          order: next.order,
           post: null,
           subthread: effectiveSubthreadId === thread.defaultSubthreadId ? null : effectiveSubthreadId,
-        });
-      }
+        },
+        sorting ? { history: "push", shallow: true } : undefined,
+      );
     }
   };
 
@@ -603,9 +598,9 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
               <FloorListControls
                 order={floorOrder}
                 canSort={floorTotal > 1 || isFloorsLoading}
-                onOrderChange={(nextOrder) => void handleFloorOrderChange(nextOrder)}
+                onOrderChange={(nextOrder) => void handleFloorFiltersChange({ ...floorFilters, order: nextOrder })}
                 authorId={floorAuthorId}
-                onAuthorChange={(nextAuthorId) => void handleFloorAuthorChange(nextAuthorId)}
+                onAuthorChange={(nextAuthorId) => void handleFloorFiltersChange({ order: floorOrder, authorId: nextAuthorId })}
                 authors={floorAuthorsQuery.data ?? []}
                 authorsLoading={!wantAuthors || floorAuthorsQuery.isLoading}
                 authorsError={floorAuthorsQuery.isError}
@@ -613,7 +608,9 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
                 onRetryAuthors={() => void floorAuthorsQuery.refetch()}
               />
             </DiscussionPositionBar>
+            {/* 只在同一列表内补偿前插和裁剪。深链后台复核暂时停查时不重挂定位遮罩。 */}
             <FloorList
+              key={JSON.stringify([viewerScope, effectiveSubthreadId, floorFilters])}
               windowed pinnedItems={pinnedItems} hasPreviousPage={hasPreviousPage} isFetchingPreviousPage={isFetchingPreviousPage}
               onLoadPrevious={fetchPreviousPage} onPosition={handleFloorPosition} onProtectedIdsChange={setSelectedFloorIds}
               preserveId={preserveFloorId} restoreOffset={reading.restoreOffset}

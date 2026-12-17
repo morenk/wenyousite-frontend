@@ -1,7 +1,8 @@
 /** ReplyList 组件测试：楼中楼回复列表 + 回复串内对用户回复 */
 
+import { useState } from "react";
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { act, render, screen, cleanup, within } from "@testing-library/react";
+import { act, render, screen, cleanup, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThreadComposerProvider } from "@/components/thread/thread-composer-context";
@@ -35,12 +36,12 @@ vi.mock("@/api/hooks/use-replies", () => ({
   },
 }));
 
-const windowMocks = vi.hoisted(() => ({ virtual: vi.fn(), protected: vi.fn() }));
+const windowMocks = vi.hoisted(() => ({ virtual: vi.fn(), protected: vi.fn(), prepareFirstPage: vi.fn() }));
 vi.mock("@/api/hooks/use-discussion-window", () => ({
   useReplyWindow: (id: string | undefined, filters: object, _target?: string, protectedIds?: string[]) => {
     windowMocks.protected(protectedIds);
     if (id) mockUseRepliesCall(id, filters);
-    return { total: 2, ...mockUseReplies(), locate: vi.fn(), viewerScope: "u1", maxNumber: 8, pinnedItems: [], hasPreviousPage: false, isFetchingPreviousPage: false, fetchPreviousPage: vi.fn() };
+    return { total: 2, ...mockUseReplies(), locate: vi.fn(), prepareFirstPage: windowMocks.prepareFirstPage, viewerScope: "u1", maxNumber: 8, pinnedItems: [], hasPreviousPage: false, isFetchingPreviousPage: false, fetchPreviousPage: vi.fn() };
   },
 }));
 vi.mock("@/components/shared/discussion-virtual-list", () => ({
@@ -269,6 +270,22 @@ describe("ReplyList", () => {
     expect(query.fetchNextPage).not.toHaveBeenCalled();
   });
 
+  test("独立回复切序清除深链目标，按新顺序从首屏开始", async () => {
+    const user = userEvent.setup();
+    mockUseReplies.mockReturnValue(dataWithReplies([baseReply()]));
+    function LinkedReplyList() {
+      const [target, setTarget] = useState<string | undefined>("reply-1");
+      return <ReplyList postId="post-1" variant="discussion" targetReplyId={target}
+        onClearTarget={() => setTarget(undefined)} />;
+    }
+    render(<LinkedReplyList />, { wrapper: createWrapper() });
+    await user.click(await screen.findByRole("button", { name: "回复排序" }));
+    await waitFor(() => expect(windowMocks.virtual.mock.calls.at(-1)?.[0].targetId).toBeUndefined());
+    expect(screen.queryByTestId("discussion-target-mask")).not.toBeInTheDocument();
+    expect(windowMocks.prepareFirstPage).toHaveBeenCalledWith({ order: "NEWEST" });
+    expect(mockUseRepliesCall).toHaveBeenLastCalledWith("post-1", { order: "NEWEST" });
+  });
+
   test("独立回复串使用当前楼层预筛选的作者候选", async () => {
     const user = userEvent.setup();
     mockUseReplies.mockReturnValue(dataWithReplies([baseReply()]));
@@ -301,6 +318,11 @@ describe("ReplyList", () => {
       authorId: "player",
     });
     expect(mockUseReplyAuthors).toHaveBeenCalledWith("post-1", undefined);
+    await user.click(screen.getByRole("button", { name: "回复排序" }));
+    expect(mockUseRepliesCall).toHaveBeenLastCalledWith("post-1", { order: "NEWEST", authorId: "player" });
+    await user.click(screen.getByRole("button", { name: "清除发言者筛选" }));
+    expect(mockUseRepliesCall).toHaveBeenLastCalledWith("post-1", { order: "NEWEST" });
+    expect(windowMocks.prepareFirstPage).toHaveBeenLastCalledWith({ order: "NEWEST" });
   });
 
   test("回复卡片可复制楼中楼精确链接", async () => {

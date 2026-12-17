@@ -4,7 +4,7 @@ import { LoadError } from "@/components/shared/load-error";
 import { LoadingState } from "@/components/shared/loading-state";
 import { isListAccessError } from "@/lib/list-query-state";
 import { ChevronDown, Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { startTransition, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   type MomentRootComment,
@@ -83,7 +83,18 @@ export function MomentComments({
       <div className="flex justify-end">
         <ChronologicalOrderToggle
           order={order}
-          onOrderChange={setOrder}
+          onOrderChange={(next) => {
+            if (!targetCommentId) return setOrder(next);
+            // 切序后只展示自然分页，避免旧通知目标被再次插入列表开头。
+            const url = new URL(window.location.href);
+            url.searchParams.delete("comment");
+            url.searchParams.delete("reply");
+            if (url.hash === `#moment-comment-${encodeURIComponent(targetCommentId)}`) url.hash = "";
+            startTransition(() => {
+              window.history.replaceState(null, "", url);
+              setOrder(next);
+            });
+          }}
           accessibleName="评论排序"
         />
       </div>
