@@ -72,7 +72,13 @@ describe.each(["通知", "收藏"])("%s 翻页恢复", (kind) => {
     fireEvent.click(button);
     expect(get).toHaveBeenCalledTimes(3);
     expect(get.mock.calls[1][1].params.query.cursor).toBe("next");
-    expect(get.mock.calls[2]).toEqual(get.mock.calls[1]);
+    const [failedPath, { signal: failedSignal, ...failedOptions }] = get.mock.calls[1];
+    const [retryPath, { signal: retrySignal, ...retryOptions }] = get.mock.calls[2];
+    expect([retryPath, retryOptions]).toEqual([failedPath, failedOptions]);
+    expect(failedSignal).toBeInstanceOf(AbortSignal);
+    expect(retrySignal).toBeInstanceOf(AbortSignal);
+    expect(retrySignal).not.toBe(failedSignal);
+    expect(retrySignal.aborted).toBe(false);
     retry.resolve(page("末条"));
     expect(await screen.findByText("末条")).toBeVisible();
     expect(screen.getByText("首条")).toBe(first);

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { API_ERROR_CODE, hasApiErrorCode } from "@/api/errors";
 import { isListAccessError } from "@/lib/list-query-state";
 import { queryKeys } from "@/api/query-keys";
@@ -61,14 +62,14 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
   const enabled = !!userId;
   const query = useInfiniteQuery({
     queryKey: queryKeys.notifications.list(type, userId),
-    queryFn: async context => {
-      const { pageParam, queryKey } = context;
+    queryFn: async ({ pageParam, queryKey, signal }) => {
       const queryParams: Record<string, string> = { limit: "20" };
       if (pageParam) queryParams.cursor = pageParam;
       if (type) queryParams.type = type;
 
       try {
         const { data, error } = await apiClient.GET("/api/v1/notifications", {
+          signal: await activeQuerySignal(signal),
           params: { query: queryParams },
         });
         if (error) throw error;
@@ -81,8 +82,7 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
         } satisfies NotificationsResponse;
       } catch (error) {
         // 旧页已无权读取或无法续读。即使随后断网，也不能用旧内容兜底。
-        // 仅失败时读取取消信号，短暂卸载后仍可复用同一账号正在读取的首屏。
-        if ((isListAccessError(error) || hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR)) && !context.signal.aborted) {
+        if ((isListAccessError(error) || hasApiErrorCode(error, API_ERROR_CODE.INVALID_CURSOR)) && !signal.aborted) {
           client.setQueryData<InfiniteData<NotificationsResponse>>(queryKey,
             current => current && { pages: [], pageParams: [] });
         }

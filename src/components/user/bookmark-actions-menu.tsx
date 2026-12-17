@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { useState } from "react";
 import { Menu } from "@/components/ui/menu";
 import { toast } from "sonner";
@@ -23,26 +24,52 @@ export function BookmarkActionsMenu({ title, folderId, kind = "threads", pending
   const [error, setError] = useState<string>();
 
   async function remove() {
+    const session = getAuthSessionSignal();
+    if (!isAuthSessionCurrent(session)) return;
     setError(undefined);
     try {
       await onRemove();
-      // 撤销需要在条目卸载后仍可执行，使用带动作的反馈保留恢复入口。
+      if (!isAuthSessionCurrent(session)) return;
+      // 条目移除后仍可撤销。提示关闭或换号时，连同可能残留的点击回调一起失效。
+      let active = true;
       let restoring = false;
+      function release() {
+        active = false;
+        session.removeEventListener("abort", dismiss);
+      }
+      function dismiss() {
+        if (!active) return;
+        release();
+        toast.dismiss(notification);
+      }
       const notification = toast(`已取消收藏“${title}”`, {
         duration: 10000,
+        onDismiss: release,
+        onAutoClose: release,
         action: {
           label: "撤销",
-          onClick: (event) => {
+          onClick: async (event) => {
             event.preventDefault();
-            if (restoring) return;
+            if (!active || restoring) return;
+            if (!isAuthSessionCurrent(session)) {
+              dismiss();
+              return;
+            }
             restoring = true;
-            void onRestore().then(() => toast.dismiss(notification)).catch((error) => {
-              toast.error(getApiErrorMessage(error, "恢复收藏失败，请重试"));
-            }).finally(() => { restoring = false; });
+            try {
+              await onRestore();
+              dismiss();
+            } catch (error) {
+              if (isAuthSessionCurrent(session)) toast.error(getApiErrorMessage(error, "恢复收藏失败，请重试"));
+            } finally {
+              restoring = false;
+            }
           },
         },
       });
+      session.addEventListener("abort", dismiss, { once: true });
     } catch (error) {
+      if (!isAuthSessionCurrent(session)) return;
       const message = getApiErrorMessage(error, "取消收藏失败，请重试");
       setError(message);
       toast.error(message);
@@ -53,7 +80,7 @@ export function BookmarkActionsMenu({ title, folderId, kind = "threads", pending
     <div className="shrink-0">
       <Menu.Root>
 
-          <Menu.Trigger tooltip="更多收藏操作" render={<Button type="button" variant="ghost" size="icon" aria-label={`更多收藏操作：${title}`} disabled={pending} />}>
+          <Menu.Trigger tooltip="更多收藏操作" render={<Button type="button" variant="ghost" size="icon-compact" className="text-muted-foreground hover:text-foreground" aria-label={`更多收藏操作：${title}`} disabled={pending} />}>
             <WenyouIcon id={pending ? "status.loading" : "action.more"} className={pending ? "animate-spin" : undefined} />
           </Menu.Trigger>
 

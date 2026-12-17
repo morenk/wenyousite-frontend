@@ -3,9 +3,11 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Loader2, MessageCircleOff } from "lucide-react";
+import { MessageCircleOff } from "lucide-react";
+import { ConversationLoading } from "@/components/message/conversation-loading";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
+import { useRelationshipActionScope } from "@/lib/use-relationship-action-scope";
 import { useUserProfile } from "@/api/hooks/use-user-profile";
 import { useDirectConversationLookup } from "@/api/hooks/use-direct-conversations";
 import { useStartDirectConversation } from "@/api/hooks/use-direct-message-actions";
@@ -20,6 +22,8 @@ export default function NewDirectConversationPage() {
   const profileQuery = useUserProfile(params.userId);
   const lookup = useDirectConversationLookup(params.userId, user?.id);
   const start = useStartDirectConversation(user?.id);
+  const recipientKey = JSON.stringify([user?.id, params.userId]);
+  const beginSend = useRelationshipActionScope(recipientKey);
 
   useEffect(() => {
     const existing = lookup.data?.conversation;
@@ -31,11 +35,7 @@ export default function NewDirectConversationPage() {
   }, [lookup.data, router]);
 
   if (profileQuery.isLoading || lookup.isLoading) {
-    return (
-      <div className="flex items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <ConversationLoading />;
   }
 
   const profile = profileQuery.data;
@@ -55,11 +55,7 @@ export default function NewDirectConversationPage() {
   }
 
   if (lookup.data?.conversation && ["ACCEPTED", "PENDING"].includes(lookup.data.contactState)) {
-    return (
-      <div className="flex items-center justify-center">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <ConversationLoading />;
   }
 
   const entryCopy = getDirectConversationEntryCopy({
@@ -87,21 +83,30 @@ export default function NewDirectConversationPage() {
   }
 
   return (
-    <section className="flex min-h-0 flex-col bg-background">
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-4">
-        <UserAvatar name={profile.username} src={profile.avatar} display={profile.avatarDisplay} className="h-9 w-9" />
-        <div>
-          <p className="text-sm font-semibold">给 {profile.username} 发私聊</p>
-        </div>
+    <section className="@container flex min-h-0 min-w-0 flex-col bg-card">
+      <header className="mb-3 flex shrink-0 items-center gap-2.5 border-b border-border/70 px-4 py-3 @max-[18rem]:px-2">
+        <UserAvatar name={profile.username} src={profile.avatar} display={profile.avatarDisplay} className="size-8 @max-[12rem]:hidden" />
+        <p className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">给 {profile.username} 发私聊</p>
       </header>
       <DirectMessageComposer
+        key={recipientKey}
         requestHint={entryCopy.composerHint}
         submitLabel={entryCopy.submitLabel}
         placeholder="礼貌地介绍一下来意…"
         onSend={async (value) => {
-          const result = await start.mutateAsync({ ...value, recipientId: params.userId });
-          toast.success(result.conversation.status === "ACCEPTED" ? "私聊已建立" : "消息请求已发送");
-          router.replace(`/messages/${result.conversation.id}`);
+          const scope = beginSend();
+          try {
+            if (!scope.isCurrent()) return;
+            const result = await start.mutateAsync({ ...value, recipientId: params.userId });
+            // 请求已经提交，缓存照常更新。离开首聊页后不改写当前页面和历史。
+            if (!scope.isCurrent()) return;
+            toast.success(result.conversation.status === "ACCEPTED" ? "私聊已建立" : "消息请求已发送");
+            router.replace(`/messages/${result.conversation.id}`);
+          } catch (error) {
+            if (scope.isCurrent()) throw error;
+          } finally {
+            scope.dispose();
+          }
         }}
       />
     </section>

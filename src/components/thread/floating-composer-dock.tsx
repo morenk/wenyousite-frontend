@@ -17,5 +17,5 @@ export function FloatingComposerDock({
 }: FloatingComposerDockProps) {
   const { session } = useThreadComposerSession();
   const visible = session === null || session.anchorId === sessionAnchorId;
-  return <FloatingInputDock visible={visible}>{children}</FloatingInputDock>;
+  return <FloatingInputDock visible={visible} compact={!session}>{children}</FloatingInputDock>;
 }

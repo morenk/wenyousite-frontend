@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { emptyCursorPage, getNextCursor } from "@/api/cursor-page";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import { BROWSING_RETURN_GC_TIME } from "@/api/query-policy";
 import type { components, operations } from "@/api/types";
@@ -342,11 +343,12 @@ export function useDeleteMomentComment(momentId: string, userId?: string) {
 function useMomentCardPages<TResponse extends { data: MomentCard[]; meta: { cursor: string | null; hasMore: boolean } }>(
   queryKey: readonly unknown[],
   enabled: boolean,
-  request: (cursor?: string) => Promise<TResponse>,
+  request: (context: { pageParam: string | undefined; signal: AbortSignal }) => Promise<TResponse>,
 ) {
   return useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) => request(pageParam),
+    // 仅在私有收藏请求中读取 signal，资料页动态仍可在离开后完成缓存。
+    queryFn: request,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: getNextCursor,
     enabled,
@@ -361,7 +363,7 @@ export function useUserMoments(
   return useMomentCardPages<UserMomentListResponse>(
     queryKeys.moments.user(userId, viewerId ?? "anonymous", pageSize),
     !!userId,
-    async (cursor) => {
+    async ({ pageParam: cursor }) => {
       const { data, error } = await apiClient.GET("/api/v1/users/{id}/moments", {
         params: {
           path: { id: userId! },
@@ -378,8 +380,9 @@ export function useMomentBookmarks(userId?: string, folderId?: string) {
   return useMomentCardPages<MomentBookmarkListResponse>(
     queryKeys.moments.bookmarks(userId ?? "anonymous", folderId),
     !!userId,
-    async (cursor) => {
+    async ({ pageParam: cursor, signal }) => {
       const { data, error } = await apiClient.GET("/api/v1/moments/bookmarks", {
+        signal: await activeQuerySignal(signal),
         params: {
           query: {
             limit: 20,

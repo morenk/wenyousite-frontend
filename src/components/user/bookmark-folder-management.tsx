@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { useRef, useState, type RefObject } from "react";
 import { Menu } from "@/components/ui/menu";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -16,12 +17,13 @@ import { Dialog, DialogBackdrop, DialogDescription, DialogPopup, DialogPortal, D
 
 const schema = z.object({ name: z.string().trim().min(1, "请输入收藏夹名称").refine((name) => Array.from(name).length <= 24, "名称最多 24 个字符") });
 
-export function BookmarkFolderManagement({ folder, kind, viewerScope, onRenamed, onDeleted, headingRef }: {
+export function BookmarkFolderManagement({ folder, kind, viewerScope, onRenamed, onDeleted, onDeletePendingChange, headingRef }: {
   folder: BookmarkFolder;
   kind: BookmarkFolderKind;
   viewerScope: string;
   onRenamed: () => void;
   onDeleted: (destinationFolderId: string) => void;
+  onDeletePendingChange?: (pending: boolean) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const [action, setAction] = useState<"rename" | "delete" | null>(null);
@@ -61,14 +63,20 @@ export function BookmarkFolderManagement({ folder, kind, viewerScope, onRenamed,
             return cancelRef.current;
           }}>
           <DialogTitle>{action === "rename" ? "重命名收藏夹" : "删除收藏夹"}</DialogTitle>
-          {action === "rename" ? <form className="mt-5 space-y-4" aria-busy={pending} onSubmit={form.handleSubmit(async ({ name }) => {
-            if (pending) return;
+          {action === "rename" ? <form className="mt-5 space-y-4" aria-busy={pending} onSubmit={form.handleSubmit(async ({ name }, event) => {
+            const origin = event?.target;
+            if (pending || !(origin instanceof HTMLFormElement) || !origin.isConnected) return;
+            const address = window.location.href;
+            const session = getAuthSessionSignal();
+            if (!isAuthSessionCurrent(session)) return;
             setSubmitting(true);
             try {
               await rename.mutateAsync({ id: folder.id, name });
-              onRenamed();
+              if (!isAuthSessionCurrent(session)) return;
+              if (origin.isConnected && window.location.href === address) onRenamed();
               setAction(null);
             } catch (error) {
+              if (!isAuthSessionCurrent(session)) return;
               const info = getApiError(error);
               form.setError(info.code === 40001 || info.code === 40900 || info.status === 400 || info.status === 409 ? "name" : "root", {
                 message: getApiErrorMessage(error, "重命名失败，请重试"),
@@ -94,15 +102,28 @@ export function BookmarkFolderManagement({ folder, kind, viewerScope, onRenamed,
               <Button ref={cancelRef} type="button" variant="ghost" size="compact" disabled={pending} onClick={() => setAction(null)}>取消</Button>
               <Button type="button" variant="destructive" size="compact" pending={pending} pendingLabel="删除中" onClick={async () => {
                 if (pending) return;
+                const address = window.location.href;
+                const heading = headingRef.current;
+                const session = getAuthSessionSignal();
+                if (!isAuthSessionCurrent(session)) return;
                 setSubmitting(true);
                 setDeleteError(undefined);
+                onDeletePendingChange?.(true);
                 try {
                   const result = await remove.mutateAsync(folder.id);
-                  onDeleted(result.destinationFolderId);
-                  toast.success("收藏夹已删除，收藏已移到默认收藏夹");
+                  if (!isAuthSessionCurrent(session)) return;
+                  // 正常删除时目录缓存可能先移除管理菜单，页面标题仍属于原地址。
+                  if (window.location.href === address && headingRef.current === heading) {
+                    onDeleted(result.destinationFolderId);
+                    toast.success("收藏夹已删除，收藏已移到默认收藏夹");
+                  }
                   setAction(null);
-                } catch (error) { setDeleteError(getApiErrorMessage(error, "删除收藏夹失败，请重试")); }
-                finally { setSubmitting(false); }
+                } catch (error) {
+                  if (isAuthSessionCurrent(session)) setDeleteError(getApiErrorMessage(error, "删除收藏夹失败，请重试"));
+                } finally {
+                  onDeletePendingChange?.(false);
+                  setSubmitting(false);
+                }
               }}>删除收藏夹</Button>
             </div>
           </div>}

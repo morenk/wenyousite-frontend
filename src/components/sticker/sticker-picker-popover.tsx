@@ -1,7 +1,7 @@
 "use client";
 
 import { getMediaDisplayUrl } from "@/lib/media-display";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import {
   DndContext,
@@ -41,7 +41,7 @@ interface StickerPickerPopoverProps {
   onSelect: (sticker: UserSticker) => Promise<unknown> | unknown;
   disabled?: boolean;
   align?: "start" | "end";
-  label?: string;
+  label?: ReactNode;
   externalAnchor?: HTMLElement | null;
   onExternalClose?: () => void;
 }

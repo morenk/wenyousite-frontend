@@ -12,7 +12,7 @@ import { UserAvatar } from "@/components/shared/user-avatar";
 import { WenyouTime } from "@/components/shared/wenyou-time";
 import { WenyouCount } from "@/components/shared/wenyou-count";
 import type { ThreadCardData } from "@/api/hooks/use-threads";
-import { usePrefetchFloors } from "@/api/hooks/use-floors";
+import { useThreadPrefetchIntent } from "@/hooks/use-thread-prefetch-intent";
 import { TopicTagLink } from "./topic-tag-link";
 import { LevelBadge } from "@/components/shared/level-badge";
 import { formatWenyou } from "@/lib/wenyou";
@@ -31,19 +31,13 @@ interface ThreadCardProps {
 }
 
 export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover }: ThreadCardProps) {
-  const prefetchFloors = usePrefetchFloors();
+  const prefetchIntent = useThreadPrefetchIntent(thread.defaultSubthread?.id);
   const coverImage = thread.coverImages[0] ?? null;
   const formattedPreview = formatMarkdownPreview(thread.preview);
   const preview = coverImage
     ? formattedPreview.replace(/\[图片\]/gu, " ").replace(/\s{2,}/gu, " ").trim()
     : formattedPreview;
   const topicTags = thread.topicTags;
-  const prefetchThread = () => {
-    // 详情接口会记录浏览量，不能在悬停/聚焦时调用；楼层列表是无副作用查询。
-    if (thread.defaultSubthread?.id) {
-      prefetchFloors(thread.defaultSubthread.id);
-    }
-  };
 
   return (
     <article
@@ -102,9 +96,7 @@ export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover }: 
             <Link
               href={`/threads/${thread.id}`}
               aria-label={`查看主题帖：${thread.title}`}
-              onMouseEnter={prefetchThread}
-              onFocus={prefetchThread}
-              onPointerDown={prefetchThread}
+              {...prefetchIntent}
               className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/40"
             >
               {thread.title}

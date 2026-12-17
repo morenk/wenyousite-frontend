@@ -31,7 +31,7 @@ const scopedAuthor = {
 };
 
 describe("discussion author hooks", () => {
-  beforeEach(() => mockGET.mockReset());
+  beforeEach(() => { mockGET.mockReset(); });
 
   test("楼层候选从当前子贴专用端点独立读取", async () => {
     mockGET.mockResolvedValue({
@@ -47,7 +47,7 @@ describe("discussion author hooks", () => {
     expect(result.current.data).toEqual([scopedAuthor]);
     expect(mockGET).toHaveBeenCalledWith(
       "/api/v1/subthreads/{subthreadId}/posts/authors",
-      { params: { path: { subthreadId: "subthread-1" } } },
+      { signal: expect.any(AbortSignal), params: { path: { subthreadId: "subthread-1" } } },
     );
   });
 
@@ -64,8 +64,24 @@ describe("discussion author hooks", () => {
 
     expect(mockGET).toHaveBeenCalledWith(
       "/api/v1/posts/{id}/replies/authors",
-      { params: { path: { id: "floor-1" } } },
+      { signal: expect.any(AbortSignal), params: { path: { id: "floor-1" } } },
     );
+  });
+
+  test.each([["主楼", useFloorAuthors], ["楼中楼", useReplyAuthors]] as const)("%s 切换讨论范围时中止上一页的候选请求", async (_, useAuthors) => {
+    mockGET.mockReturnValue(new Promise(() => {}));
+    const { rerender, unmount } = renderHook((id) => useAuthors(id), {
+      initialProps: "first",
+      reactStrictMode: true,
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(mockGET).toHaveBeenCalledOnce());
+    const signal = mockGET.mock.calls[0][1].signal;
+    rerender("second");
+    expect(signal?.aborted).toBe(true);
+    await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(2));
+    expect(mockGET.mock.calls[1][1].signal.aborted).toBe(false);
+    unmount();
   });
 
   test("缺少讨论范围时不发请求", () => {

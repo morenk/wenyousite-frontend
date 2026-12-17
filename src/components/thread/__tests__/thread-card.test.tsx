@@ -23,7 +23,10 @@ vi.mock("next/link", () => ({
   },
 }));
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function renderThreadCard(
   thread: ThreadCardData,
@@ -242,7 +245,41 @@ describe("ThreadCard", () => {
     expect(link).toHaveAttribute("href", "/threads/thread-1");
   });
 
+  test("快速划过和离开列表不抢占首屏请求", () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const prefetch = vi.spyOn(queryClient, "prefetchInfiniteQuery").mockResolvedValue(undefined);
+    const { unmount } = renderThreadCard(baseThread, queryClient);
+    const link = screen.getByRole("link", { name: "查看主题帖：测试帖子标题" });
+
+    fireEvent.mouseEnter(link);
+    vi.advanceTimersByTime(30);
+    fireEvent.mouseLeave(link);
+    vi.advanceTimersByTime(200);
+    expect(prefetch).not.toHaveBeenCalled();
+
+    fireEvent.mouseEnter(link);
+    unmount();
+    vi.advanceTimersByTime(200);
+    expect(prefetch).not.toHaveBeenCalled();
+  });
+
+  test.each(["focus", "pointerDown"] as const)("悬停时 %s 立即开始预取且取消等待中的预取", (event) => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const prefetch = vi.spyOn(queryClient, "prefetchInfiniteQuery").mockResolvedValue(undefined);
+    renderThreadCard(baseThread, queryClient);
+    const link = screen.getByRole("link", { name: "查看主题帖：测试帖子标题" });
+
+    fireEvent.mouseEnter(link);
+    fireEvent[event](link);
+    expect(prefetch).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(200);
+    expect(prefetch).toHaveBeenCalledOnce();
+  });
+
   test("悬停时仅预取无副作用的首屏楼层", () => {
+    vi.useFakeTimers();
     const queryClient = new QueryClient();
     const detailPrefetch = vi
       .spyOn(queryClient, "prefetchQuery")
@@ -255,6 +292,7 @@ describe("ThreadCard", () => {
     fireEvent.mouseEnter(
       screen.getByRole("link", { name: "查看主题帖：测试帖子标题" }),
     );
+    vi.advanceTimersByTime(120);
 
     expect(detailPrefetch).not.toHaveBeenCalled();
     expect(floorPrefetch).toHaveBeenCalledWith(

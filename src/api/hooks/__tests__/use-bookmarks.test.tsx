@@ -1,7 +1,7 @@
 /** useBookmarks hook 测试 */
 
 import { describe, test, expect, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useBookmarks } from "@/api/hooks/use-bookmarks";
 import React from "react";
@@ -53,6 +53,7 @@ describe("useBookmarks", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockGET).toHaveBeenCalledWith("/api/v1/bookmarks", {
+      signal: expect.any(AbortSignal),
       params: { query: { limit: "10" } },
     });
     const pages = result.current.data?.pages ?? [];
@@ -87,6 +88,7 @@ describe("useBookmarks", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockGET).toHaveBeenCalledWith("/api/v1/bookmarks", {
+      signal: expect.any(AbortSignal),
       params: {
         query: {
           limit: "10",
@@ -106,6 +108,7 @@ test("useBookmarks 原样续接游标，缺少数据安全结束且接口错误�
   await result.current.fetchNextPage();
   await waitFor(() => expect(result.current.data?.pages).toHaveLength(2));
   expect(mockGET).toHaveBeenLastCalledWith("/api/v1/bookmarks", {
+    signal: expect.any(AbortSignal),
     params: { query: { limit: "10", cursor: "opaque+/=cursor", folderId: "folder-1" } },
   });
   expect(result.current.data?.pages[1]).toEqual({ code: 0, message: "ok", data: [], meta: { cursor: null, hasMore: false } });
@@ -117,4 +120,40 @@ test("useBookmarks 原样续接游标，缺少数据安全结束且接口错误�
   await waitFor(() => expect(denied.result.current.isError).toBe(true));
   expect(denied.result.current.error).toBe(error);
   expect(denied.result.current.data).toBeUndefined();
+});
+
+test("切换收藏夹时停止旧夹续页，返回后沿用已读页与原游标", async () => {
+  const first = { data: [sample], meta: { cursor: "next+/=", hasMore: true } };
+  const last = { data: [], meta: { cursor: null, hasMore: false } };
+  mockGET.mockReset()
+    .mockResolvedValueOnce({ data: first })
+    .mockImplementationOnce((_path, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }))
+    .mockResolvedValue({ data: last });
+
+  const { result, rerender } = renderHook((folder) => useBookmarks(folder), {
+    initialProps: "reading",
+    reactStrictMode: true,
+    wrapper: createWrapper(),
+  });
+  await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+  act(() => { void result.current.fetchNextPage(); });
+  await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(2));
+  const oldSignal = mockGET.mock.calls[1][1].signal;
+  expect(oldSignal.aborted).toBe(false);
+  rerender("archive");
+  expect(oldSignal.aborted).toBe(true);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.data?.pages).toEqual([last]);
+
+  rerender("reading");
+  expect(result.current.data?.pages).toEqual([first]);
+  expect(result.current.isError).toBe(false);
+  expect(mockGET).toHaveBeenCalledTimes(3);
+  await act(async () => { await result.current.fetchNextPage(); });
+  await waitFor(() => expect(result.current.data?.pages).toEqual([first, last]));
+  expect(mockGET.mock.lastCall![1].params.query).toEqual({
+    limit: "10", folderId: "reading", cursor: "next+/=",
+  });
 });

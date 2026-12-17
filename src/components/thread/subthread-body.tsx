@@ -2,6 +2,7 @@
 
 "use client";
 
+import type { Ref } from "react";
 import { ThreadPostAuthor } from "@/components/thread/thread-post-author";
 import { MarkdownContent } from "@/components/thread/markdown-content";
 import type { SubthreadDetail } from "@/api/hooks/use-thread-detail";
@@ -9,6 +10,7 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
 interface SubthreadBodyProps {
+  ref?: Ref<HTMLElement>;
   subthread: SubthreadDetail;
   threadId?: string;
   isDefault?: boolean;
@@ -16,6 +18,7 @@ interface SubthreadBodyProps {
 }
 
 export function SubthreadBody({
+  ref,
   subthread,
   threadId,
   isDefault = false,
@@ -27,7 +30,7 @@ export function SubthreadBody({
   const titleId = `subthread-${subthread.id}-title`;
 
   return (
-    <section data-slot="subthread-body" aria-labelledby={titleId}>
+    <section ref={ref} tabIndex={-1} className="scroll-mt-20" data-slot="subthread-body" aria-labelledby={titleId}>
       <h2
         id={titleId}
         className={hideRepeatedTitle

@@ -5,6 +5,8 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
+import { getAuthSnapshot } from "@/lib/auth-store";
+import { useSettingsActionScope } from "./use-settings-action-scope";
 import { useUpdateProfile } from "@/api/hooks/use-update-profile";
 import { getApiError } from "@/api/errors";
 import {
@@ -26,7 +28,8 @@ export function UsernameEdit({
 }: Pick<SettingsDialogProps, "onClose" | "returnFocus"> & {
   currentUsername: string;
 }) {
-  const { user, accessToken, setAuth } = useAuth();
+  const { setAuth } = useAuth();
+  const begin = useSettingsActionScope();
   const updateProfile = useUpdateProfile();
   const form = useForm<UsernameFormData>({
     resolver: zodResolver(usernameSchema),
@@ -48,13 +51,19 @@ export function UsernameEdit({
   const save = form.handleSubmit(async ({ username }) => {
     const next = username.trim();
     if (!dirty || updateProfile.isPending) return;
+    const scope = begin();
+    if (!scope) return;
     try {
       await updateProfile.mutateAsync({ username: next });
-      if (user && accessToken)
-        setAuth({ ...user, username: next }, accessToken);
+      if (!scope.isCurrent()) return;
+      // 保存期间可能已续期或更新头像，保留最新的凭据与用户资料。
+      const { user, accessToken } = getAuthSnapshot();
+      if (!user || !accessToken) return;
+      setAuth({ ...user, username: next }, accessToken);
       toast.success("用户名已更新");
       onClose?.();
     } catch (error) {
+      if (!scope.isCurrent()) return;
       const apiError = getApiError(error);
       form.setError("username", {
         message:
@@ -64,6 +73,8 @@ export function UsernameEdit({
               ? "操作太频繁，请稍后再试"
               : apiError.message || "修改失败，请稍后重试",
       });
+    } finally {
+      scope.dispose();
     }
   });
   return (

@@ -55,7 +55,7 @@ function AccountAuthor({ author, avatarClassName = "size-8", avatarTextClassName
   return <>
     <UserAvatarLink userId={author.id} name={author.username} src={author.avatar ?? null}
       display={author.avatarDisplay} className={avatarClassName} textClassName={avatarTextClassName} />
-    <Link href={`/users/${author.id}`} className={cn(textClassName, "font-medium text-foreground hover:text-brand-strong")}>
+    <Link href={`/users/${author.id}`} className={cn("min-w-0 font-medium text-foreground hover:text-brand-strong [overflow-wrap:anywhere]", textClassName)}>
       {author.username}
     </Link>
   </>;

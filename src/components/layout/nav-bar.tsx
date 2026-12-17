@@ -13,9 +13,16 @@ import { UserAvatar } from "@/components/shared/user-avatar";
 import { WenyouIcon, type WenyouIconId } from "@/components/ui/wenyou-icon";
 import { PublishMenu } from "@/components/layout/publish-menu";
 import { useAuth } from "@/lib/auth";
+import { requestGuardedAction } from "@/lib/navigation-history";
+import { getAuthSnapshot } from "@/lib/auth-store";
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
+import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { cn } from "@/lib/utils";
 import { BrandTitleMark } from "@/components/ui/brand-title-mark";
 import { Tooltip } from "@/components/ui/tooltip";
+import {
+  Dialog, DialogBackdrop, DialogPopup, DialogPortal, DialogTitle, DialogViewport,
+} from "@/components/ui/dialog";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 
 type NavItem = {
@@ -34,6 +41,7 @@ export function NavBar({
   const router = useRouter();
   const { user, logout } = useAuth();
   const logoutRequest = useLogout();
+  const { guard, pending } = useSubmissionLock();
 
   const items: NavItem[] = [
     { href: "/", label: NAVIGATION_LABELS.discover, icon: NAVIGATION_ICONS.discover, match: (path) => path === "/" || path.startsWith("/tags/") },
@@ -41,18 +49,20 @@ export function NavBar({
     { href: "/search", label: NAVIGATION_LABELS.search, icon: NAVIGATION_ICONS.search, match: (path) => path.startsWith("/search") },
   ];
 
-  const handleLogout = async () => {
+  const handleLogout = guard(async (session: AbortSignal) => {
+    if (!isAuthSessionCurrent(session)) return;
     try {
       await logoutRequest.mutateAsync();
     } catch {
-      toast.error("退出失败，请检查网络后重试");
+      if (isAuthSessionCurrent(session)) toast.error("退出失败，请检查网络后重试");
       return;
     }
-    logout();
+    if (!isAuthSessionCurrent(session)) return;
+    logout({ redirectTo: "/" });
     toast.success("已退出登录");
+    // 账号切换已重建查询缓存，无需刷新正在离开的路由。
     router.replace("/");
-    router.refresh();
-  };
+  });
 
   return (
     <aside
@@ -122,7 +132,14 @@ export function NavBar({
               <Tooltip content="退出" side="right">
               <button
                 type="button"
-                onClick={handleLogout}
+                disabled={pending}
+                onClick={(event) => {
+                  // 离开检查负责编辑器的收起与确认，避免外部点击再触发一次。
+                  event.preventDefault();
+                  if (getAuthSnapshot().user?.id !== user.id) return;
+                  const session = getAuthSessionSignal();
+                  if (isAuthSessionCurrent(session)) requestGuardedAction(() => void handleLogout(session));
+                }}
                 className={cn(
                   "flex min-h-10 items-center justify-center rounded-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40",
                   !compact && "xl:justify-start xl:gap-3 xl:px-3",
@@ -133,6 +150,18 @@ export function NavBar({
                 <span className={cn("hidden text-sm font-medium", !compact && "xl:inline")}>退出</span>
               </button>
               </Tooltip>
+              {pending && (
+                <Dialog open disablePointerDismissal>
+                  <DialogPortal>
+                    <DialogBackdrop className="motion-safe:animate-in motion-safe:fade-in-0" />
+                    <DialogViewport>
+                      <DialogPopup className="w-fit px-5 py-4">
+                        <DialogTitle>正在退出</DialogTitle>
+                      </DialogPopup>
+                    </DialogViewport>
+                  </DialogPortal>
+                </Dialog>
+              )}
             </>
           ) : (
             <>

@@ -4,6 +4,7 @@ import { beforeEach, describe, test, expect, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useFloors, usePrefetchFloors } from "@/api/hooks/use-floors";
+import { queryKeys } from "@/api/query-keys";
 import React from "react";
 
 const { mockGET } = vi.hoisted(() => ({
@@ -14,8 +15,7 @@ vi.mock("@/api/client", () => ({
   apiClient: { GET: mockGET },
 }));
 
-function createWrapper() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function createWrapper(qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   function Wrapper({ children }: { children: React.ReactNode }) {
     return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
   }
@@ -159,6 +159,25 @@ describe("useFloors", () => {
     });
 
     await waitFor(() => expect(result.current.isError).toBe(true));
+  });
+
+  test.each([
+    [undefined, { cursor: "2" }, { cursor: "3" }, { cursor: "4" }, { cursor: "5" }],
+    [{ number: 4800 }],
+    [{ cursor: "after-trim" }],
+  ].map((pageParams) => ({ pageParams })))("预取不重拉或覆盖已读的过期多页、数字定位或裁剪窗口 $pageParams", async ({ pageParams }) => {
+    const client = new QueryClient();
+    const key = queryKeys.floors.window("s2", { order: "OLDEST" }, "anonymous");
+    const page = { data: [sampleFloor], window: { pinnedItems: [], hasAfter: true, afterCursor: "next" } };
+    const cached = { pages: pageParams.map(() => page), pageParams };
+    client.setQueryData(key, cached, { updatedAt: Date.now() - 40_000 });
+    mockGET.mockResolvedValue({ data: { data: { items: [], ...page.window } } });
+    const { result } = renderHook(() => usePrefetchFloors(), { wrapper: createWrapper(client) });
+
+    result.current("s2");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(mockGET).not.toHaveBeenCalled();
+    expect(client.getQueryData(key)).toBe(cached);
   });
 
   test("按目标子贴和排序预取首屏楼层", async () => {

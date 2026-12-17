@@ -276,6 +276,7 @@ export function ThreadDetailHeader({
                         variant="ghost"
                         size="icon-sm"
                         aria-label="搜索本帖楼层"
+                        aria-haspopup="dialog"
                         aria-expanded={isSearchOpen}
                         onClick={onSearch}
                         className={cn(

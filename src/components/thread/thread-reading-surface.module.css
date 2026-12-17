@@ -35,7 +35,22 @@
   }
 
   .surface [data-slot="thread-detail-toolbar"] {
-    margin-inline: 0.75rem;
+    margin-inline: 0.5rem;
+    padding-inline: 0.25rem;
+  }
+
+  .surface [data-slot="thread-detail-toolbar"] > div,
+  .surface [data-slot="thread-detail-toolbar"] [role="group"]:not([data-slot="subthread-switcher"]) {
+    column-gap: 0;
+  }
+
+  .surface [data-slot="thread-detail-toolbar"] button:has([data-slot="interaction-toggle-icon-target"]) {
+    padding-inline: 0.25rem;
+  }
+
+  .surface [data-slot="thread-detail-toolbar"] [role="group"]:last-child {
+    max-width: 100%;
+    flex-wrap: wrap;
   }
 
   .surface [data-slot="thread-detail-toolbar"] > div,
@@ -71,9 +86,46 @@
     gap: 0.25rem;
   }
 
-  .surface [aria-label="楼层列表筛选与排序"] [data-slot="select-trigger"] {
-    width: 100%;
-    min-width: 0;
+  .surface [data-slot="discussion-toolbar"] {
+    margin-inline: 0.75rem;
+    column-gap: 0;
+  }
+
+  .surface [data-slot="discussion-options"] {
+    column-gap: 0;
+  }
+
+  .surface [data-slot="discussion-options"] [data-slot="select-trigger"] {
+    max-width: min(8rem, 65cqi);
+    padding-inline: 0.375rem;
+  }
+
+  .surface [data-slot="discussion-options"] button[aria-pressed] {
+    padding-inline: 0.375rem;
+  }
+
+  .surface [data-slot="discussion-options"] [data-slot="order-label"],
+  .surface [data-slot="discussion-options"] button[aria-pressed] svg {
+    display: none;
+  }
+
+  .surface [data-slot="discussion-options"] [data-slot="order-short-label"] {
+    display: inline;
+  }
+}
+
+/* 两侧轨道占据大部分窗口时，保留楼层数量和完整的读屏名称。 */
+@container (max-width: 13rem) {
+  .surface [data-slot="discussion-toolbar"] {
+    margin-inline: 0.5rem;
+  }
+
+  .surface [data-slot="discussion-options"] [data-slot="select-trigger"] {
+    padding-inline: 0.25rem;
+  }
+
+  .surface [data-slot="discussion-toolbar"] [data-slot="discussion-subject"] {
+    display: none;
   }
 }
 

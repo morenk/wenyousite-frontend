@@ -9,6 +9,7 @@ import {
   isTerminalSession401,
 } from "@/api/client";
 import {
+  AUTH_SESSION_MARKER_KEY,
   clearAuthSession,
   getAuthAccessToken,
   getAuthSnapshot,
@@ -85,6 +86,17 @@ describe("isTerminalSession401", () => {
 });
 
 describe("createAuthenticatedFetch", () => {
+  test("其他标签页刚换号、当前页还没收到 storage 时，不用旧会话发送请求", async () => {
+    setAuthSession(user("u1"), "local");
+    localStorage.setItem(AUTH_SESSION_MARKER_KEY, JSON.stringify({ userId: "u2", revision: "second" }));
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
+    await expect(createAuthenticatedFetch(fetchImpl)(new Request("https://wenyou.site/api/v1/users/me", {
+      method: "PATCH",
+      headers: { Authorization: "Bearer local" },
+    }))).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   test("页面启动通过 refresh cookie 恢复内存会话且不持久化 access token", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       new Response(
@@ -110,6 +122,33 @@ describe("createAuthenticatedFetch", () => {
     expect(getAuthAccessToken()).toBe("boot-token");
     expect(getAuthSnapshot().user?.id).toBe("u1");
     expect(localStorage.getItem("accessToken")).toBeNull();
+  });
+
+  test("等待共享刷新期间已取消的退出立即结束，凭据刷新完成也不重放", async () => {
+    setAuthSession(user("u1"), "local");
+    let release!: (response: Response) => void;
+    const refreshing = new Promise<Response>((resolve) => { release = resolve; });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 40101 }), { status: 401 }))
+      .mockReturnValueOnce(refreshing)
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    const controller = new AbortController();
+    const logout = createAuthenticatedFetch(fetchImpl)(new Request("https://wenyou.site/api/v1/auth/logout", {
+      method: "POST",
+      headers: { Authorization: "Bearer local" },
+      signal: controller.signal,
+    }));
+    const rejected = vi.fn();
+    logout.catch(rejected);
+    try {
+      await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+      controller.abort();
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith(expect.objectContaining({ name: "AbortError" })));
+    } finally {
+      release(new Response(JSON.stringify({ data: { accessToken: "updated", user: user("u1") } })));
+    }
+    await vi.waitFor(() => expect(getAuthAccessToken()).toBe("updated"));
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   test("普通接口 401 时刷新 token 并重放原请求", async () => {
@@ -316,6 +355,38 @@ describe("createAuthenticatedFetch", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(getAuthAccessToken()).toBe("token-u2");
     expect(getAuthSnapshot().user?.id).toBe("u2");
+  });
+
+  test.each(["旧终端失效", "等待刷新锁", "刷新回执迟到"])("%s时同账号重新登录，旧请求不影响新会话", async (stage) => {
+    setAuthSession(user("u1"), "original");
+    const relogin = () => {
+      clearAuthSession();
+      setAuthSession(user("u1"), "current");
+    };
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: async (_name: string, callback: () => Promise<unknown>) => {
+          if (stage === "等待刷新锁") relogin();
+          return callback();
+        },
+      },
+    });
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const request = new Request(input);
+      if (request.url.endsWith("/auth/refresh")) {
+        relogin();
+        return Response.json({ data: { accessToken: "expired-session", user: user("u1") } });
+      }
+      if (stage === "旧终端失效") relogin();
+      return Response.json({ code: stage === "旧终端失效" ? 40103 : 40101 }, { status: 401 });
+    });
+    const response = await createAuthenticatedFetch(fetchImpl)(new Request("https://wenyou.site/api/v1/auth/logout", {
+      method: "POST",
+      headers: { Authorization: "Bearer original" },
+    }));
+    expect(response.status).toBe(401);
+    expect(getAuthAccessToken()).toBe("current");
+    expect(fetchImpl).toHaveBeenCalledTimes(stage === "刷新回执迟到" ? 2 : 1);
   });
 
   test("终态会话 401 不刷新，清理当前账号并跳转登录", async () => {

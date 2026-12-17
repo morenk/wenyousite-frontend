@@ -1,7 +1,8 @@
 /** UsernameEdit 组件测试：默认只读、未改动不提交、非法字符报错、合法修改调 PATCH */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { act, render, screen, cleanup } from "@testing-library/react";
+import { AUTH_SESSION_MARKER_KEY, clearAuthSession, setAuthSession } from "@/lib/auth-store";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -42,10 +43,12 @@ function renderWithQC(ui: React.ReactElement) {
 }
 
 describe("UsernameEdit", () => {
+  const actor = { id: "u1", username: "morenk", email: "me@example.test", role: "USER", avatar: null };
   const setAuth = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
+    setAuthSession(actor, "token-1");
     mockUseAuth.mockReturnValue({
       user: { id: "u1", username: "morenk" },
       accessToken: "token-1",
@@ -57,7 +60,7 @@ describe("UsernameEdit", () => {
     });
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => { cleanup(); clearAuthSession(); });
 
   test("弹窗回填当前用户名，未修改时不能提交", () => {
     renderWithQC(<UsernameEdit currentUsername="morenk" />);
@@ -96,6 +99,33 @@ describe("UsernameEdit", () => {
       "token-1",
     );
     expect(toast.success).toHaveBeenCalledWith("用户名已更新");
+  });
+
+  test.each(["续期", "切换账号", "跨标签换号", "退出再登录", "离页"])("修改用户名期间%s，回执只同步当前会话的最新资料", async (change) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    let finish!: () => void;
+    const mutateAsync = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mockUseUpdateProfile.mockReturnValue({ isPending: false, mutateAsync });
+    const view = renderWithQC(<UsernameEdit currentUsername={actor.username} onClose={onClose} />);
+    await user.clear(screen.getByLabelText("新用户名"));
+    await user.type(screen.getByLabelText("新用户名"), "newuser");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(mutateAsync).toHaveBeenCalledOnce();
+    if (change === "续期") setAuthSession({ ...actor, avatar: "fresh" }, "token-2", { announce: false });
+    if (change === "切换账号") setAuthSession({ ...actor, id: "u2" }, "another");
+    if (change === "退出再登录") { clearAuthSession(); setAuthSession(actor, "returned"); }
+    if (change === "跨标签换号") localStorage.setItem(AUTH_SESSION_MARKER_KEY, JSON.stringify({ userId: "u2" }));
+    if (change === "离页") view.unmount();
+    await act(async () => finish());
+    if (change === "续期") {
+      expect(setAuth).toHaveBeenCalledExactlyOnceWith({ ...actor, username: "newuser", avatar: "fresh" }, "token-2");
+      expect(onClose).toHaveBeenCalledOnce();
+    } else {
+      expect(setAuth).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    }
   });
 
   test("用户名冲突（40900）提示已被占用", async () => {

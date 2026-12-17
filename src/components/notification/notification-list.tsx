@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { LoadError } from "@/components/shared/load-error";
 import { LoadingState } from "@/components/shared/loading-state";
 import { Button } from "@/components/ui/button";
+import { StackList } from "@/components/ui/stack-list";
 import { ListPaginationFooter } from "@/components/shared/list-pagination-footer";
 import { canRetryNextPage, isListAccessError } from "@/lib/list-query-state";
 import { NOTIFICATION_FILTERS } from "@/lib/notification-filters";
@@ -47,31 +48,38 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
 
   return (
     <div className="flex w-full flex-col gap-3">
-      <div className="@container flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <div className="flex flex-wrap gap-1 @max-[14rem]:w-full">
+      <div className="@container flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
+        <div
+          role="group"
+          aria-label="通知类型"
+          className="flex min-w-0 flex-wrap gap-1 @max-[18rem]:flex-1"
+        >
           {NOTIFICATION_FILTERS.map((filter) => (
             <Button
+              type="button"
               key={filter.id}
               aria-pressed={type === filter.value}
-              variant={type === filter.value ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 px-2 text-xs @max-[14rem]:flex-1 @max-[14rem]:px-0 aria-pressed:hover:border-secondary-foreground/25 aria-pressed:hover:bg-[color-mix(in_srgb,var(--secondary)_86%,var(--background))] aria-pressed:active:not-aria-[haspopup]:translate-y-0"
+              variant="ghost"
+              size="compact"
+              className="px-3 text-muted-foreground hover:bg-accent/25 aria-pressed:bg-accent/60 aria-pressed:text-brand-strong aria-pressed:active:translate-y-0 @max-[22rem]:px-1.5 @max-[18rem]:flex-1 @max-[18rem]:px-0"
               onClick={() => onTypeChange(filter.value)}
             >
-              {filter.label}
+              <span className={type === filter.value ? "font-semibold" : undefined}>{filter.label}</span>
             </Button>
           ))}
         </div>
         {hasUnread && (
           <Button
+            type="button"
             variant="ghost"
-            size="sm"
+            size="compact"
             onClick={handleMarkAllRead}
             disabled={markAllRead.isPending}
-            className="ml-auto shrink-0 text-xs"
+            title="全部已读"
+            className="ml-auto shrink-0 px-2 text-muted-foreground hover:text-foreground @max-[18rem]:px-1.5"
           >
-            <CheckCheck className="mr-1.5 h-3.5 w-3.5" />
-            全部已读
+            <CheckCheck aria-hidden className="size-4" />
+            <span className="@max-[18rem]:sr-only">全部已读</span>
           </Button>
         )}
       </div>
@@ -88,10 +96,11 @@ export function NotificationList({ type, onTypeChange }: NotificationListProps) 
         <EmptyState title="暂无通知" />
       ) : (
         <div className="flex flex-col gap-[var(--collection-card-gap)]">
-          {notifications.map((notification) => (
-            <NotificationItem key={notification.id} notification={notification} />
-          ))}
-
+          <StackList role="list" aria-label="通知列表" className="divide-y-0 border-0">
+            {notifications.map((notification) => (
+              <NotificationItem key={notification.id} notification={notification} />
+            ))}
+          </StackList>
           {showFooter && <ListPaginationFooter query={query} />}
         </div>
       )}

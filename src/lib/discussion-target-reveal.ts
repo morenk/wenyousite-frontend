@@ -7,7 +7,7 @@ interface DiscussionTargetRevealOptions {
 }
 
 /** 测量实际吸顶控件，兼容窄屏换行和用户字体缩放。 */
-export function getDiscussionReadingTop(margin = 24) {
+export function getDiscussionReadingTop(margin = 24, observe?: (bar: HTMLElement) => void) {
   let top = margin;
   for (const [barSelector, anchorSelector] of [
     ['[data-slot="thread-reading-bar"]', '[data-slot="thread-reading-bar-anchor"]'],
@@ -15,7 +15,10 @@ export function getDiscussionReadingTop(margin = 24) {
   ]) {
     const bar = document.querySelector<HTMLElement>(barSelector);
     const anchor = bar?.closest<HTMLElement>(anchorSelector);
-    if (bar && anchor) top = Math.max(top, (Number.parseFloat(getComputedStyle(anchor).top) || 0) + bar.offsetHeight + margin);
+    if (bar && anchor) {
+      observe?.(bar);
+      top = Math.max(top, (Number.parseFloat(getComputedStyle(anchor).top) || 0) + bar.offsetHeight + margin);
+    }
   }
   return top;
 }
@@ -51,7 +54,7 @@ export function startDiscussionTargetReveal(
     if (released || document.visibilityState === "hidden") return;
     forced ||= force;
     if (frame !== undefined) return;
-    frame = window.requestAnimationFrame(reveal);
+    frame = window.requestAnimationFrame(() => reveal());
   };
   const resize = typeof ResizeObserver === "undefined"
     ? undefined : new ResizeObserver(() => schedule());
@@ -62,7 +65,7 @@ export function startDiscussionTargetReveal(
     }
   };
 
-  function reveal() {
+  function reveal(confirmStable = false) {
     frame = undefined;
     if (released || document.visibilityState === "hidden") return;
     const target = document.getElementById(targetId);
@@ -80,30 +83,22 @@ export function startDiscussionTargetReveal(
         observed.delete(node);
       }
     }
-    const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
-    let readingTop = getDiscussionReadingTop(margin);
-    // 读取最终布局高度，避免阅读栏的入场 transform 造成逐帧追逐。
-    const bar = document.querySelector<HTMLElement>('[data-slot="thread-reading-bar"]');
-    const anchor = bar?.closest<HTMLElement>('[data-slot="thread-reading-bar-anchor"]');
-    if (bar && anchor) {
-      watch(bar);
-      readingTop = Math.max(readingTop, (Number.parseFloat(getComputedStyle(anchor).top) || 0) + bar.offsetHeight + margin);
-    }
-    const positionBar = document.querySelector<HTMLElement>('[data-slot="discussion-position-bar"]');
-    if (positionBar) {
-      watch(positionBar);
-      readingTop = Math.max(readingTop, getDiscussionReadingTop(margin));
-    }
-    const dock = target.parentElement?.querySelector<HTMLElement>(':scope > [data-slot="moment-replies-collapse-dock"]');
-    if (dock) {
-      watch(dock);
-      readingTop = Math.max(readingTop, (Number.parseFloat(getComputedStyle(dock).top) || 0) + dock.offsetHeight + margin);
+    // 分页保留真实屏幕坐标，无需重新测量吸顶栏。显式跳转在一次测量中同时注册观察。
+    let top = viewportTop;
+    if (top === undefined) {
+      const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+      let readingTop = getDiscussionReadingTop(margin, watch);
+      const dock = target.parentElement?.querySelector<HTMLElement>(':scope > [data-slot="moment-replies-collapse-dock"]');
+      if (dock) {
+        watch(dock);
+        readingTop = Math.max(readingTop, (Number.parseFloat(getComputedStyle(dock).top) || 0) + dock.offsetHeight + margin);
+      }
+      top = readingTop + offset;
     }
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     const rect = target.getBoundingClientRect();
-    const top = viewportTop ?? readingTop + offset;
-    // 浏览器将滚动坐标取整；向上取整避免前一条仍以小数像素越过阅读线。
-    const destination = Math.ceil(Math.max(0, Math.min(maxScroll, window.scrollY + rect.top - top)));
+    // 部分浏览器保留当前滚动位置的小数部分。只向上取整相对位移，避免上一条越过阅读线。
+    const destination = Math.max(0, Math.min(maxScroll, window.scrollY + Math.ceil(rect.top - top)));
     const changed = !geometry || Math.abs(geometry.destination - destination) > 0.5
       || Math.abs(geometry.height - rect.height) > 0.5 || Math.abs(geometry.top - top) > 0.5;
     geometry = { destination, height: rect.height, top };
@@ -113,18 +108,22 @@ export function startDiscussionTargetReveal(
     }
     if (forced || Math.abs(window.scrollY - destination) > 0.5) {
       forced = false;
-      target.scrollIntoView({ behavior: "auto", block: "start" });
-      // 明确限制在自然底部；吸顶栏出现后会通过观察器再校准一次。
+      // 页面只滚动一次，避免先对齐原生锚点再覆盖，吸顶栏出现后会通过观察器再校准。
       window.scrollTo({ top: destination, behavior: "instant" });
     }
     if (!stableReported && onStable && stableTimer === undefined) {
-      stableTimer = window.setTimeout(() => {
-        stableTimer = undefined;
-        if (released || stableReported || !document.getElementById(targetId)) return;
+      if (confirmStable && !changed) {
         stableReported = true;
         userCanRelease = true;
         onStable();
-      }, stableMs);
+      } else {
+        // 虚拟行可能只改变 translateY，未触发尺寸变化。揭开前复核一次真实位置。
+        stableTimer = window.setTimeout(() => {
+          stableTimer = undefined;
+          if (frame !== undefined) window.cancelAnimationFrame(frame);
+          reveal(true);
+        }, stableMs);
+      }
     }
   }
 

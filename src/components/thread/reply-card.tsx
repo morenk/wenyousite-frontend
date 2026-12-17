@@ -107,21 +107,21 @@ export function ReplyCard({
       data-testid={isPreview ? "inline-reply" : undefined}
       className={cn(
         "scroll-mt-6 bg-transparent transition-[border-color,background-color] duration-[var(--motion-slow)] ease-[var(--ease-standard)]",
-        isDiscussion ? "border-b border-border/60 px-4 py-5" : "py-2",
+        isDiscussion ? "border-b border-border/60 px-4 py-4 sm:px-6 sm:py-5" : "py-2",
         highlightVisible && "border-primary bg-primary/10",
       )}
     >
-      <div className="mb-1.5 flex items-start justify-between gap-2">
+      <div className={cn("flex items-start justify-between gap-2", isPreview ? "mb-1" : "mb-2")}>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <ThreadPostAuthor author={reply.author} threadId={reply.threadId} avatarClassName={isDiscussion ? "h-8 w-8" : isPreview ? "h-5 w-5" : "h-6 w-6"} avatarTextClassName={isDiscussion ? "text-xs" : isPreview ? "text-[9px]" : "text-[10px]"} textClassName="text-xs" />
+          <ThreadPostAuthor author={reply.author} threadId={reply.threadId} avatarClassName={isDiscussion ? "h-8 w-8" : isPreview ? "h-5 w-5" : "h-6 w-6"} avatarTextClassName={isDiscussion ? "text-xs" : isPreview ? "text-[9px]" : "text-[10px]"} textClassName={isDiscussion ? "text-sm" : "text-xs"} />
           <LevelBadge level={reply.author.level} />
           {isDiscussion && ordinal != null ? (
             <span className="font-utility text-xs tabular-nums text-muted-foreground">
               #{ordinal}
             </span>
           ) : null}
-          {replyToUser && replyToId ? (
-            <span className="text-xs text-muted-foreground">
+          {replyToUser && replyToId && replyToId !== parentPostId ? (
+            <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
               回复{" "}
               <Link
                 href={`/users/${reply.replyToPost?.authorId ?? ""}`}
@@ -163,7 +163,10 @@ export function ReplyCard({
 
       <div
         data-testid="reply-card-meta"
-        className="mt-3 flex min-h-8 items-center justify-between gap-3"
+        className={cn(
+          "flex min-h-8 items-center justify-between gap-3",
+          isPreview ? "mt-0.5 text-xs" : "mt-2 text-sm",
+        )}
       >
         <WenyouTime value={reply.editedAt ?? reply.createdAt} labelPrefix={reply.editedAt ? "编辑于" : undefined} className="text-xs text-muted-foreground" />
         {!isEditing && user ? (

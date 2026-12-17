@@ -3,6 +3,20 @@ import { test } from "./fixtures/isolation";
 
 const fixedNow = new Date("2026-08-08T12:00:00Z");
 
+async function readLongThreadMiddle(page: Page) {
+  await page.mouse.move(540, 400);
+  await page.mouse.wheel(0, 1200);
+  // 浏览器会分帧滚动，单次位移也可能受窗口高度限制。等实际阅读位置稳定后再操作。
+  let previous = 0;
+  await expect.poll(async () => {
+    const top = await page.evaluate(() => window.scrollY);
+    const settled = top === previous;
+    previous = top;
+    return settled ? top : 0;
+  }).toBeGreaterThan(500);
+  return previous;
+}
+
 function makeThread(index: number) {
   const id = `spa-thread-${index}`;
   const category = index % 2 === 0 ? "RPG" : "NATION";
@@ -41,7 +55,7 @@ function makeThread(index: number) {
   };
 }
 
-function makeThreadDetail(index: number) {
+function makeThreadDetail(index: number, postCount = 0) {
   const listItem = makeThread(index);
   return {
     id: listItem.id,
@@ -76,7 +90,7 @@ function makeThreadDetail(index: number) {
         deletedAt: null,
         createdAt: listItem.createdAt,
         bodyPost: null,
-        _count: { posts: 0 },
+        _count: { posts: postCount },
       },
     ],
     topicTags: [],
@@ -105,6 +119,19 @@ function makeFloor(index: number) {
     author: thread.owner,
     _count: { replies: 0 },
     replies: [],
+  };
+}
+
+function makeNextFloor(index: number) {
+  const floor = makeFloor(index);
+  const author = makeThread(index + 1).owner;
+  return {
+    ...floor,
+    id: `${floor.id}-next`,
+    author,
+    authorId: author.id,
+    content: "另一位旅人留下的发言。",
+    floorNumber: 2,
   };
 }
 
@@ -207,9 +234,10 @@ async function fulfill(route: Route, data: unknown, meta?: Record<string, unknow
 async function mockPublicBrowsing(
   page: Page,
   detailDelayMs = 0,
-  detailFactory: (index: number) => unknown = makeThreadDetail,
+  detailFactory: (index: number, postCount: number) => unknown = makeThreadDetail,
   options: {
     withLatestPost?: boolean;
+    withDiscussion?: boolean;
     latestPostKind?: "floor" | "reply";
   } = {},
 ) {
@@ -288,7 +316,9 @@ async function mockPublicBrowsing(
       if (detailDelayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, detailDelayMs));
       }
-      return fulfill(route, detailFactory(Number(detailMatch[1])));
+      const index = Number(detailMatch[1]);
+      const postCount = options.withDiscussion ? 2 : options.withLatestPost ? 1 : 0;
+      return fulfill(route, detailFactory(index, postCount));
     }
 
     const postDetailMatch = pathname.match(/\/posts\/spa-floor-(\d+)$/);
@@ -319,15 +349,37 @@ async function mockPublicBrowsing(
           role: "OWNER",
           playerMarked: false,
         },
+        ...(options.withDiscussion ? [{
+          ...makeThread(index + 1).owner,
+          role: "PARTICIPANT",
+          playerMarked: true,
+        }] : []),
       ]);
     }
 
     const floorsMatch = pathname.match(
-      /\/subthreads\/spa-subthread-(\d+)[^/]*\/posts(?:\/window)?$/,
+      /\/subthreads\/(spa-subthread-(\d+)[^/]*)\/posts(?:\/window)?$/,
     );
     if (floorsMatch) {
-      const items = options.withLatestPost ? [makeFloor(Number(floorsMatch[1]))] : [];
-      return fulfill(route, pathname.endsWith("/window") ? { items, pinnedItems: [], total: items.length, maxNumber: items[0]?.floorNumber ?? null, target: items[0] ? { id: items[0].id, number: items[0].floorNumber } : null, beforeCursor: null, afterCursor: null, hasBefore: false, hasAfter: false } : items, { cursor: null, hasMore: false });
+      const index = Number(floorsMatch[2]);
+      const floor = makeFloor(index);
+      const floors = options.withDiscussion
+        ? [floor, makeNextFloor(index)]
+        : options.withLatestPost ? [floor] : [];
+      const authorId = url.searchParams.get("authorId");
+      const items = floors.filter((item) => !authorId || item.authorId === authorId)
+        .map((item) => ({ ...item, subthreadId: floorsMatch[1] }));
+      if (url.searchParams.get("order") === "NEWEST") items.reverse();
+      const id = url.searchParams.get("postId");
+      const number = Number(url.searchParams.get("number"));
+      const target = id || number
+        ? items.find((item) => item.id === id || item.floorNumber === number)
+        : items[0];
+      return fulfill(route, pathname.endsWith("/window") ? {
+        items, pinnedItems: [], total: items.length, maxNumber: floors.at(-1)?.floorNumber ?? null,
+        target: target ? { id: target.id, number: target.floorNumber } : null,
+        beforeCursor: null, afterCursor: null, hasBefore: false, hasAfter: false,
+      } : items, { cursor: null, hasMore: false });
     }
 
     return fulfill(route, null);
@@ -442,13 +494,169 @@ test.describe("公开浏览的单页式导航体验", () => {
     expect(rscRequests).toHaveLength(0);
   });
 
+  test("在长帖中段搜索后取消，保持原阅读位置并返回键盘焦点", async ({ page }) => {
+    await mockPublicBrowsing(page, 0, (index) => {
+      const thread = makeThreadDetail(index, 2);
+      return {
+        ...thread,
+        subthreads: thread.subthreads.map((subthread) => ({
+          ...subthread,
+          bodyPost: {
+            ...makeFloor(index),
+            id: "spa-body-long",
+            kind: "BODY",
+            floorNumber: null,
+            content: "沿着石板路再往前走一段。\n\n".repeat(64),
+          },
+        })),
+      };
+    }, { withDiscussion: true });
+    await page.goto("/threads/spa-thread-1");
+    await expect(page.getByText("沿着石板路再往前走一段。").first()).toBeVisible();
+    const start = await readLongThreadMiddle(page);
+    const trigger = page.getByRole("navigation", { name: "帖内阅读导航" })
+      .getByRole("button", { name: "搜索本帖", exact: true });
+    await expect(trigger).toBeVisible();
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "搜索本帖内容" });
+    const input = dialog.getByRole("searchbox");
+    await expect(input).toBeFocused();
+    await input.fill("路");
+    await input.press("Enter");
+    await expect(dialog.getByRole("alert")).toContainText("至少 2 个字符");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(start, 0);
+  });
+
+  test("长文中段切换目录、搜索及重复选择正文都落在开头，不额外请求页面", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mockPublicBrowsing(page, 0, (index) => {
+      const thread = makeMultiSubthreadDetail(index);
+      return {
+        ...thread,
+        subthreads: thread.subthreads.map((subthread) => ({
+          ...subthread,
+          bodyPost: { ...subthread.bodyPost, content: `${subthread.title}的第一段\n\n` + "继续阅读。\n\n".repeat(64) },
+        })),
+      };
+    });
+    const result = {
+      ...makePostDetail(1),
+      id: "body-spa-subthread-1-plot",
+      kind: "BODY",
+      floorNumber: null,
+      subthread: { id: "spa-subthread-1-plot", title: "剧情区" },
+      content: "初遇的故事",
+    };
+    await page.route("**/api/v1/threads/spa-thread-1/search/posts*", (route) =>
+      fulfill(route, [result], { cursor: null, hasMore: false }));
+    await page.goto("/threads/spa-thread-1?order=NEWEST");
+    await expect(page.getByText("主帖的第一段")).toBeVisible();
+    const routeRequests: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/threads/spa-thread-1" &&
+          (request.isNavigationRequest() || url.searchParams.has("_rsc"))) routeRequests.push(url.href);
+    });
+    const nav = page.getByRole("navigation", { name: "帖内阅读导航" });
+    const readMiddle = async () => {
+      await readLongThreadMiddle(page);
+      await expect(nav).toBeVisible();
+    };
+    const expectBody = async (title: string) => {
+      await expect(page.getByText(`${title}的第一段`)).toBeInViewport();
+      await expect(page.getByRole("region", { name: title, exact: true })).toBeFocused();
+    };
+    await readMiddle();
+    await nav.getByRole("combobox", { name: /切换子贴/ }).click();
+    await page.getByRole("option", { name: /^设定区/ }).click();
+    await expectBody("设定区");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await readMiddle();
+      await nav.getByRole("button", { name: "搜索本帖", exact: true }).click();
+      const search = page.getByRole("dialog").getByRole("searchbox");
+      await search.fill("初遇");
+      await search.press("Enter");
+      await page.getByRole("link", { name: /初遇的故事/ }).click();
+      await expectBody("剧情区");
+      await expect(page).toHaveURL((url) =>
+        url.searchParams.get("subthread") === result.subthread.id && url.searchParams.get("order") === "NEWEST");
+    }
+    await page.goBack();
+    await expect(page.getByText("设定区的第一段")).toBeVisible();
+    expect(routeRequests).toEqual([]);
+  });
+
+  test("搜索新子贴先核对目录，目标不可用时留在原页，重试命中只跳一次", async ({ page }) => {
+    let published = false;
+    let detailReads = 0;
+    await mockPublicBrowsing(page, 0, (index) => {
+      detailReads++;
+      const thread = makeMultiSubthreadDetail(index);
+      return published ? thread : { ...thread, subthreads: thread.subthreads.slice(0, 1) };
+    });
+    const result = {
+      ...makePostDetail(1),
+      id: "body-spa-subthread-1-plot",
+      kind: "BODY",
+      floorNumber: null,
+      subthread: { id: "spa-subthread-1-plot", title: "剧情区" },
+      content: "新章节的故事",
+    };
+    await page.route("**/api/v1/threads/spa-thread-1/search/posts*", (route) =>
+      fulfill(route, [result], { cursor: null, hasMore: false }));
+    await page.goto("/threads/spa-thread-1?order=NEWEST");
+    await expect(page.getByText("主帖正文", { exact: true })).toBeVisible();
+    const initial = page.url();
+    const firstReads = detailReads;
+    await page.getByRole("button", { name: "搜索本帖楼层", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "搜索本帖内容" });
+    const search = dialog.getByRole("searchbox");
+    await search.fill("新章节");
+    await search.press("Enter");
+    const link = dialog.getByRole("link", { name: /新章节的故事/ });
+    await link.click();
+    await expect(page.getByText("该子贴已不可用", { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(initial);
+    await expect(search).toHaveValue("新章节");
+    expect(detailReads).toBe(firstReads + 1);
+    published = true;
+    await link.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "剧情区", exact: true })).toBeFocused();
+    await expect(page).toHaveURL((url) => url.searchParams.get("subthread") === result.subthread.id &&
+      url.searchParams.get("order") === "NEWEST");
+    expect(detailReads).toBe(firstReads + 2);
+    await page.goBack();
+    await expect(page).toHaveURL(initial);
+    await expect(page.getByText("主帖正文", { exact: true })).toBeVisible();
+  });
+
+  test("仅一层时免去筛选、排序与跳号，也不请求候选发言者", async ({ page }) => {
+    const authorRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith("/posts/authors")) authorRequests.push(request.url());
+    });
+    await mockPublicBrowsing(page, 0, makeThreadDetail, { withLatestPost: true });
+    await page.goto("/threads/spa-thread-1");
+    await expect(page.getByText("这是主题内最新发布的主楼层。")).toBeVisible();
+    await expect(page.locator('[data-slot="discussion-toolbar"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "跳转到楼层" })).toHaveCount(0);
+    expect(authorRequests).toHaveLength(0);
+  });
+
   test("主楼层直接切换时间顺序，并从当前子贴候选只看某人", async ({ page }) => {
+    const authorRequests: string[] = [];
     const filteredRequests: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
       if (url.searchParams.get("authorId")) filteredRequests.push(url.href);
+      if (url.pathname.endsWith("/posts/authors")) authorRequests.push(url.href);
     });
-    await mockPublicBrowsing(page);
+    await mockPublicBrowsing(page, 0, makeThreadDetail, { withDiscussion: true });
     await page.goto("/threads/spa-thread-1");
 
     const sortToggle = page.getByRole("button", { name: "楼层排序" });
@@ -457,11 +665,53 @@ test.describe("公开浏览的单页式导航体验", () => {
     await expect(page).toHaveURL(/\/threads\/spa-thread-1\?order=NEWEST$/);
     await expect(sortToggle).toContainText("最新在前");
 
-    await page.getByRole("combobox", { name: "只看某人的楼层" }).click();
+    await expect(page.getByText("另一位旅人留下的发言。")).toBeVisible();
+    expect(authorRequests).toHaveLength(0);
+    const picker = page.getByRole("combobox", { name: "只看某人的楼层" });
+    await picker.click();
     await page.getByRole("option", { name: "旅人 1 楼主" }).click();
+    expect(authorRequests).toHaveLength(1);
     await expect.poll(() => filteredRequests.length).toBe(1);
     expect(new URL(filteredRequests[0]).searchParams.get("authorId")).toBe("spa-user-1");
+    await expect(page.getByText("这是主题内最新发布的主楼层。")).toBeVisible();
+    await expect(page.getByText("另一位旅人留下的发言。")).toHaveCount(0);
+    await expect(sortToggle).toHaveCount(0);
+    await page.getByRole("button", { name: "清除发言者筛选" }).click();
+    await expect(page.getByText("另一位旅人留下的发言。")).toBeVisible();
+    await expect(sortToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(picker).toBeFocused();
     await expect(page).toHaveURL(/\/threads\/spa-thread-1\?order=NEWEST$/);
+  });
+
+  test("深链进入非默认子贴后按发言者过滤，清除定位但保留子贴和排序", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mockPublicBrowsing(page, 0, makeMultiSubthreadDetail, {
+      withLatestPost: true,
+      withDiscussion: true,
+    });
+    const first = makePostDetail(1);
+    const subthreadId = `${first.subthreadId}-plot`;
+    await page.route("**/api/v1/posts/spa-floor-1", (route) => fulfill(route, {
+      ...first,
+      subthreadId,
+      subthread: { id: subthreadId, title: "剧情区" },
+    }));
+    await page.goto("/threads/spa-thread-1?post=spa-floor-1&order=NEWEST");
+    await expect(page.locator("#post-spa-floor-1")).toBeFocused();
+    await expect(page.getByText("剧情区正文")).toBeVisible();
+    const picker = page.getByRole("combobox", { name: "只看某人的楼层" });
+    await picker.click();
+    await page.getByRole("option", { name: "旅人 2 玩家" }).click();
+    await expect(page).toHaveURL((url) =>
+      !url.searchParams.has("post") &&
+      url.searchParams.get("subthread") === subthreadId &&
+      url.searchParams.get("order") === "NEWEST");
+    await expect(page.locator("#post-spa-floor-1-next")).toBeVisible();
+    await expect(page.locator("#post-spa-floor-1")).toHaveCount(0);
+    await page.getByRole("button", { name: "清除发言者筛选" }).click();
+    await expect(page.locator("#post-spa-floor-1")).toBeVisible();
+    await expect(page.getByText("剧情区正文")).toBeVisible();
+    await expect(page.getByRole("button", { name: "楼层排序" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("主题头部按需定位最新发言并保留当前楼层顺序", async ({ page }) => {
@@ -532,4 +782,84 @@ test.describe("公开浏览的单页式导航体验", () => {
       timeout: 3_000,
     });
   });
+});
+
+test("同帖跳转保留排序和焦点，重复定位不堆叠历史，返回时先复核目标", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockPublicBrowsing(page, 0, makeThreadDetail, { withLatestPost: true, withDiscussion: true });
+  const first = makeFloor(1);
+  const second = makeNextFloor(1);
+  const result = { ...makePostDetail(1), ...second };
+  await page.route("**/api/v1/posts/spa-floor-1-next", (route) => fulfill(route, result));
+  await page.route("**/api/v1/threads/spa-thread-1/search/posts*", (route) =>
+    fulfill(route, [result], { cursor: null, hasMore: false }));
+  await page.goto("/threads/spa-thread-1?order=NEWEST");
+  await expect(page.locator(`#post-${first.id}`)).toBeVisible();
+
+  const routeRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/threads/spa-thread-1" &&
+        (request.isNavigationRequest() || url.searchParams.has("_rsc"))) {
+      routeRequests.push(url.href);
+    }
+  });
+  const expectTarget = async (id: string) => {
+    await expect(page).toHaveURL((url) =>
+      url.searchParams.get("order") === "NEWEST" && url.searchParams.get("post") === id);
+    await expect(page.locator(`#post-${id}`)).toBeFocused();
+    await expect(page.locator(`#post-${id}`)).toBeInViewport();
+  };
+  const jumpToNumber = async (floor: typeof first) => {
+    await page.getByRole("button", { name: "跳转到楼层", exact: true }).first().click();
+    const input = page.getByRole("textbox", { name: "楼层编号" });
+    await input.fill(String(floor.floorNumber));
+    await input.press("Enter");
+    await expect(page.locator(`#post-${floor.id}`)).toBeFocused();
+  };
+  const selectResult = async () => {
+    await page.getByRole("button", { name: /^搜索本帖(楼层)?$/ }).first().click();
+    const dialog = page.getByRole("dialog", { name: "搜索本帖内容" });
+    const input = dialog.getByRole("searchbox", { name: "搜索本帖楼层关键词" });
+    await input.fill("旅人");
+    await input.press("Enter");
+    const link = dialog.getByRole("link", { name: /另一位旅人留下的发言/ });
+    await expect(link).toHaveAttribute("href", `/threads/spa-thread-1?post=${second.id}&order=NEWEST`);
+    await link.click();
+    await expect(dialog).toHaveCount(0);
+    await expectTarget(second.id);
+  };
+  const latest = page.getByRole("button", { name: "跳到最新发言" }).first();
+  await latest.click();
+  await expectTarget(first.id);
+  await jumpToNumber(second);
+  await latest.click();
+  await expectTarget(first.id);
+  await selectResult();
+  await jumpToNumber(first);
+  await selectResult();
+
+  await page.goBack();
+  await expectTarget(first.id);
+  await page.goForward();
+  await expectTarget(second.id);
+  expect(routeRequests).toEqual([]);
+
+  // 同一目标在历史中已缓存。延迟本次校验，既不能先挂上旧正文，也不能跳过 404。
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/posts/spa-floor-1", async (route) => {
+    await gate;
+    await route.fulfill({ status: 404, json: { code: 40403, message: "不可访问", data: null } });
+  });
+  try {
+    await page.goBack();
+    await expect(page.getByRole("status", { name: "正在定位目标楼层" })).toBeVisible();
+    await expect(page.locator(`#post-${first.id}`)).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByText("内容不存在或已被删除", { exact: true })).toBeVisible();
+  await expect(page.locator(`#post-${first.id}`)).toHaveCount(0);
 });

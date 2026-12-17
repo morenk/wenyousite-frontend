@@ -5,12 +5,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import { startDiscussionTargetReveal } from "@/lib/discussion-target-reveal";
+import { getDiscussionReadingTop, startDiscussionTargetReveal } from "@/lib/discussion-target-reveal";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DiscussionRowsSkeleton } from "@/components/shared/discussion-rows-skeleton";
 import { PageShell } from "@/components/layout/page-shell";
 
 type TargetPhase = "locating" | "revealed";
+
+const interactiveSurface = [
+  "input", "textarea", "select", '[contenteditable]:not([contenteditable="false"])',
+  '[role="textbox"]', '[role="searchbox"]', '[role="combobox"]',
+  '[role="dialog"]', '[role="alertdialog"]', '[role="menu"]', '[role="listbox"]',
+].join(",");
+
+function isInteracting(target: EventTarget | null) {
+  return Boolean((target instanceof Element ? target : document.activeElement)?.closest(interactiveSurface));
+}
 
 interface DiscussionTargetMaskProps {
   targetId?: string;
@@ -60,10 +71,10 @@ export function DiscussionTargetMask({
   );
 
   useEffect(() => {
-    if (!targetId) return;
+    if (!targetId || phase === "revealed") return;
     const timer = window.setTimeout(() => setIsSlow(true), 5_000);
     return () => window.clearTimeout(timer);
-  }, [activationKey, attempt, targetId]);
+  }, [activationKey, attempt, phase, targetId]);
 
   useEffect(() => {
     if (
@@ -147,18 +158,66 @@ export function DiscussionTargetMask({
   }, [masked, onMaskChange]);
   useEffect(() => {
     if (!targetId || phase !== "revealed") return;
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById(`post-${targetId}`)?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
+    if (isInteracting(document.activeElement)) return;
+    const controller = new AbortController();
+    let waited = false;
+    const focus = () => {
+      const target = document.getElementById(`post-${targetId}`);
+      // 继承的 visibility 可能要到下一帧才生效。只等一帧，期间用户接管就放弃聚焦。
+      if (target && getComputedStyle(target).visibility === "hidden") {
+        if (waited) controller.abort();
+        else {
+          waited = true;
+          frame = window.requestAnimationFrame(focus);
+        }
+        return;
+      }
+      controller.abort();
+      target?.focus({ preventScroll: true });
+    };
+    let frame = window.requestAnimationFrame(focus);
+    const cancel = () => {
+      controller.abort();
+      window.cancelAnimationFrame(frame);
+    };
+    for (const event of ["wheel", "pointerdown", "touchstart", "touchmove", "keydown", "focusin"]) {
+      window.addEventListener(event, cancel, { capture: true, passive: true, signal: controller.signal });
+    }
+    return cancel;
   }, [phase, targetId]);
+  // 长正文可能将整段讨论推到首屏以外。只在恢复入口第一次出现时交接焦点，
+  // 后续滚动、图片加载和请求状态变化均不能把读者从上方正文拉回来。
+  const recovery = useRef<HTMLDivElement>(null);
+  const recoverable = masked && (failed || isSlow || isRetrying);
   useEffect(() => {
-    if (!masked) return;
-    const preventScroll = (event: Event) => event.preventDefault();
+    if (!recoverable || !recovery.current) return;
+    const actions = recovery.current;
+    if (isInteracting(document.activeElement)) return;
+    const rect = actions.getBoundingClientRect();
+    const dock = document.querySelector('[data-slot="floating-composer-dock"]');
+    const bottom = dock?.getBoundingClientRect().top ?? window.innerHeight;
+    if (rect.height && (rect.top < getDiscussionReadingTop() || rect.bottom > bottom)) {
+      actions.scrollIntoView({ behavior: "instant", block: "center" });
+    }
+    if (document.activeElement === document.body) {
+      actions.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    }
+  }, [recoverable]);
+
+  useEffect(() => {
+    if (!masked || recoverable) return;
+    // 只锁阅读背景。搜索、菜单、编辑器与浏览器缩放保留原生交互。
+    const preventScroll = (event: WheelEvent | TouchEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || isInteracting(event.target)) return;
+      if ("touches" in event && event.touches.length > 1) return;
+      event.preventDefault();
+    };
     const preventScrollKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (!["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) return;
-      const activeTag = document.activeElement?.tagName;
-      if (event.key === " " && (activeTag === "BUTTON" || activeTag === "A")) return;
+      if (isInteracting(event.target)) return;
+      const node = event.target instanceof Element ? event.target : document.activeElement;
+      if (event.key === " " && node?.closest('button, a, [role="button"]')) return;
       event.preventDefault();
     };
     window.addEventListener("wheel", preventScroll, { passive: false });
@@ -169,7 +228,7 @@ export function DiscussionTargetMask({
       window.removeEventListener("touchmove", preventScroll);
       window.removeEventListener("keydown", preventScrollKey);
     };
-  }, [masked]);
+  }, [masked, recoverable]);
 
   const handleRetry = async () => {
     setPhase("locating");
@@ -188,7 +247,8 @@ export function DiscussionTargetMask({
       <div
         aria-hidden={masked || undefined}
         inert={masked ? true : undefined}
-        className={masked ? "invisible" : undefined}
+        // 全局减少动效规则不应让遮罩和列表布局额外执行一次 visibility 过渡。
+        className={cn("motion-reduce:transition-none motion-reduce:*:transition-none", masked && "invisible")}
       >
         {children}
         {targetId ? (
@@ -218,24 +278,22 @@ export function DiscussionTargetMask({
                 </p>
               ) : null}
             </div>
-            {isSlow && !failed ? (
-              <Button variant="ghost" size="sm" onClick={onBack}>
-                返回上一页
-              </Button>
+            {recoverable ? (
+              <div ref={recovery} className="flex flex-wrap items-center justify-center gap-2">
+                {failed || isRetrying ? (
+                  <Button variant="outline" size="sm" disabled={isRetrying} onClick={() => void handleRetry()}>
+                    {isRetrying ? "重试中…" : "重试"}
+                  </Button>
+                ) : null}
+                <Button variant="ghost" size="sm" onClick={onBack}>
+                  返回上一页
+                </Button>
+              </div>
             ) : null}
-            {failed ? (
-              <Button variant="outline" size="sm" onClick={() => void handleRetry()}>
-                重试
-              </Button>
-            ) : (
+            {!failed ? (
               <div className="w-full max-w-md">
                 <DiscussionRowsSkeleton />
               </div>
-            )}
-            {failed ? (
-              <Button variant="ghost" size="sm" onClick={onBack}>
-                返回上一页
-              </Button>
             ) : null}
           </div>
         </div>

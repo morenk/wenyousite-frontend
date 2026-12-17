@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
+import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { BROWSING_RETURN_GC_TIME } from "@/api/query-policy";
 import { queryKeys } from "@/api/query-keys";
 import { isListAccessError } from "@/lib/list-query-state";
@@ -26,12 +27,11 @@ function usePostSearchPages(
   scope: "global" | "thread",
   queryKey: readonly unknown[],
   enabled: boolean,
-  fetchPage: (cursor?: string) => Promise<SearchPostPage>,
+  fetchPage: (cursor: string | undefined, signal: AbortSignal) => Promise<SearchPostPage>,
 ) {
   return useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      fetchPage(pageParam),
+    queryFn: ({ pageParam, signal }) => fetchPage(pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) =>
       lastPage.meta.hasMore ? (lastPage.meta.cursor ?? undefined) : undefined,
@@ -54,8 +54,9 @@ export function useSearchThreads(q: string, enabled: boolean, viewerId?: string)
   const keyword = q.trim();
   return useInfiniteQuery({
     queryKey: queryKeys.search.threads(keyword, viewerId),
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
+    queryFn: async ({ pageParam, signal }) => {
       const { data, error } = await apiClient.GET("/api/v1/search/threads", {
+        signal: await activeQuerySignal(signal),
         params: {
           query: {
             q: keyword,
@@ -85,8 +86,9 @@ export function useSearchUsers(q: string, enabled: boolean, viewerId?: string) {
   const keyword = q.trim();
   return useQuery({
     queryKey: queryKeys.search.users(keyword, viewerId),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data, error } = await apiClient.GET("/api/v1/search/users", {
+        signal: await activeQuerySignal(signal),
         params: { query: { q: keyword } },
       });
       if (error) throw error;
@@ -106,11 +108,12 @@ export function useSearchPosts(q: string, enabled: boolean, viewerId?: string) {
     "global",
     queryKeys.search.posts(keyword, viewerId),
     enabled && isPostSearchKeywordValid(keyword),
-    async (pageParam) => {
+    async (pageParam, signal) => {
       const query = pageParam
         ? { q: keyword, limit: 20, includeBody: true, cursor: pageParam }
         : { q: keyword, limit: 20, includeBody: true };
       const { data, error } = await apiClient.GET("/api/v1/search/posts", {
+        signal: await activeQuerySignal(signal),
         params: { query },
       });
       if (error) throw error;
@@ -130,8 +133,9 @@ export function useSearchMoments(
   const keyword = q.trim();
   return useInfiniteQuery({
     queryKey: queryKeys.search.moments(keyword, viewerId ?? "anonymous"),
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
+    queryFn: async ({ pageParam, signal }) => {
       const { data, error } = await apiClient.GET("/api/v1/search/moments", {
+        signal: await activeQuerySignal(signal),
         params: {
           query: {
             q: keyword,
@@ -167,13 +171,14 @@ export function useThreadSearchPosts(
     "thread",
     queryKeys.search.threadPosts(threadId, keyword, viewerId),
     enabled && !!threadId && isPostSearchKeywordValid(keyword),
-    async (pageParam) => {
+    async (pageParam, signal) => {
       const query = pageParam
         ? { q: keyword, limit: 20, includeBody: true, cursor: pageParam }
         : { q: keyword, limit: 20, includeBody: true };
       const { data, error } = await apiClient.GET(
         "/api/v1/threads/{threadId}/search/posts",
         {
+          signal: await activeQuerySignal(signal),
           params: { path: { threadId }, query },
         },
       );

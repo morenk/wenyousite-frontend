@@ -19,10 +19,10 @@ export function SystemMessage({ title, content, preview }: { title: unknown; con
   const body = typeof content === "string" ? content.trim() : "";
   return (
     <>
-      {heading && <strong className="block font-bold [overflow-wrap:anywhere]">{heading}</strong>}
+      {heading && <strong className="block font-semibold text-foreground [overflow-wrap:anywhere]">{heading}</strong>}
       {body && body !== heading && (
         <>
-          <span id={id} className="block whitespace-pre-wrap [overflow-wrap:anywhere]">{expanded || !preview ? body : preview}</span>
+          <span id={id} className="block whitespace-pre-wrap [overflow-wrap:anywhere] [&:not(:first-child)]:mt-0.5">{expanded || !preview ? body : preview}</span>
           {preview && (
             <Button type="button" size="compact" variant="link" className="px-0 text-xs"
               aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(current => !current)}>

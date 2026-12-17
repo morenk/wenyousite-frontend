@@ -41,7 +41,10 @@ export function ChronologicalOrderToggle({
       )}
     >
       <WenyouIcon id="action.sort" className="size-3.5" />
-      {currentLabel}
+      <span data-slot="order-label">{currentLabel}</span>
+      <span data-slot="order-short-label" className="hidden" aria-hidden="true">
+        {isNewestFirst ? "倒序" : "正序"}
+      </span>
       <span id={descriptionId} className="sr-only">
         当前{currentLabel}，点击切换为{nextLabel}
       </span>

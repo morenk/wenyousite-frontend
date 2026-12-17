@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
 import { useRouter } from "next/navigation";
@@ -97,7 +98,10 @@ export function MomentDetailView({ momentId, onDeleted }: { momentId: string; on
       setBookmarkPickerOpen(true);
       return;
     }
-    try { await bookmark.mutateAsync(undefined); } catch (error) { toast.error(getApiErrorMessage(error, "收藏失败")); }
+    const session = getAuthSessionSignal();
+    if (!isAuthSessionCurrent(session)) return;
+    try { await bookmark.mutateAsync(undefined); }
+    catch (error) { if (isAuthSessionCurrent(session)) toast.error(getApiErrorMessage(error, "收藏失败")); }
   };
   const deleteMoment = () => deletion.run({
     title: "删除这条动态？",
@@ -305,10 +309,12 @@ export function MomentDetailView({ momentId, onDeleted }: { momentId: string; on
         kind="moments"
         isPending={bookmark.isPending}
         onConfirm={async (folderId) => {
+          const session = getAuthSessionSignal();
+          if (!isAuthSessionCurrent(session)) return;
           try {
             await bookmark.mutateAsync(folderId);
           } catch (error) {
-            toast.error(getApiErrorMessage(error, "收藏失败"));
+            if (isAuthSessionCurrent(session)) toast.error(getApiErrorMessage(error, "收藏失败"));
             throw error;
           }
         }}

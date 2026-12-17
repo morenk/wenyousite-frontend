@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  useSearchMoments,
   useSearchPosts,
   useSearchThreads,
   useSearchUsers,
@@ -91,9 +92,11 @@ describe("分类搜索 hooks", () => {
     await waitFor(() => expect(threads.result.current.isSuccess).toBe(true));
     await waitFor(() => expect(users.result.current.isSuccess).toBe(true));
     expect(mockGET).toHaveBeenCalledWith("/api/v1/search/threads", {
+      signal: expect.any(AbortSignal),
       params: { query: { q: "测试", limit: 20 } },
     });
     expect(mockGET).toHaveBeenCalledWith("/api/v1/search/users", {
+      signal: expect.any(AbortSignal),
       params: { query: { q: "测试" } },
     });
     expect(threads.result.current.data?.pages[0].data[0].title).toBe("测试帖子");
@@ -132,12 +135,48 @@ describe("分类搜索 hooks", () => {
     });
 
     expect(mockGET).toHaveBeenNthCalledWith(2, "/api/v1/search/threads", {
+      signal: expect.any(AbortSignal),
       params: {
         query: { q: "测试", limit: 20, cursor: "thread-next" },
       },
     });
     expect(nextPageResult?.data?.pages).toHaveLength(2);
     expect(nextPageResult?.hasNextPage).toBe(false);
+  });
+
+  test.each([
+    ["主题帖", useSearchThreads],
+    ["用户", useSearchUsers],
+    ["动态", useSearchMoments],
+    ["楼层", useSearchPosts],
+    ["帖内搜索", function useThreadSearch(keyword: string) { return useThreadSearchPosts("t1", keyword, true); }],
+  ] as const)("%s 搜索先换词再离开时取消无人等待的读取", async (_, useResults) => {
+    mockGET.mockReturnValue(new Promise(() => {}));
+    const { rerender, unmount } = renderHook((keyword) => {
+      useResults(keyword, true);
+    }, { wrapper: createWrapper(), initialProps: "港口", reactStrictMode: true });
+    await waitFor(() => expect(mockGET).toHaveBeenCalledOnce());
+    const first = mockGET.mock.calls[0][1].signal;
+    rerender("灯塔");
+    expect(first?.aborted).toBe(true);
+    await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(2));
+    const second = mockGET.mock.calls[1][1].signal;
+    expect(second.aborted).toBe(false);
+    unmount();
+    expect(second.aborted).toBe(true);
+  });
+
+  test("相同关键词仍有其他视图读取时不提前中断", async () => {
+    mockGET.mockReturnValue(new Promise(() => {}));
+    const wrapper = createWrapper();
+    const first = renderHook(() => useThreadSearchPosts("t1", "灯塔", true), { wrapper });
+    const second = renderHook(() => useThreadSearchPosts("t1", "灯塔", true), { wrapper });
+    await waitFor(() => expect(mockGET).toHaveBeenCalledOnce());
+    const signal = mockGET.mock.calls[0][1].signal;
+    first.unmount();
+    expect(signal?.aborted).toBe(false);
+    second.unmount();
+    expect(signal.aborted).toBe(true);
   });
 
   test("未激活分类不请求", () => {
@@ -180,6 +219,7 @@ describe("分类搜索 hooks", () => {
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockGET).toHaveBeenNthCalledWith(1, "/api/v1/search/posts", {
+      signal: expect.any(AbortSignal),
       params: { query: { q: "测试", limit: 20, includeBody: true } },
     });
 
@@ -188,6 +228,7 @@ describe("分类搜索 hooks", () => {
       nextPageResult = await result.current.fetchNextPage();
     });
     expect(mockGET).toHaveBeenNthCalledWith(2, "/api/v1/search/posts", {
+      signal: expect.any(AbortSignal),
       params: {
         query: { q: "测试", limit: 20, includeBody: true, cursor: "next-cursor" },
       },
@@ -258,6 +299,7 @@ describe("分类搜索 hooks", () => {
       1,
       "/api/v1/threads/{threadId}/search/posts",
       {
+        signal: expect.any(AbortSignal),
         params: {
           path: { threadId: "t1" },
           query: { q: "测试", limit: 20, includeBody: true },
@@ -272,6 +314,7 @@ describe("分类搜索 hooks", () => {
       2,
       "/api/v1/threads/{threadId}/search/posts",
       {
+        signal: expect.any(AbortSignal),
         params: {
           path: { threadId: "t1" },
           query: { q: "测试", limit: 20, includeBody: true, cursor: "thread-next" },
@@ -292,6 +335,8 @@ describe("分类搜索 hooks", () => {
       finish = () => resolve({ data: { data: [], meta: { cursor: null, hasMore: false } } });
     }));
     rerender({ viewerId: "bob" });
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(2));
     expect(result.current.data).toBeUndefined();
     await act(async () => finish());
     await waitFor(() => expect(result.current.isSuccess).toBe(true));

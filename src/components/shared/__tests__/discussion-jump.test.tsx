@@ -6,6 +6,32 @@ import { DiscussionPositionBar } from "../discussion-position-bar";
 afterEach(cleanup);
 
 describe("精简编号定位", () => {
+  test.each(["楼层", "回复"] as const)("空列表和单条%s不摆放无效工具，筛选后的单条例外", (subject) => {
+    const props = { subject, maxNumber: 9, onJump: vi.fn(), children: <button>筛选</button> };
+    const { rerender } = render(<DiscussionPositionBar {...props} total={0} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(<DiscussionPositionBar {...props} total={1} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(<DiscussionPositionBar {...props} total={1} filtered />);
+    expect(screen.getByRole("button", { name: "筛选" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "跳转到" + subject })).toBeEnabled();
+    rerender(<DiscussionPositionBar {...props} total={0} filtered onReturn={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "回到刚才" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "筛选" })).toBeEnabled();
+  });
+
+  test("键盘打开即可输入，Escape 取消后焦点归还给触发器", async () => {
+    const user = userEvent.setup();
+    const onJump = vi.fn();
+    render(<DiscussionJump subject="楼层" total={12} maxNumber={14} onJump={onJump} />);
+    const trigger = screen.getByRole("button", { name: "跳转到楼层" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "楼层编号" })).toHaveFocus());
+    await user.keyboard("5{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(onJump).not.toHaveBeenCalled();
+  });
   test("仅保留编号表单，打开不自动聚焦输入，可用 Enter 跳转", async () => {
     const user = userEvent.setup();
     const onJump = vi.fn().mockResolvedValue(undefined);
