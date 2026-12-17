@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { startTransition, useCallback, useMemo, useState } from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { API_ERROR_CODE, isContentUnavailableError } from "@/api/errors";
 import { useReplyWindow } from "@/api/hooks/use-discussion-window";
@@ -15,7 +15,7 @@ import { useReplyAuthors } from "@/api/hooks/use-discussion-authors";
 import { Button } from "@/components/ui/button";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { DiscussionListControls } from "@/components/shared/discussion-list-controls";
-import type { ReplyOrder } from "@/api/reply-query";
+import type { ReplyFilters, ReplyOrder } from "@/api/reply-query";
 import { ReplyCard } from "@/components/thread/reply-card";
 import { useAuth } from "@/lib/auth";
 import { useThreadPermissions } from "@/components/thread/thread-permissions-context";
@@ -79,6 +79,20 @@ export function ReplyList({
     filteredErrorCode: API_ERROR_CODE.DISCUSSION_TARGET_FILTERED,
     onFiltersChange: (next) => { setOrder(next.order); setAuthorId(next.authorId); },
   });
+  const handleFiltersChange = async (next: ReplyFilters) => {
+    if (next.order === order && next.authorId === authorId) return;
+    const request = reading.beginNavigation();
+    if (!(await close()) || !request.live()) return;
+    windowQuery.prepareFirstPage(next);
+    const apply = () => {
+      if (targetReplyId) onClearTarget?.();
+      setOrder(next.order);
+      if (targetReplyId || next.authorId !== authorId) setAuthorId(next.authorId);
+    };
+    // 仅深链需要与路由状态一起提交。普通筛选立即生效，紧接着切序也保留选中的作者。
+    if (targetReplyId) startTransition(apply);
+    else apply();
+  };
   const onReadingPosition = reading.onPosition;
   const handlePosition = useCallback((position: DiscussionPosition) => {
     setVisibleId((old) => old === position.id ? old : position.id);
@@ -140,13 +154,9 @@ export function ReplyList({
             subject="回复"
             order={order}
             canSort={windowQuery.total > 1 || isLoading}
-            onOrderChange={async (next) => { if (await close()) setOrder(next); }}
+            onOrderChange={(next) => void handleFiltersChange({ ...filters, order: next })}
             authorId={authorId}
-            onAuthorChange={async (next) => {
-              if (next === authorId || !(await close())) return;
-              setAuthorId(next);
-              if (targetReplyId) onClearTarget?.();
-            }}
+            onAuthorChange={(next) => void handleFiltersChange({ order, authorId: next })}
             authors={authorsQuery.data ?? []}
             authorsLoading={!wantAuthors || authorsQuery.isLoading}
             authorsError={authorsQuery.isError}
@@ -177,7 +187,8 @@ export function ReplyList({
         </p>
       )}
 
-      {windowed ? <DiscussionVirtualList items={replies} numberOf={(reply) => reply.replyNumber ?? 0} renderItem={renderReply}
+      {windowed ? <DiscussionVirtualList key={JSON.stringify([windowQuery.viewerScope, postId, filters])}
+        items={replies} numberOf={(reply) => reply.replyNumber ?? 0} renderItem={renderReply}
         targetId={focusId} activationKey={activation} preserveId={preserveId} restoreOffset={reading.restoreOffset}
         hasBefore={windowQuery.hasPreviousPage && !targetMasked && !error} hasAfter={hasNextPage && !targetMasked && !error}
         fetching={isFetchingNextPage || windowQuery.isFetchingPreviousPage} onBefore={windowQuery.fetchPreviousPage} onAfter={fetchNextPage}

@@ -331,6 +331,19 @@ test("详情替换固定中栏，返回时恢复关注流和滚动位置", async
   await expect(targetCard).toBeInViewport();
 });
 
+test("动态通知切换排序后退出旧评论定位并保留其他参数", async ({ page }) => {
+  await mockMoments(page, { longReplyThread: true });
+  await page.goto("/moments/moment-layout?from=feed&comment=moment-comment-root&reply=moment-reply-target#moment-comment-moment-reply-target");
+  const target = page.locator("#moment-comment-moment-reply-target");
+  await expect(target).toBeInViewport();
+  const sort = page.getByRole("button", { name: "评论排序" });
+  await sort.click();
+  await expect(page).toHaveURL(/\/moments\/moment-layout\?from=feed$/);
+  await expect(sort).toHaveAttribute("aria-pressed", "false");
+  await expect(target).toHaveCount(0);
+  await expect(sort).toBeInViewport();
+});
+
 test("动态通知目标直达具体楼中楼，长讨论可从悬浮按钮收起", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   await mockMoments(page, { longReplyThread: true });
