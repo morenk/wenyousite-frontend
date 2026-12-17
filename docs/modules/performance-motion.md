@@ -6,7 +6,7 @@ Web 沿用 `foundation.lock.json` 固定的已发布 Foundation。CSS 使用 `--
 
 | 入口 | 适用页面 | 当前行为与验证 |
 | --- | --- | --- |
-| Button、Input、Textarea、Tabs、Select、交互开关 | 登录注册、主题、动态、私信、个人页、收藏、工具、站务 | 状态过渡使用快速 Token；提交沿用业务 pending/disabled，失败可重试，不增加成功展示延时 |
+| Button、Input、Textarea、Tabs、Select、交互开关 | 登录注册、主题、动态、私信、个人页、收藏、站务 | 状态过渡使用快速 Token；提交沿用业务 pending/disabled，失败可重试，不增加成功展示延时 |
 | Menu、Popover、Tooltip、Dialog | 全部弹层、编辑器更多菜单、子贴目录、确认框 | 有动效浮层统一标准时长与入场／退出曲线；无动效 Dialog 继续立即展示，保留焦点与键盘状态机 |
 | Progress、图片／字体进度 | 正文、头像、背景图、动态等上传与编辑器字体下载 | 可计算进度只用真实数值；轨道定宽、指示器 scaleX，完成立即提交状态；准备与图片处理使用不定进度，不把字节传完当作处理成功 |
 | NavigationProgress、Skeleton、LoadingState、列表刷新／分页 | 路由、列表、表单及异步读取 | CSS 持续状态动画在隐藏页暂停；减少动画保留静态状态。快导航沿用短延迟揭示，不假造百分比 |
