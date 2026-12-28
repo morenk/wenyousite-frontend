@@ -10,9 +10,9 @@ export function DirectMessagesFrame({ children }: { children: React.ReactNode })
   const selectedId = pathname.match(/^\/messages\/([^/]+)$/)?.[1];
 
   return (
-    <PageShell width="workspace" className="flex h-screen min-h-0 flex-col overflow-hidden">
+    <PageShell data-direct-messages-frame data-overview={pathname === "/messages"} width="workspace" className="flex h-screen min-h-0 flex-col overflow-hidden">
       <MessageCenterHeader />
-      <section aria-label="私聊" className="grid min-h-0 flex-1 grid-cols-[clamp(5rem,24%,11rem)_minmax(0,1fr)] overflow-hidden rounded-[var(--radius-card)] bg-card">
+      <section aria-label="私聊" className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden rounded-[var(--radius-card)] bg-card md:grid-cols-[clamp(5rem,24%,11rem)_minmax(0,1fr)]">
         <DirectConversationList selectedId={selectedId} overview={pathname === "/messages"}>
           {children}
         </DirectConversationList>

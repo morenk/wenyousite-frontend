@@ -182,7 +182,7 @@ async function mockMoments(
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`390px ${theme} 动态卡片保持 10px 圆角与 8px 单列间距`, async ({ page }) => {
+  test(`390px ${theme} 动态卡片保持 10px 圆角与 8px 双列间距`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [THEME_STORAGE_KEY, theme]);
     await mockMoments(page);
@@ -190,13 +190,18 @@ for (const theme of ["light", "dark"] as const) {
 
     const feed = page.getByRole("feed", { name: "动态瀑布流" });
     await expect(feed).toBeVisible();
-    await expect(page.locator('[data-moment-id] .moment-text-cover').first()).toHaveCSS("border-radius", "10px");
+    // 手机端由包含封面和作者行的整张卡片统一裁切圆角。
+    const card = feed.locator("[data-moment-id]").filter({ has: page.locator(".moment-text-cover") }).first();
+    await expect(card).toHaveCSS("border-radius", "10px");
+    await expect(card).toHaveCSS("overflow", "hidden");
+    await expect(card.locator(".moment-text-cover")).toHaveCSS("border-radius", "0px");
     expect(await page.evaluate(() => getComputedStyle(document.documentElement)
       .getPropertyValue("--collection-card-gap").trim())).toBe("8px");
     await expect.poll(async () => {
       const cards = feed.locator(':scope > [data-index]');
       const [first, second] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()]);
-      return first && second ? Math.round(second.y - (first.y + first.height)) : null;
+      return first && second && Math.abs(first.y - second.y) < 1
+        ? Math.round(second.x - (first.x + first.width)) : null;
     }).toBe(8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });

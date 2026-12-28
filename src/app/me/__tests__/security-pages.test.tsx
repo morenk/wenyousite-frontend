@@ -3,6 +3,9 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { ThemeProvider } from "@/components/ui/theme-provider";
+import { AppDownloadProvider } from "@/components/download/app-download-provider";
+import { createQueryWrapper } from "@/test/query-client";
 
 const { mockUseAuth } = vi.hoisted(() => ({ mockUseAuth: vi.fn() }));
 const { mockReplace, routeState } = vi.hoisted(() => ({
@@ -63,11 +66,27 @@ test.each([
 ] as const)("%s 页面只显示一个功能型主标题", (pathname, title, Page) => {
   routeState.pathname = pathname;
   mockUseAuth.mockReturnValue({ user: authedUser, isInitialized: true });
-  render(<MeLayout><Page /></MeLayout>);
+  const { Wrapper } = createQueryWrapper();
+  render(
+    <ThemeProvider>
+      <AppDownloadProvider>
+        <MeLayout><Page /></MeLayout>
+      </AppDownloadProvider>
+    </ThemeProvider>,
+    { wrapper: Wrapper },
+  );
   const heading = screen.getByRole("heading", { name: title, level: 1 });
   expect(heading).toHaveClass("font-sans", "font-semibold");
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   expect(screen.queryByRole("navigation", { name: "设置分区" })).not.toBeInTheDocument();
+  const preferences = screen.queryByRole("region", { name: "应用设置" });
+  if (pathname === "/me") {
+    expect(preferences).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加到主屏幕" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "退出登录" })).toBeInTheDocument();
+  } else {
+    expect(preferences).not.toBeInTheDocument();
+  }
 });
 
 describe("/me 布局", () => {

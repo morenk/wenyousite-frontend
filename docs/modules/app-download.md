@@ -6,17 +6,13 @@
 
 菜单主题选项与下载操作采用相同的 14px / 20px、400 字重；标题保留层级，辅助说明与重试为 12px。下载入口在自身容器定义文字层级，使全局控件 `font: inherit` 不把按钮放大为正文，不改变共享 Button 或全站样式。图标、颜色与控件沿用 Foundation 和共享 UI。
 
-## 移动设备提示
+## 移动浏览与自愿下载
 
-浏览器完成 hydration 后，依据 Android、iPhone/iPad/iPod、触控 iPad 桌面 UA 或浏览器移动标记识别移动设备；Android 也接受 `navigator.userAgentData.platform` 的明确平台标记，因此桌面模式 UA 即使没有 Android 字样、`mobile=false` 仍能显示下载选择；浏览器既不暴露 Android UA 也不提供平台标记时不凭触屏或窗口宽度猜测。窄桌面窗口不会触发提示。首次访问显示可关闭的共享 Dialog，登录页同样适用，不新增移动版社区布局。
-
-Android 提示纵向排列两个等宽、等高的按钮：“下载 APP”为主按钮，“继续使用网页”为次按钮。两项操作共用按钮圆角、对齐和文字层级，描述与操作区分组，不复用菜单分割线或 ghost 行样式。失败或交接后，原位主按钮改为“重试下载”，附近显示状态，不另加文字式重试入口；等待期间禁用，双击后续点击及长按不重复传输。iOS／其他移动平台仅保留一个通栏的“继续使用网页”按钮。iOS 明确目前仅支持 Android、暂无 iOS 版本，不显示 APK 按钮；其他移动平台只说明 Android 限制并允许继续浏览。关闭、按 Escape、继续浏览或主动点击下载后，以 `sessionStorage` 的 `wenyou:app-download-prompt=handled` 记录本次会话已处理，不跨路由或刷新反复打扰。该键不含账号或凭证。存储受限时仍可关闭，本次应用挂载不重复弹出；无法保证禁用存储后的整页刷新记忆。
-
-显示或关闭提示不会读取下载信息、预检或下载文件。对话框保留标题、描述、焦点管理及可访问关闭按钮；服务端不读取 navigator 或 sessionStorage。
+手机浏览器直接进入移动 Web，不再按设备自动弹出 APK 提示，不读取或更新旧提示的会话标记。游客在“我的”、登录用户在设置中可主动下载；原外观菜单入口保留。仅用户点击后读取信息、预检或下载。安装 PWA 是另一项自愿操作，入口和离线边界见 [移动 Web 与 PWA](mobile-pwa.md)。
 
 ## 信息状态与重试
 
-应用级 `AppDownloadProvider` 持有独立的匿名 QueryClient 和下载控制器，位于登录身份缓存之外。`useAppDownload` 使用已有 Query Key，经 `apiClient` 读取 `GET /api/v1/app-downloads/android`，直接消费生成 DTO。菜单与移动提示共享 pending、结果及重试状态。
+应用级 `AppDownloadProvider` 持有独立的匿名 QueryClient 和下载控制器，位于登录身份缓存之外。`useAppDownload` 使用已有 Query Key，经 `apiClient` 读取 `GET /api/v1/app-downloads/android`，直接消费生成 DTO。菜单与“我的”/设置入口共享 pending、结果及重试状态。
 
 查询默认禁用；只在明确点击“下载 APP”或“重试下载”时重新获取当前信息。`available` 才可继续；`no_release`、`withdrawn`、`paused`、`unavailable` 在入口附近分别显示无推荐、撤回、暂停和暂不可用。缺字段、不一致状态或不可信地址作为失败处理，不推断无发布。
 

@@ -1,0 +1,9 @@
+@media (max-width: 767px) {
+  .filters { container: thread-filters / inline-size; }
+
+  /* 随根字号一起放大阈值；窄栏或大字下复用完整排序菜单。 */
+  @container thread-filters (max-width: 18rem) {
+    .sortTabs { display: none; }
+    .sortMenu { display: block; }
+  }
+}

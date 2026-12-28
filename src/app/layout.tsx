@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { BRAND_NAME, BRAND_TAGLINE } from "@wenyousite/foundation/brand";
 import "@wenyousite/foundation/web/tokens.css";
@@ -14,6 +14,7 @@ export const metadata: Metadata = {
   title: BRAND_NAME,
   description: BRAND_TAGLINE,
   manifest: "/site.webmanifest",
+  appleWebApp: { capable: true, title: BRAND_NAME, statusBarStyle: "default" },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
@@ -25,6 +26,13 @@ export const metadata: Metadata = {
       { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
     ],
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export const dynamic = "force-dynamic";

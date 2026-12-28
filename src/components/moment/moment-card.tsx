@@ -48,6 +48,7 @@ export function MomentCard({ moment, priority = false, compactTextCover = false,
     <article
       className="group/moment min-w-0"
       data-moment-id={moment.id}
+      data-cover-type={moment.coverType}
       data-content-purpose={CONTENT_PRESENTATION.list.purpose}
       data-content-surface={CONTENT_PRESENTATION.list.surface}
     >

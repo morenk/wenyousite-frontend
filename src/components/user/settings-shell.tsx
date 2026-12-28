@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { AppPreferences } from "@/components/user/app-preferences";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageShell } from "@/components/layout/page-shell";
 
@@ -43,6 +44,7 @@ export function SettingsShell({ children }: { children: ReactNode }) {
           }
         />
         <div className="pb-8">{children}</div>
+        {!isForm ? <div className="md:hidden"><AppPreferences /></div> : null}
       </PageShell>
     </div>
   );

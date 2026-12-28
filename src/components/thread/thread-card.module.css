@@ -127,3 +127,26 @@
     margin-top: 0.75rem;
   }
 }
+
+@media (max-width: 767px) {
+  .metadata { gap: 0.125rem; margin-top: 0.5rem; }
+  .metadata > :first-child { flex-basis: 100%; display: flex; }
+  .metadata time { margin-left: auto; font-size: 0.6875rem; }
+  .metadata > :last-child { padding-left: 2.5rem; justify-content: flex-start; }
+  .content > p { margin-top: 0.5rem; color: var(--foreground); }
+  .content > [data-slot="thread-card-tags"] { margin-top: 0.25rem; }
+  .content > [data-slot="thread-card-metrics"] { margin-top: 0.25rem; }
+}
+
+@media (max-width: 767px) {
+  .content {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title title" "metadata metadata" "cover cover" "preview preview" "metrics tags";
+  }
+  .content > h3 { grid-area: title; }
+  .metadata { grid-area: metadata; }
+  .content > [data-thread-cover] { grid-area: cover; }
+  .content > p { grid-area: preview; }
+  .content > [data-slot="thread-card-metrics"] { grid-area: metrics; align-self: center; gap: 0.5rem; }
+  .content > [data-slot="thread-card-tags"] { grid-area: tags; justify-content: flex-end; align-self: center; max-width: 9rem; }
+}

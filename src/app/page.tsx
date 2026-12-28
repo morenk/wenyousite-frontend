@@ -12,6 +12,7 @@ import { ThreadFilters } from "@/components/thread/thread-filters";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { homeFilterParsers } from "@/lib/url-state";
+import { MobileHomeHeader } from "@/components/layout/mobile-navigation";
 
 export default function HomePage() {
   const [{ category, sort, status }, setFilters] = useQueryStates(
@@ -42,12 +43,14 @@ export default function HomePage() {
   return (
     <PageShell width="feed" className="py-8">
       <main data-slot="home-feed" className="min-w-0">
+        <MobileHomeHeader />
         <PageHeader
+          className="mobile-feed-header"
           title="发现主题帖"
           variant="compact"
           purpose="functional"
           toolbar={
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-2.5">
               <CategoryTabs
                 selected={category ?? undefined}
                 onChange={(nextCategory) => setFilters({ category: nextCategory ?? null })}

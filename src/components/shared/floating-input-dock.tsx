@@ -90,6 +90,7 @@ export function FloatingInputDock({
       <div
         ref={handleAnchorRef}
         data-slot={`${slotPrefix}-anchor`}
+        data-input-dock-anchor
         aria-hidden="true"
         className="w-full"
         style={{
@@ -102,6 +103,7 @@ export function FloatingInputDock({
         <div
           ref={handleDockRef}
           data-slot={`${slotPrefix}-dock`}
+          data-input-dock
           className={cn("pointer-events-none fixed bottom-4", layerClassName)}
           style={{ left: metrics.left, width: metrics.width }}
         >

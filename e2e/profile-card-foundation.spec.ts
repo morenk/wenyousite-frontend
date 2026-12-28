@@ -89,11 +89,21 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(overview).toHaveCSS("column-gap", "8px");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
-    const themeTrigger = page.getByRole("button", { name: /外观：/ }).first();
+    if (width === 390) {
+      await page.screenshot({ path: testInfo.outputPath(`profile-card-${colorScheme}-${width}.png`), fullPage: true });
+      // 游客在手机上通过底栏进入“我的”，桌面仍从全局导航打开外观菜单。
+      await page.getByRole("link", { name: "返回", exact: true }).click();
+      const navigation = page.getByRole("navigation", { name: "移动主导航" });
+      await navigation.getByRole("link", { name: "我的", exact: true }).click();
+      await expect(page).toHaveURL(/\/account$/);
+      await expect(page.getByRole("button", { name: "添加到主屏幕" })).toBeVisible();
+    }
+    const themeTrigger = page.getByRole("button", { name: /外观：/ });
     await expect(themeTrigger).toHaveCSS("border-top-left-radius", "8px");
     await themeTrigger.click();
     await expect(page.locator('[data-slot="theme-menu-popup"]')).toHaveCSS("border-top-left-radius", "12px");
-    await page.screenshot({ path: testInfo.outputPath(`profile-card-${colorScheme}-${width}.png`), fullPage: true });
+    const surface = width === 390 ? "account-theme" : "profile-card";
+    await page.screenshot({ path: testInfo.outputPath(`${surface}-${colorScheme}-${width}.png`), fullPage: true });
   });
 }
 }

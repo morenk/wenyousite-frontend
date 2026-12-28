@@ -31,7 +31,7 @@ describe("AppChrome 路由模式", () => {
 
 const { mockPathname, mockAuth, mockMeta } = vi.hoisted(() => ({ mockPathname: vi.fn(), mockAuth: vi.fn(), mockMeta: vi.fn() }));
 vi.mock("@/api/hooks/use-api-meta", () => ({ useApiMeta: mockMeta }));
-vi.mock("next/navigation", () => ({ usePathname: () => mockPathname() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn() }), usePathname: () => mockPathname() }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => mockAuth() }));
 vi.mock("@/api/hooks/use-unread-count", () => ({ useUnreadCount: () => ({ data: 0 }) }));
 vi.mock("@/api/hooks/use-direct-conversations", () => ({ useDirectUnreadCount: () => ({ data: { total: 0 } }) }));

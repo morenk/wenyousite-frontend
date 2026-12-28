@@ -6,6 +6,13 @@ import { ThreadFilters } from "@/components/thread/thread-filters";
 afterEach(cleanup);
 
 describe("ThreadFilters", () => {
+  test.each([["推荐", "recommended"], ["最新发布", "newest"], ["最近活跃", "active"]])("紧凑标签 %s 保留完整名称和排序值", async (name, value) => {
+    const onSortChange = vi.fn();
+    render(<ThreadFilters sort={value === "recommended" ? "newest" : "recommended"} onSortChange={onSortChange} onStatusChange={() => {}} />);
+    await userEvent.click(screen.getByRole("tab", { name }));
+    expect(onSortChange).toHaveBeenCalledWith(value);
+  });
+
   test("展示全部排序和状态选项", async () => {
     const user = userEvent.setup();
     render(

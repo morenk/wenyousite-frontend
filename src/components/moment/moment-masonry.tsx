@@ -12,7 +12,7 @@ import { LoadError } from "@/components/shared/load-error";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const GAP = COLLECTION_WEB_PROFILE.cardGap;
-const TWO_LANE_MIN_WIDTH = 560;
+const TWO_LANE_MIN_WIDTH = 280;
 const THREE_LANE_MIN_WIDTH = 640;
 const DEFAULT_ESTIMATED_SIZE = 520;
 const CARD_CHROME_ESTIMATE = 96;

@@ -40,6 +40,9 @@ function SearchPageInner() {
                 key={q}
                 defaultValue={q}
                 ref={inputRef}
+                autoFocus
+                aria-label="搜索全站内容"
+                enterKeyHint="search"
                 placeholder="搜索动态、用户、主题帖或楼层内容…"
                 className="pl-9"
               />
