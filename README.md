@@ -1,6 +1,6 @@
 # 温油站前端
 
-温油站 PC Web 客户端，基于 Next.js 16、React 19、TypeScript、TanStack Query 和 Tailwind CSS。
+温油站 Web / PWA 客户端（支持 PC 与手机浏览器），基于 Next.js 16、React 19、TypeScript、TanStack Query 和 Tailwind CSS。
 
 ## 日常开发
 

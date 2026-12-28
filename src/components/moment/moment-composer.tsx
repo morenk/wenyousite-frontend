@@ -70,6 +70,7 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
   const compressedFilesRef = useRef(new Map<string, File>());
   const uploadedMediaIdsRef = useRef(new Map<string, string>());
   const publishRef = useRef<{ signature: string; requestId: string; mediaIds: string[] } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [images, setImages] = useState<LocalImage[]>([]);
   const [coverFileId, setCoverFileId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
@@ -339,21 +340,7 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
     contentEditorRef.current?.insertReference(markdown);
   };
 
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) closeComposer();
-      }}
-    >
-      <DialogPortal>
-        <DialogBackdrop />
-        <DialogViewport>
-          <DialogPopup
-            data-slot="moment-composer-shell"
-            className="grid h-[min(92dvh,52rem)] max-h-none max-w-5xl grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)] overflow-hidden rounded-[var(--radius-panel)] border-0 p-0"
-          >
-        <div className="flex min-h-0 items-center justify-center overflow-hidden bg-muted/55 p-8">
+  const coverPreview = <>
           {selectedCover ? (
             <div className="relative aspect-[3/4] w-full max-w-sm overflow-hidden rounded-[var(--radius-compact)] bg-card">
               {/* eslint-disable-next-line @next/next/no-img-element -- 本地 Blob 草稿预览 */}
@@ -368,6 +355,24 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
               <p className="line-clamp-5 font-display text-3xl font-medium leading-[1.55] tracking-wide">{title.trim() || "封面预览"}</p>
             </div>
           )}
+  </>;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) closeComposer();
+      }}
+    >
+      <DialogPortal>
+        <DialogBackdrop />
+        <DialogViewport>
+          <DialogPopup
+            data-slot="moment-composer-shell"
+            className="grid h-[min(92dvh,52rem)] max-h-none max-w-5xl grid-cols-1 md:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)] overflow-hidden rounded-[var(--radius-panel)] border-0 p-0"
+          >
+        <div className="hidden min-h-0 items-center justify-center overflow-hidden bg-muted/55 p-8 md:flex">
+          {coverPreview}
         </div>
 
         <form data-slot="moment-composer-form" onSubmit={(event) => void handleSubmit(submit)(event)} className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
@@ -418,17 +423,18 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
               <div className="flex justify-between text-xs"><span className="text-destructive">{errors.content?.message}</span><span className="font-utility text-muted-foreground">{Array.from(content).length}/1000</span></div>
             </div>
 
+            <details onToggle={(event) => setPreviewOpen(event.currentTarget.open)} className="rounded-[var(--radius-control)] bg-muted/50 px-3 md:hidden"><summary className="cursor-pointer py-3 text-sm text-muted-foreground">封面预览</summary><div className="mx-auto w-36 pb-3 [&_p]:text-base [&_.moment-text-cover]:p-3">{previewOpen ? coverPreview : null}</div></details>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label>图片</Label>
                 <span className="font-utility text-xs text-muted-foreground">{images.length}/9</span>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                 {images.map((image, index) => (
                   <div key={image.id} className={cn("group relative aspect-[3/4] overflow-hidden rounded-[var(--radius-compact)] bg-muted", coverFileId === image.id && "ring-2 ring-brand-strong ring-offset-2")}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- 本地 Blob 草稿预览 */}
                     <img src={image.previewUrl} alt={`第 ${index + 1} 张图片`} className="h-full w-full object-cover" />
-                    <div className="absolute inset-x-1 bottom-1 flex items-center justify-between rounded-[var(--radius-compact)] bg-foreground/60 p-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    <div className="absolute inset-x-1 bottom-1 flex items-center justify-between rounded-[var(--radius-compact)] bg-foreground/60 p-0.5 opacity-100 transition-opacity md:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
                       <Tooltip content="设为封面"><Button type="button" variant="ghost" size="icon-compact" className="text-background hover:bg-background/15 hover:text-background" disabled={pending} onClick={() => { if (!upload.isPending()) setCoverFileId(image.id); }} aria-label="设为封面"><Star className={cn("size-3.5", coverFileId === image.id && "fill-current")} /></Button></Tooltip>
                       <div className="flex"><Button type="button" variant="ghost" size="icon-compact" className="text-background hover:bg-background/15 hover:text-background disabled:bg-transparent" disabled={pending || index === 0} onClick={() => moveImage(index, -1)} aria-label="向前移动"><ArrowLeft className="size-3.5" /></Button><Button type="button" variant="ghost" size="icon-compact" className="text-background hover:bg-background/15 hover:text-background disabled:bg-transparent" disabled={pending || index === images.length - 1} onClick={() => moveImage(index, 1)} aria-label="向后移动"><ArrowRight className="size-3.5" /></Button></div>
                       <Button type="button" variant="ghost" size="icon-compact" className="text-background hover:bg-background/15 hover:text-background" disabled={pending} onClick={() => removeImage(image.id)} aria-label="删除图片"><Trash2 className="size-3.5" /></Button>

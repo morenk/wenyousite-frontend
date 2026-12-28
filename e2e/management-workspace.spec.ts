@@ -357,7 +357,10 @@ for (const navigationApi of [true, false]) {
     await expect(title).toHaveValue("未保存的章节标题");
     const nativeDialogs: string[] = [];
     page.on("dialog", async (dialog) => { nativeDialogs.push(dialog.type()); await dialog.dismiss(); });
-    await page.locator('a[href="/"]').first().click();
+    const home = page.getByRole("complementary", { name: "全局导航" })
+      .getByRole("link", { name: "温油站首页", exact: true });
+    await expect(home).toHaveAttribute("href", "/");
+    await home.click();
     await expect(confirmation).toBeVisible();
     await confirmation.getByRole("button", { name: "放弃修改", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);

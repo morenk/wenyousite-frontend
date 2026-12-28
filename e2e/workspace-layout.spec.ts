@@ -173,7 +173,7 @@ test("私聊空首页与首聊页可前进后退，窄窗不遮挡发消息入�
   await page.goto("/messages/new/peer");
   await expect(composer).toBeEditable();
   await expect(guide).toHaveCount(0);
-  await page.getByRole("navigation", { name: "消息中心分类" }).getByRole("link", { name: "私聊" }).press("Enter");
+  await page.getByRole("link", { name: "返回", exact: true }).press("Enter");
   await expect(page).toHaveURL(/\/messages$/);
   await expect(guide).toBeInViewport();
   await expect(page.getByText("选择一条私聊")).toHaveCount(0);
@@ -296,9 +296,25 @@ for (const width of [390, 1280]) {
     await tabs.getByRole("link", { name: "私聊" }).press("Enter");
     await expect(tabs.getByRole("link", { name: "私聊" })).toHaveAttribute("aria-current", "page");
     const chat = page.getByRole("complementary", { name: "私聊列表" }).getByRole("link", { name: /林岚/ });
-    await expect(page.getByText("选择一条私聊")).toBeVisible();
+    const placeholder = page.getByText("选择一条私聊", { exact: true });
+    await expect(chat).toBeInViewport();
+    if (width === 390) {
+      await expect(placeholder).toBeHidden();
+      await expect(page.getByRole("navigation", { name: "移动主导航" })).toBeVisible();
+    } else {
+      await expect(placeholder).toBeVisible();
+    }
     await chat.press("Enter");
-    await expect(chat).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(/\/messages\/harbor$/);
+    const current = page.locator('aside[aria-label="私聊列表"] a[href="/messages/harbor"]');
+    await expect(current).toHaveAttribute("aria-current", "page");
+    if (width === 390) {
+      await expect(current).toBeHidden();
+      await expect(page.getByRole("link", { name: "返回", exact: true })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "移动主导航" })).toBeHidden();
+    } else {
+      await expect(chat).toBeVisible();
+    }
     const log = page.getByRole("log", { name: "消息记录" });
     const newest = log.getByText(tail.content, { exact: true });
     const distance = () => log.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);

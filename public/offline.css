@@ -1,0 +1,8 @@
+/* Foundation v7.6.1 品牌与表面色；离线页不依赖运行时业务包。 */
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; background: #fff; color: #342F3E; }
+body { margin: 0; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+main { max-width: 360px; margin: 16vh auto 0; text-align: center; }
+h1 { font-size: 22px; margin-top: 24px; } p { line-height: 1.7; color: #6D6775; }
+a { display: block; padding: 14px; margin-top: 16px; border-radius: 12px; background: #f3c6dd; color: #704C65; text-decoration: none; font-weight: 600; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }.secondary { background: transparent; color: inherit; }
+@media (prefers-color-scheme: dark) { :root { background: #17131C; color: #F2EDF4; } p { color: #B8AEBC; } }

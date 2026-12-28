@@ -2,7 +2,10 @@
 
 "use client";
 
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WenyouIcon } from "@/components/ui/wenyou-icon";
+import { cn } from "@/lib/utils";
+import styles from "./thread-filters.module.css";
 
 import type { ThreadSort, ThreadStatusFilter } from "@/api/hooks/use-threads";
 import {
@@ -46,9 +49,16 @@ export function ThreadFilters({
     <div
       role="group"
       aria-label="主题帖筛选"
-      className="grid shrink-0 grid-cols-1 gap-2 min-[390px]:grid-cols-2 sm:flex sm:items-center"
+      className={cn("flex min-w-0 shrink-0 items-center gap-1 md:gap-2", styles.filters)}
     >
-      <Select
+      <Tabs value={sort} onValueChange={(value) => onSortChange(value as ThreadSort)} className={cn("min-w-0 flex-1 gap-0 md:hidden", styles.sortTabs)}>
+        <TabsList aria-label="排序" className="grid min-h-11 w-full grid-cols-3 gap-0 bg-transparent p-0">
+          <TabsTrigger value="recommended" className="min-w-0 px-1 text-xs font-medium after:hidden data-active:border-transparent data-active:bg-accent data-active:text-brand-strong">推荐</TabsTrigger>
+          <TabsTrigger value="newest" aria-label="最新发布" className="min-w-0 px-1 text-xs font-medium after:hidden data-active:border-transparent data-active:bg-accent data-active:text-brand-strong">最新</TabsTrigger>
+          <TabsTrigger value="active" aria-label="最近活跃" className="min-w-0 px-1 text-xs font-medium after:hidden data-active:border-transparent data-active:bg-accent data-active:text-brand-strong">活跃</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <div className={cn("hidden min-w-0 max-md:flex-1 md:block", styles.sortMenu)}><Select
         items={sortOptions}
         value={sort}
         onValueChange={(value) => onSortChange(value as ThreadSort)}
@@ -56,7 +66,7 @@ export function ThreadFilters({
         <SelectTrigger
           size="compact"
           aria-label="排序"
-          className={filterTriggerClass}
+          className={cn(filterTriggerClass, "max-md:min-h-11 max-md:w-full")}
         >
           <WenyouIcon id="action.sort" className="size-4 text-brand-strong max-[479px]:hidden" />
           <SelectValue />
@@ -77,7 +87,7 @@ export function ThreadFilters({
             </SelectItem>
           ))}
         </SelectContent>
-      </Select>
+      </Select></div>
 
       <Select
         items={statusOptions}
@@ -89,7 +99,7 @@ export function ThreadFilters({
         <SelectTrigger
           size="compact"
           aria-label="状态"
-          className={filterTriggerClass}
+          className={cn(filterTriggerClass, "max-md:min-h-11 max-md:w-auto max-md:shrink-0 max-md:border-0 max-md:bg-transparent max-md:px-1 max-md:text-xs")}
         >
           <WenyouIcon id="action.filter" className="size-4 text-brand-strong max-[479px]:hidden" />
           <SelectValue />

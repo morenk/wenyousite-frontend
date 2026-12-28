@@ -111,7 +111,11 @@ describe("MomentMasonry", () => {
 
   test.each([
     [600, 2],
-    [520, 1],
+    [520, 2],
+    [366, 2],
+    [336, 2],
+    [296, 2],
+    [279, 1],
   ])("容器宽度 %ipx 时使用 %i 列", async (width, lanes) => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
       width,

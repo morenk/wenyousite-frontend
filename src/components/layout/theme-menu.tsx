@@ -24,12 +24,14 @@ interface ThemeMenuProps {
   compact?: boolean;
   side?: "top" | "right" | "bottom" | "left";
   align?: "start" | "center" | "end";
+  download?: boolean;
 }
 
 export function ThemeMenu({
   compact = false,
   side = "right",
   align = "end",
+  download = true,
 }: ThemeMenuProps) {
   const [open, setOpen] = useState(false);
   const radioName = useId();
@@ -100,7 +102,7 @@ export function ThemeMenu({
                 );
               })}
             </fieldset>
-            <AppDownloadEntry />
+            {download ? <AppDownloadEntry /> : null}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

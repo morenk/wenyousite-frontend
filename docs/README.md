@@ -29,7 +29,8 @@
 | [auth](./modules/auth.md) | 认证 | active |
 | [theme](./modules/theme.md) | 系统、亮色与黑夜外观偏好 | active |
 | [performance-motion](./modules/performance-motion.md) | 保存反馈、字体复用、上传、定位与全项目动效接入 | active |
-| [app-download](./modules/app-download.md) | 直接下载入口、移动设备提示与失败恢复 | active |
+| [app-download](./modules/app-download.md) | 自愿下载入口与失败恢复 | active |
+| [mobile-pwa](./modules/mobile-pwa.md) | 移动应用壳、触屏输入、PWA 安装与保守离线兜底 | active |
 | [home](./modules/home.md) | 首页 | active |
 | [moments](./modules/moments.md) | 动态瀑布流、发布、详情与楼中楼评论 | active |
 | [thread-create](./modules/thread-create.md) | 创建主题帖 | active |
@@ -76,9 +77,9 @@
 3. 按完整行为实现 → 测试、代码和必要文档同步完成
 4. 质量检查 → `pnpm check`
 5. 差异复核 → 只暂存本任务文件，检查 staged diff、敏感信息和提交边界
-6. 提交与推送 → 创建一个可验证、可回滚的原子提交并默认推送 `origin/dev`
-7. 切换 → 只从干净且与远端一致的提交组装不可变 release，并验证健康、受影响页面和日志
+6. 提交与推送 → 创建一个可验证、可回滚的原子提交并推送任务分支；合并由用户明确决定
+7. 切换 → 用户合并并批准部署后，管理身份从干净且与 `origin/dev` 一致的提交组装不可变 release，并验证健康、受影响页面和日志
 
-> Git 提交与代码切换是两个独立门禁：完成切片默认提交并推送，代码任务随后从该精确提交切换；纯文档变更只提交推送，不构建、不重启。完整规则见 `AGENTS.md` 第 3–4 节。
+> Git 提交与代码切换是两个独立门禁：反馈收敛并完成适用检查后提交任务分支；部署仍需明确授权。纯文档变更只提交推送，不构建、不重启。完整规则见 `AGENTS.md` 第 3–4 节。
 
 - [Web 日常开发与 SSH 转发](./modules/development.md)

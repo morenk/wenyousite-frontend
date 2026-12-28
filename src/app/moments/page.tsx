@@ -15,6 +15,7 @@ import {
   type MomentFeedRestoreState,
 } from "@/lib/moment-navigation";
 import { useLoginRedirect } from "@/hooks/use-login-redirect";
+import { MobileSearchLink } from "@/components/layout/mobile-navigation";
 
 export default function MomentsPage() {
   const { user } = useAuth();
@@ -77,23 +78,24 @@ export default function MomentsPage() {
   return (
     <PageShell width="feed" className="py-8">
       <PageHeader
+        className="mobile-feed-header mobile-moments-header"
         title="动态"
         variant="compact"
         purpose="functional"
         toolbar={
-          <Tabs
+          <div className="flex w-full items-center"><Tabs
             value={feed}
             onValueChange={(value) => setFeed(value as MomentFeed)}
-            className="gap-0"
+            className="min-w-0 flex-1 gap-0"
           >
-            <TabsList aria-label="动态信息流" className="h-10 p-1">
+            <TabsList aria-label="动态信息流" className="h-11 w-full p-1 md:w-auto">
               {([['DISCOVER', '发现'], ['FOLLOWING', '关注']] as const).map(([value, label]) => (
                 <TabsTrigger key={value} value={value} className="px-4">
                   {label}
                 </TabsTrigger>
               ))}
             </TabsList>
-          </Tabs>
+          </Tabs><div className="md:hidden"><MobileSearchLink /></div></div>
         }
       />
 

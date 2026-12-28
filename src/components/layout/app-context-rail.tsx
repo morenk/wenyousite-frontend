@@ -27,7 +27,7 @@ export function AppContextRail() {
   const balance = wallet ? `${formatWenyou(wallet.balance)} 升` : "—";
 
   return (
-    <aside aria-label="快捷信息" className="sticky top-0 h-screen overflow-y-auto py-8">
+    <aside aria-label="快捷信息" className="sticky top-0 hidden h-screen overflow-y-auto py-8 md:block">
       <Panel className="overflow-hidden rounded-[var(--radius-card)] border-0 bg-transparent lg:bg-card" padding="none">
         <div className="p-1 sm:p-2 lg:p-5">
           {user ? <>

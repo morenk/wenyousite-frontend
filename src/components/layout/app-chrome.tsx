@@ -10,6 +10,8 @@ import { useUnreadCount } from "@/api/hooks/use-unread-count";
 import { UnreadCountsProvider } from "@/components/layout/unread-counts-context";
 import { useAuth } from "@/lib/auth";
 import { ThemeMenu } from "@/components/layout/theme-menu";
+import { MobileBackBar, MobileNavigation, isMobileMainPage } from "@/components/layout/mobile-navigation";
+import { PwaStatus } from "@/components/layout/pwa-status";
 
 export type AppChromeMode = "community" | "workspace" | "auth";
 
@@ -45,7 +47,8 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
   if (mode === "auth") {
     const station = pathname === "/station" || pathname.startsWith("/station/");
     return (
-      <div data-slot="app-chrome" data-mode={mode} className="relative min-h-screen bg-background">
+      <div data-slot="app-chrome" data-mode={mode} data-mobile-app={station ? undefined : "secondary"} className="relative min-h-screen bg-background">
+        {!station ? <><MobileBackBar search={false} /><PwaStatus /></> : null}
         <div className={station ? "absolute top-1 right-3 z-[var(--layer-chrome)] w-10" : "fixed right-4 top-4 z-[var(--layer-chrome)] w-10"}>
           <ThemeMenu compact side="bottom" align="end" />
         </div>
@@ -69,6 +72,7 @@ function AppChromeFrame({
   children: React.ReactNode;
 }) {
   const { user } = useAuth();
+  const pathname = usePathname();
   const { data: unreadCount } = useUnreadCount(user?.id);
   const { data: directUnread } = useDirectUnreadCount(user?.id);
 
@@ -77,11 +81,13 @@ function AppChromeFrame({
       notificationCount={unreadCount ?? 0}
       directMessageCount={directUnread?.total ?? 0}
     >
-      <div data-slot="site-surface" className="min-h-screen bg-muted/40">
+      <div data-slot="site-surface" data-mobile-app={isMobileMainPage(pathname) ? "main" : "secondary"} className="min-h-screen bg-muted/40">
+      <MobileBackBar />
+      <PwaStatus />
       <div
       data-slot="app-chrome"
       data-mode={mode}
-      className="group/chrome mx-auto grid min-h-screen w-full max-w-chrome-workspace grid-cols-[3rem_minmax(0,1fr)_3rem] items-start gap-1 px-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_4rem] sm:gap-2 sm:px-3 lg:grid-cols-[4.5rem_minmax(0,1fr)_14rem] xl:grid-cols-[4.5rem_minmax(0,1fr)_17rem]"
+      className="group/chrome mx-auto grid min-h-screen w-full max-w-chrome-workspace grid-cols-1 items-start md:grid-cols-[4.5rem_minmax(0,1fr)_4rem] md:gap-2 md:px-3 lg:grid-cols-[4.5rem_minmax(0,1fr)_14rem] xl:grid-cols-[4.5rem_minmax(0,1fr)_17rem]"
     >
       <NavBar compact />
       <main className="min-w-0">
@@ -90,6 +96,7 @@ function AppChromeFrame({
       </main>
       <AppContextRail />
       </div>
+      <MobileNavigation />
       </div>
     </UnreadCountsProvider>
   );

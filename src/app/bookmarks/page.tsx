@@ -89,10 +89,10 @@ export default function BookmarksPage() {
         }
       />
 
-      <div className="grid grid-cols-[clamp(5rem,24%,11rem)_minmax(0,1fr)] items-start gap-3">
+      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-[clamp(5rem,24%,11rem)_minmax(0,1fr)]">
         <aside
           aria-label="收藏目录"
-          className="sticky top-5 flex max-h-[calc(100dvh-7rem)] min-h-0 min-w-0 flex-col text-sm"
+          className="flex max-h-56 min-h-0 min-w-0 flex-col text-sm md:sticky md:top-5 md:max-h-[calc(100dvh-7rem)]"
         >
           {foldersQuery.isLoading ? (
             <div role="status" aria-label="正在加载收藏夹" className="space-y-2">

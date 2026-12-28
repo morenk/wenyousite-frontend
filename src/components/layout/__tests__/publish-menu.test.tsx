@@ -31,4 +31,14 @@ describe("PublishMenu", () => {
     await userEvent.click(screen.getByRole("button", { name: /发布动态/ }));
     expect(screen.getByRole("dialog", { name: "动态发布器" })).toHaveTextContent("user-1");
   });
+
+  test("桌面发布保留非模态行为，不拦截其他入口", async () => {
+    const onOutsideClick = vi.fn();
+    render(<><button onClick={onOutsideClick}>桌面其他入口</button><PublishMenu userId="user-1" /></>);
+    await userEvent.click(screen.getByRole("button", { name: "打开发布菜单" }));
+    expect(screen.getByRole("navigation", { name: "发布选项" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "桌面其他入口" }));
+    expect(onOutsideClick).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("navigation", { name: "发布选项" })).toBeNull();
+  });
 });

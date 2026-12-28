@@ -2,7 +2,7 @@
 
 ## 1. 项目边界
 
-- 本仓库是温油站 **PC Web 前端**；移动端由 Flutter 项目承担，不在这里实现响应式移动版。
+- 本仓库是温油站 **Web / PWA 前端**，同时支持 PC 与手机浏览器；移动 Web 的导航与体验对齐 Flutter App，原生能力仍由 Flutter 项目承担。
 - 技术主线：Next.js App Router、React、TypeScript、Tailwind CSS、TanStack Query、React Hook Form + Zod、Vitest、Playwright。
 - 本文件继承工作区根 `AGENTS.md` 的环境边界、任务分支、评审和部署门禁；这里只补充 Web 专属约束。
 - 公网运行拓扑以工作区 [README](https://github.com/morenk/wenyousite-workspace/blob/main/README.md) 为唯一事实源；脚本和依赖命令以 `package.json` 为准。

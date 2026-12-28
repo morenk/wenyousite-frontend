@@ -19,7 +19,7 @@ interface AuthPageShellProps {
 /** 登录、注册与邮箱流程共享的桌面表单页面壳。 */
 export function AuthPageShell({ title, children, footer }: AuthPageShellProps) {
   return (
-    <div className="mx-auto grid min-h-screen w-full max-w-5xl items-center gap-10 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,28rem)]">
+    <div data-slot="auth-page" className="mx-auto grid min-h-screen w-full max-w-5xl items-center gap-10 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,28rem)]">
       <section className="hidden max-w-lg lg:block" aria-label="站点信息">
         <Link
           href="/"

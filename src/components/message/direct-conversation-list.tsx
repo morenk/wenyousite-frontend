@@ -163,6 +163,7 @@ export function DirectConversationList({ selectedId, overview = false, children 
       aria-label={showArchived ? "已归档私聊" : "私聊列表"}
       className={cn(
         "@container flex min-h-0 w-full flex-col text-sm",
+        !overview && "max-md:hidden",
         singlePane ? "col-span-full" : "border-r border-border/70 bg-muted/30",
       )}
     >
@@ -263,5 +264,5 @@ export function DirectConversationList({ selectedId, overview = false, children 
       )}
     </aside>
   );
-  return <>{list}{!singlePane && children}</>;
+  return <>{list}{!singlePane && <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col [&>*]:flex-1", overview && "max-md:hidden")}>{children}</div>}</>;
 }

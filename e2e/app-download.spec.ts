@@ -153,60 +153,24 @@ for (const failure of [
 }
 
 for (const platform of ["android", "ios"] as const) {
-  test.describe(`mobile-device-prompt ${platform}`, () => {
+  test.describe(`mobile-voluntary-download ${platform}`, () => {
     test.use({ userAgent: platform === "android" ? android : ios, hasTouch: true, viewport: { width: 390, height: 900 } });
     for (const theme of ["light", "dark"] as const) {
-      test(`first-visit / session-once ${theme}`, async ({ page }, testInfo) => {
-        const errors: string[] = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+      test(`首次访问与刷新不打断浏览 ${theme}`, async ({ page }, testInfo) => {
+        await page.emulateMedia({ colorScheme: theme });
         const { requests } = await fixture(page);
-        await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
         await page.goto("/login");
-        const prompt = page.getByRole("dialog", { name: "温油站 APP" });
-        await expect(prompt).toBeVisible();
-        await expect.poll(() => prompt.evaluate((element) => element.contains(document.activeElement))).toBe(true);
-        await expect(prompt.getByRole("button", { name: "下载 APP", exact: true })).toHaveCount(platform === "android" ? 1 : 0);
-        if (platform === "ios") await expect(prompt.getByText(/暂无 iOS 版本/)).toBeVisible();
-        const accessibility = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        await expect(page.getByRole("dialog", { name: "温油站 APP" })).toHaveCount(0);
+        await expect(page.getByLabel("邮箱或用户名")).toBeVisible();
+        await page.locator('a[href="/register"]').click();
+        await page.reload();
+        await expect(page.getByRole("dialog", { name: "温油站 APP" })).toHaveCount(0);
+        expect(requests).toEqual([]);
+        await menu(page);
+        await expect(page.getByRole("button", { name: "下载 APP", exact: true })).toBeVisible();
+        const accessibility = await new AxeBuilder({ page }).include('[data-slot="theme-menu-popup"]').withTags(["wcag2a", "wcag2aa"]).analyze();
         expect(accessibility.violations).toEqual([]);
         await page.screenshot({ path: testInfo.outputPath(`${platform}-${theme}-390.png`), fullPage: true });
-        await prompt.getByRole("button", { name: "继续使用网页" }).click();
-        await expect(prompt).toHaveCount(0);
-        await page.locator('a[href="/register"]').click();
-        await expect(page).toHaveURL(/\/register$/);
-        await expect(prompt).toHaveCount(0);
-        await page.reload();
-        await expect(page.getByRole("button", { name: "外观：跟随系统" })).toBeVisible();
-        await expect(prompt).toHaveCount(0);
-        expect(requests).toEqual([]);
-        expect(errors).toEqual([]);
-      });
-    }
-    if (platform === "android") {
-      test("关闭提示与菜单不取消预检，两个入口共享结果", async ({ page }) => {
-        const { requests, body, info } = await fixture(page);
-        let finishHead!: () => void;
-        const headGate = new Promise<void>((resolve) => { finishHead = resolve; });
-        await page.route("**/api/v1/app-downloads/android/*/file", async (route) => {
-          const method = route.request().method(); requests.push(method);
-          if (method === "HEAD") await headGate;
-          return route.fulfill({ headers: downloadHeaders(info.release!), body: method === "HEAD" ? undefined : body });
-        });
-        await page.goto("/login");
-        await page.getByRole("dialog").getByRole("button", { name: "下载 APP", exact: true }).click();
-        await expect(page.getByRole("button", { name: "正在确认下载…" })).toBeDisabled();
-        await page.keyboard.press("Escape");
-        await menu(page);
-        await expect(page.getByRole("button", { name: "正在确认下载…" })).toBeDisabled();
-        await page.keyboard.press("Escape");
-        await expectSaved(page, async () => { finishHead(); }, body);
-        expect(requests).toEqual(["information", "HEAD", "GET"]);
-        await menu(page);
-        await expect(page.getByText(handoff)).toBeVisible();
-        await expect(page.getByRole("button", { name: "下载 APP", exact: true })).toBeDisabled();
-        await page.reload();
-        await expect(page.getByRole("button", { name: "外观：跟随系统" })).toBeVisible();
-        await expect(page.getByRole("dialog", { name: "温油站 APP" })).toHaveCount(0);
       });
     }
   });

@@ -147,7 +147,9 @@ for (const colorScheme of ["light", "dark"] as const) {
         expect(box.x + box.width).toBeLessThanOrEqual(width);
       }
       expect(columnStarts[1] - columnStarts[0] - boxes[0].width).toBe(16);
-      const groups = page.locator("main section");
+      const groups = page.locator("main section").filter({ visible: true });
+      await expect(groups).toHaveCount(6);
+      await expect(page.locator('main section[aria-label="应用设置"]')).toBeHidden();
       for (const group of await groups.all()) {
         const container = group.locator('[data-slot="stack-list"]');
         await expect(container).toHaveCSS("border-top-width", "0px");

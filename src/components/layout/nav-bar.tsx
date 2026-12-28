@@ -66,7 +66,7 @@ export function NavBar({
 
   return (
     <aside
-      className="sticky top-0 z-[var(--layer-chrome)] flex h-screen min-h-0 flex-col overflow-y-auto py-4 [&>*]:shrink-0"
+      className="sticky top-0 z-[var(--layer-chrome)] hidden h-screen min-h-0 flex-col overflow-y-auto py-4 md:flex [&>*]:shrink-0"
       aria-label="全局导航"
       data-compact={compact ? "true" : "false"}
     >

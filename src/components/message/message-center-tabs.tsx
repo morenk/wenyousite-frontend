@@ -26,14 +26,14 @@ export function MessageCenterTabs() {
   ];
 
   return (
-    <nav className="flex min-w-0 flex-wrap items-center gap-1" aria-label="消息中心分类">
+    <nav className="flex min-w-0 flex-wrap items-center gap-1 max-md:w-full" aria-label="消息中心分类">
       {tabs.map((tab) => (
         <Link
           key={tab.href}
           href={tab.href}
           aria-current={tab.active ? "page" : undefined}
           className={cn(
-            "flex h-9 items-center gap-1.5 border-b-2 px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            "flex h-11 items-center gap-1.5 border-b-2 px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:flex-1 max-md:justify-center md:h-9",
             tab.active
               ? "border-brand-strong font-semibold text-brand-strong"
               : "border-transparent text-muted-foreground hover:text-foreground",
