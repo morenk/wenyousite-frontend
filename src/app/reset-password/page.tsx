@@ -3,7 +3,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { AuthSwitch, authActionClass, authCompactClass } from "@/components/auth/auth-actions";
+import { buildAuthHref } from "@/lib/login-redirect";
+import { useAuthNext } from "@/components/auth/guest-only";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -30,6 +32,7 @@ import { AuthPageShell } from "@/components/auth/auth-page-shell";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
+  const next = useAuthNext();
   const { logout } = useAuth();
   const resetMutation = useResetPassword();
   const forgotMutation = useForgotPassword();
@@ -77,7 +80,7 @@ export default function ResetPasswordPage() {
 
       toast.success("密码重置成功，请重新登录");
       logout();
-      router.push("/login");
+      router.push(buildAuthHref("/login", next));
     } catch (error: unknown) {
       const err = getApiError(error);
       if (err.code === API_ERROR_CODE.BAD_REQUEST) {
@@ -93,16 +96,7 @@ export default function ResetPasswordPage() {
   return (
     <AuthPageShell
       title="重置密码"
-      footer={(
-        <p className="text-sm text-muted-foreground">
-          <Link
-            href="/login"
-            className="font-medium text-brand-strong hover:underline underline-offset-2"
-          >
-            返回登录
-          </Link>
-        </p>
-      )}
+      footer={<AuthSwitch next={next} />}
     >
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
         <FormField id="email" label="邮箱" error={errors.email?.message}>
@@ -119,9 +113,10 @@ export default function ResetPasswordPage() {
 
         <FormField id="token" label="验证码" error={errors.token?.message}>
           {(controlProps) => (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Input
                     {...controlProps}
+                    className="flex-1 basis-24"
                     placeholder="6 位数字"
                     maxLength={6}
                     inputMode="numeric"
@@ -134,7 +129,7 @@ export default function ResetPasswordPage() {
                     sent={false}
                     onSend={handleSend}
                     initialLabel="发送验证码"
-                    className="shrink-0"
+                    className={authCompactClass}
                   />
                 </div>
           )}
@@ -154,7 +149,7 @@ export default function ResetPasswordPage() {
         <Button
           type="submit"
           size="lg"
-          className="w-full"
+          className={authActionClass}
           pending={resetMutation.isPending}
           pendingLabel="重置中..."
         >

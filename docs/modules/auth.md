@@ -28,9 +28,23 @@
 | 路由 | 页面说明 | 权限 |
 |------|----------|------|
 | `/login` | 登录表单（邮箱或用户名 + 密码）；支持站内安全 `next` 回跳 | 公开，已登录自动跳转 `next` 或 `/` |
-| `/register` | 注册两步：发验证码 → 填信息 | 公开，已登录自动跳转 `/` |
+| `/register` | 注册两步：发验证码 → 填信息 | 公开，已登录自动跳转站内 `next` 或 `/` |
 | `/forgot-password` | 输入邮箱，请求重置邮件 | 公开，已登录自动跳转 `/` |
 | `/reset-password` | 输入验证码 + 新密码，完成重置 | 公开（通过链接/手动进入） |
+
+### 认证入口与游客范围
+
+登录、注册、找回和重置密码使用同一单栏表单。提交为实心主按钮，登录与注册间的切换使用单独的描边链接。找回密码、更换邮箱和重发验证码保留明确边界和键盘焦点。注册倒计时及发送期间，回车和点击都不能重复发送。
+
+游客可浏览公开内容及公开用户资料。会话恢复完成前不挂载个人工具，退出和切换账号时卸载旧内容。公开入口只负责导航，不代替服务端授权。
+
+| 入口 | 游客 | 登录后 |
+|---|---|---|
+| 我的 `/account` | 登录、注册账号、外观和适用的安装、下载操作 | 本人资料、等级、关系、温油、工具及内容栏目 |
+| 消息 `/notifications`、`/messages` | 登录、注册账号，保留主导航 | 通知、私聊、未读数、筛选和管理操作 |
+| 私聊详情、发起私聊及其他受保护路由 | 先登录并保留站内目标 | 按实时权限读取；不自动执行写操作 |
+
+进入消息和我的页面时，桌面侧栏不重复放置认证入口。登录与注册切换、邮箱找回流程沿用同一个经过校验的 `next`。认证成功回到原页面，无有效目标时回首页。表单输入不拼入回跳地址。
 
 ## 3. 涉及 API
 
@@ -82,7 +96,7 @@ TanStack Query 容器由当前认证身份隔离；首次 AuthContext hydration 
 | ForgotPasswordPage | `src/app/forgot-password/page.tsx` | 忘记密码页面 |
 | ResetPasswordPage | `src/app/reset-password/page.tsx` | 重置密码页面 |
 | GuestRoute / GuestOnly | `src/components/auth/guest-route.tsx` | 登录、注册和找回密码路由共享的访客边界与认证恢复等待 |
-| AuthPageShell | `src/components/auth/auth-page-shell.tsx` | 认证流程统一双栏布局；左侧与窄屏顶部使用无背景的 Foundation 品牌标识、正式名称和文案，右侧承载表单卡片 |
+| AuthPageShell | `src/components/auth/auth-page-shell.tsx` | 桌面和手机共用单栏表单、无背景的 Foundation 品牌首页入口及唯一页面主标题 |
 | ThemeMenu | `src/components/layout/theme-menu.tsx` | 认证壳右上角的外观入口；偏好行为见 `docs/modules/theme.md` |
 | NavBar | `src/components/layout/nav-bar.tsx` | 非认证路由的左侧全局导航栏 |
 | Button | `src/components/ui/button.tsx` | shadcn Button |
@@ -216,13 +230,13 @@ if (error) {
 
 ### 登录
 ```
-进入 /login → 输入邮箱或用户名 + 密码 → 提交 → 成功: token 写入内存 / 跳首页 失败: toast
+进入 /login → 输入邮箱或用户名 + 密码 → 提交 → 成功: token 写入内存 / 返回站内目标或首页 失败: toast
 ```
 
 ### 注册
 ```
 进入 /register → Step1: 输入邮箱 → 点击获取验证码 → 成功: 进入 Step2
-Step2: 输入验证码 / 用户名 / 密码 / 确认密码 → 提交 → 成功: 自动登录跳首页 失败: toast
+Step2: 输入验证码 / 用户名 / 密码 / 确认密码 → 提交 → 成功: 自动登录并返回站内目标或首页 失败: toast
 成功或发码结果不明时，60 秒倒计时后才可重新发送；结果不明仍直接进入 Step2 供用户尝试已到达的验证码。邮箱输错可点「换个邮箱」返回 Step1 重新输入（新邮箱会生成新验证码）
 ```
 

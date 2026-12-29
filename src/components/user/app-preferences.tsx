@@ -1,5 +1,5 @@
 "use client";
-import { Palette, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
@@ -16,9 +16,11 @@ import { Dialog, DialogBackdrop, DialogPopup, DialogPortal, DialogTitle, DialogV
 
 export function AppPreferences() {
   const { user } = useAuth();
-  return <section className="rounded-[var(--radius-card)] bg-card p-2" aria-label="应用设置">
-    <div className="flex items-center gap-2 px-3"><Palette className="size-4 text-muted-foreground" aria-hidden /><span className="flex-1 text-sm">外观</span><div className="w-11"><ThemeMenu compact side="top" align="end" download={false} /></div></div>
-    <PwaInstall /><AppDownloadEntry />{user ? <AccountLogout /> : null}
+  return <section className="grid gap-2 text-sm" aria-label="应用设置">
+    <ThemeMenu compact preferenceRow side="top" align="end" download={false} />
+    <PwaInstall />
+    <AppDownloadEntry variant="preferences" />
+    {user ? <AccountLogout /> : null}
   </section>;
 }
 

@@ -3,7 +3,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { AuthSwitch, authActionClass } from "@/components/auth/auth-actions";
+import { buildAuthHref } from "@/lib/login-redirect";
+import { useAuthNext } from "@/components/auth/guest-only";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -25,6 +27,7 @@ import {
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
+  const next = useAuthNext();
   const forgotMutation = useForgotPassword();
   const { countdown, sending, send } = useEmailCode();
 
@@ -42,15 +45,15 @@ export default function ForgotPasswordPage() {
       await send(() => forgotMutation.mutateAsync({ email: formData.email }));
       toast.success("重置邮件已发送，请查收邮箱");
       setValue("email", formData.email);
-      router.push("/reset-password");
+      router.push(buildAuthHref("/reset-password", next));
     } catch (error: unknown) {
       const err = getApiError(error);
       if (err.code === API_ERROR_CODE.RATE_LIMITED || err.status === 429) {
         toast.warning("操作太频繁，请先检查邮箱或 60 秒后再试");
-        router.push("/reset-password");
+        router.push(buildAuthHref("/reset-password", next));
       } else if (isEmailSendOutcomeUnknown(error)) {
         toast.warning(EMAIL_SEND_UNCERTAIN_MESSAGE);
-        router.push("/reset-password");
+        router.push(buildAuthHref("/reset-password", next));
       } else {
         toast.error(err.message || "发送失败，请稍后重试");
       }
@@ -60,16 +63,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthPageShell
       title="忘记密码"
-      footer={(
-        <p className="text-sm text-muted-foreground">
-          <Link
-            href="/login"
-            className="font-medium text-brand-strong hover:underline underline-offset-2"
-          >
-            返回登录
-          </Link>
-        </p>
-      )}
+      footer={<AuthSwitch next={next} />}
     >
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
         <FormField id="email" label="邮箱" error={errors.email?.message}>
@@ -87,7 +81,7 @@ export default function ForgotPasswordPage() {
         <Button
           type="submit"
           size="lg"
-          className="w-full"
+          className={authActionClass}
           disabled={countdown > 0}
           pending={sending}
           pendingLabel="发送中..."

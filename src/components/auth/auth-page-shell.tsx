@@ -1,13 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { BRAND_NAME, BRAND_TAGLINE } from "@wenyousite/foundation/brand";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { BrandTitleMark } from "@/components/ui/brand-title-mark";
 
 interface AuthPageShellProps {
@@ -16,41 +10,30 @@ interface AuthPageShellProps {
   footer?: ReactNode;
 }
 
-/** 登录、注册与邮箱流程共享的桌面表单页面壳。 */
+/** 同一列内完成输入、提交和换页，保留原生表单与链接语义。 */
 export function AuthPageShell({ title, children, footer }: AuthPageShellProps) {
   return (
-    <div data-slot="auth-page" className="mx-auto grid min-h-screen w-full max-w-5xl items-center gap-10 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,28rem)]">
-      <section className="hidden max-w-lg lg:block" aria-label="站点信息">
-        <Link
-          href="/"
-          aria-label={`${BRAND_NAME}首页`}
-          className="inline-flex items-center gap-3 rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          <BrandTitleMark size={48} priority />
-          <span className="font-display text-2xl font-medium text-foreground">{BRAND_NAME}</span>
-        </Link>
-        <h1 className="mt-9 font-display text-4xl leading-[1.35] font-medium tracking-wide text-foreground">
-          {BRAND_TAGLINE}
-        </h1>
-      </section>
-
-      <div className="mx-auto w-full max-w-md">
-        <Link
-          href="/"
-          aria-label={`${BRAND_NAME}首页`}
-          className="mb-5 inline-flex items-center gap-2 font-display text-lg font-medium text-foreground lg:hidden"
-        >
-          <BrandTitleMark size={36} priority />
-          {BRAND_NAME}
-        </Link>
-        <Card>
-          <CardHeader className="pb-1">
-            <CardTitle className="text-2xl">{title}</CardTitle>
-          </CardHeader>
-          <CardContent>{children}</CardContent>
-          {footer && <CardFooter className="justify-center bg-muted/45">{footer}</CardFooter>}
-        </Card>
-      </div>
+    <div
+      data-slot="auth-page"
+      className="mx-auto grid w-full max-w-md items-center px-3 py-6 sm:px-4 md:min-h-svh md:py-16"
+    >
+      <Card className="min-w-0 [--card-spacing:--spacing(5)] sm:[--card-spacing:--spacing(8)]">
+        <CardHeader className="justify-items-center gap-2">
+          <Link
+            href="/"
+            aria-label={`${BRAND_NAME}首页`}
+            title={BRAND_TAGLINE}
+            className="inline-flex items-center justify-center rounded-[var(--radius-control)] transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring active:bg-accent"
+          >
+            <BrandTitleMark size={48} priority />
+          </Link>
+          <h1 className="text-center text-2xl font-semibold text-foreground">{title}</h1>
+        </CardHeader>
+        <CardContent className="grid min-w-0 gap-3">
+          {children}
+          {footer}
+        </CardContent>
+      </Card>
     </div>
   );
 }

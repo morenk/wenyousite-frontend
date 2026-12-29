@@ -177,3 +177,10 @@ describe("受限账号主动申诉", () => {
     expect(screen.queryByText(decision.publicExplanation)).toBeNull();
   });
 });
+
+it("注册和找回密码是可独立导航的操作", () => {
+  render(<LoginPage />);
+  expect(screen.getByRole("link", { name: "注册账号" })).toHaveAttribute("href", "/register");
+  expect(screen.getByRole("link", { name: "找回密码" })).toHaveAttribute("href", "/forgot-password");
+  expect(screen.queryByText(/还没有账号/)).toBeNull();
+});

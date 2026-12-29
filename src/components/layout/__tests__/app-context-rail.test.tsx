@@ -85,3 +85,17 @@ describe("AppContextRail", () => {
     expect(screen.queryByText("登录温油站")).not.toBeInTheDocument();
   });
 });
+
+test.each(["/account", "/notifications", "/messages"])("游客首页 %s 不重复展示侧栏账号入口", path => {
+  mockUseAuth.mockReturnValue({ user: null, isInitialized: true });
+  mockUsePathname.mockReturnValue(path);
+  render(<AppContextRail />);
+  expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("恢复期间隐藏上一会话的入口和缓存数值", () => {
+  mockUseAuth.mockReturnValue({ user: { id: "u1", username: "历史用户" }, isInitialized: false });
+  render(<AppContextRail />);
+  expect(screen.queryByText("历史用户")).toBeNull();
+  expect(screen.queryByText("18 升")).toBeNull();
+});

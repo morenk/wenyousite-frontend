@@ -47,12 +47,12 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
   if (mode === "auth") {
     const station = pathname === "/station" || pathname.startsWith("/station/");
     return (
-      <div data-slot="app-chrome" data-mode={mode} data-mobile-app={station ? undefined : "secondary"} className="relative min-h-screen bg-background">
+      <div data-slot="app-chrome" data-mode={mode} data-mobile-app={station ? undefined : "secondary"} className={station ? "relative min-h-screen bg-background" : "relative min-h-svh bg-linear-to-b from-accent/45 via-muted/55 to-background"}>
         {!station ? <><MobileBackBar search={false} /><PwaStatus /></> : null}
-        <div className={station ? "absolute top-1 right-3 z-[var(--layer-chrome)] w-10" : "fixed right-4 top-4 z-[var(--layer-chrome)] w-10"}>
+        <div className={station ? "absolute top-1 right-3 z-[var(--layer-chrome)] w-10" : "absolute top-[calc(env(safe-area-inset-top)+0.125rem)] right-[max(env(safe-area-inset-right),0.75rem)] z-[var(--layer-chrome)] w-10 md:top-4 md:right-4"}>
           <ThemeMenu compact side="bottom" align="end" />
         </div>
-        {station ? children : <main className="min-h-screen">{children}</main>}
+        {station ? children : <main>{children}</main>}
       </div>
     );
   }
@@ -71,15 +71,16 @@ function AppChromeFrame({
   mode: Exclude<AppChromeMode, "auth">;
   children: React.ReactNode;
 }) {
-  const { user } = useAuth();
+  const { user, isInitialized } = useAuth();
+  const viewerId = isInitialized ? user?.id : undefined;
   const pathname = usePathname();
-  const { data: unreadCount } = useUnreadCount(user?.id);
-  const { data: directUnread } = useDirectUnreadCount(user?.id);
+  const { data: unreadCount } = useUnreadCount(viewerId);
+  const { data: directUnread } = useDirectUnreadCount(viewerId);
 
   return (
     <UnreadCountsProvider
-      notificationCount={unreadCount ?? 0}
-      directMessageCount={directUnread?.total ?? 0}
+      notificationCount={viewerId ? unreadCount ?? 0 : 0}
+      directMessageCount={viewerId ? directUnread?.total ?? 0 : 0}
     >
       <div data-slot="site-surface" data-mobile-app={isMobileMainPage(pathname) ? "main" : "secondary"} className="min-h-screen bg-muted/40">
       <MobileBackBar />
