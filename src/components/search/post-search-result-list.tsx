@@ -15,11 +15,14 @@ import { LoadError } from "@/components/shared/load-error";
 import { getPostHref, getSubthreadHref } from "@/lib/post-navigation";
 import { threadAppearance } from "@/lib/thread-identity";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
+import { SearchText } from "./search-text";
+import { rememberSearchMatch } from "@/hooks/use-search-match";
 import { Button } from "@/components/ui/button";
 
-export type PostSearchSelection = (post: SearchPost, event: MouseEvent<HTMLAnchorElement>) => void;
+export type PostSearchSelection = (post: SearchPost, event: MouseEvent<HTMLAnchorElement>, keyword: string) => void;
 
 interface PostSearchResultListProps {
+  keyword?: string;
   query: ReturnType<typeof useSearchPosts>;
   context?: "global" | "thread";
   onSelect?: PostSearchSelection;
@@ -28,6 +31,7 @@ interface PostSearchResultListProps {
 
 export function PostSearchResultList({
   query,
+  keyword,
   context = "global",
   onSelect,
   floorOrder,
@@ -46,17 +50,25 @@ export function PostSearchResultList({
           })}
           data-thread-search-result={context === "thread" && onSelect ? "" : undefined}
           prefetch={context === "thread" && !post.parentPostId ? false : undefined}
+          onNavigate={onSelect ? undefined : () => {
+            if (post.kind === "BODY") rememberSearchMatch("body", post.subthread.id, keyword);
+            else rememberSearchMatch("post", post.id, keyword);
+          }}
           onClick={onSelect && ((event) => {
             // 保留系统的新标签页、下载和辅助键行为，不扰动当前阅读位置。
             if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            onSelect(post, event);
+            onSelect(post, event, keyword ?? "");
           })}
           className={context === "thread"
             ? "block w-full min-w-0 px-2 py-3 [overflow-wrap:anywhere] hover:bg-muted focus-visible:bg-muted focus-visible:outline-offset-[-2px]"
             : "block w-full rounded-[var(--radius-card)] border border-border bg-card p-4 transition-colors hover:bg-accent/20"}
         >
-          <p className="mb-1.5 line-clamp-2 text-sm text-foreground/90">
-            {formatMarkdownPreview(post.content, { mentionIdentities: post.mentionIdentities })}
+          <p className="mb-1.5 line-clamp-2 text-sm text-foreground/90 [overflow-wrap:anywhere]">
+            <SearchText
+              text={formatMarkdownPreview(post.content, { mentionIdentities: post.mentionIdentities })}
+              keyword={keyword}
+              context={7}
+            />
           </p>
           <p className="text-xs text-muted-foreground">
             {threadAppearance(post.author).name} · {post.kind === "BODY" ? "正文" : post.floorNumber != null
@@ -67,7 +79,7 @@ export function PostSearchResultList({
         </Link>
       )),
     ),
-    [data, context, onSelect, floorOrder],
+    [data, context, onSelect, floorOrder, keyword],
   );
 
   if (query.isLoading) {
@@ -80,7 +92,7 @@ export function PostSearchResultList({
     return <LoadError title="搜索失败" onRetry={() => void query.refetch()} />;
   }
   if (!links?.length) {
-    return <EmptyState title={context === "thread" ? "本帖没有匹配的楼层" : "没有匹配的楼层内容"} />;
+    return <EmptyState title={context === "thread" ? "本帖没有匹配的正文或楼层" : "没有匹配的正文或楼层"} />;
   }
 
   return (

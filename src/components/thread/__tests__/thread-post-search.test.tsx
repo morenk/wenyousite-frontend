@@ -82,7 +82,7 @@ describe("ThreadPostSearch", () => {
     const user = userEvent.setup();
     render(<ThreadPostSearch threadId="t1" onClose={vi.fn()} />);
 
-    await user.type(screen.getByRole("searchbox", { name: "搜索本帖楼层关键词" }), "字");
+    await user.type(screen.getByRole("searchbox", { name: "搜索本帖正文及楼层" }), "字");
     await user.click(screen.getByRole("button", { name: "搜索" }));
 
     expect(mockUseThreadSearchPosts).toHaveBeenLastCalledWith("t1", "字", false, undefined);
@@ -100,7 +100,7 @@ describe("ThreadPostSearch", () => {
       />,
     );
 
-    await user.type(screen.getByRole("searchbox", { name: "搜索本帖楼层关键词" }), "测试");
+    await user.type(screen.getByRole("searchbox", { name: "搜索本帖正文及楼层" }), "测试");
     await user.click(screen.getByRole("button", { name: "搜索" }));
 
     expect(mockUseThreadSearchPosts).toHaveBeenLastCalledWith("t1", "测试", true, undefined);
@@ -127,14 +127,14 @@ describe("ThreadPostSearch", () => {
     const user = userEvent.setup();
     await user.type(screen.getByRole("searchbox"), "发言");
     await user.click(screen.getByRole("button", { name: "搜索" }));
-    const link = screen.getByRole("link", { name: /目标发言/ });
+    const link = screen.getByRole("link", { name: /目标.*发言/ });
     expect(link).toHaveAttribute("href", "/threads/t1?post=p6&order=NEWEST");
     fireEvent.click(link, { ctrlKey: true });
     fireEvent.click(link, { metaKey: true });
     fireEvent.click(link, { button: 1 });
     expect(onSelect).not.toHaveBeenCalled();
     await user.click(link);
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith(floor, expect.anything());
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(floor, expect.anything(), "发言");
   });
 
   test("正文命中跳转到所属子贴并显示正文标签", async () => {
@@ -146,7 +146,7 @@ describe("ThreadPostSearch", () => {
     const user = userEvent.setup();
     await user.type(screen.getByRole("searchbox"), "正文");
     await user.click(screen.getByRole("button", { name: "搜索" }));
-    const link = screen.getByRole("link", { name: /第二幕正文/ });
+    const link = screen.getByRole("link", { name: /第二幕.*正文/ });
     expect(link).toHaveAttribute("href", "/threads/t1?subthread=s2");
     expect(link).toHaveTextContent("正文 · 第二幕");
     expect(link).not.toHaveTextContent("楼中楼");
@@ -172,12 +172,13 @@ describe("ThreadPostSearch", () => {
     render(<ThreadPostSearch threadId="t1" onClose={vi.fn()} />);
 
     await user.type(
-      screen.getByRole("searchbox", { name: "搜索本帖楼层关键词" }),
+      screen.getByRole("searchbox", { name: "搜索本帖正文及楼层" }),
       "概率",
     );
     await user.click(screen.getByRole("button", { name: "搜索" }));
 
-    expect(screen.getByText("概率 [2d50]，查看 [规则]")).toBeInTheDocument();
+    expect(screen.getByRole("link")).toHaveTextContent("概率 [2d50]，查看 [规则]");
+    expect(screen.getByText("概率", { selector: "mark" })).toBeVisible();
     expect(screen.queryByText(/dice:v1/)).not.toBeInTheDocument();
     expect(screen.queryByText(/example\.com/)).not.toBeInTheDocument();
   });
@@ -192,10 +193,10 @@ describe("ThreadPostSearch", () => {
     });
     render(<ThreadPostSearch threadId="t1" onClose={vi.fn()} />);
 
-    await user.type(screen.getByRole("searchbox", { name: "搜索本帖楼层关键词" }), "测试");
+    await user.type(screen.getByRole("searchbox", { name: "搜索本帖正文及楼层" }), "测试");
     await user.click(screen.getByRole("button", { name: "搜索" }));
 
-    expect(screen.getByText("本帖没有匹配的楼层")).toBeInTheDocument();
+    expect(screen.getByText("本帖没有匹配的正文或楼层")).toBeInTheDocument();
   });
 
   test("请求失败可重试", async () => {
@@ -208,7 +209,7 @@ describe("ThreadPostSearch", () => {
     });
     render(<ThreadPostSearch threadId="t1" onClose={vi.fn()} />);
 
-    await user.type(screen.getByRole("searchbox", { name: "搜索本帖楼层关键词" }), "测试");
+    await user.type(screen.getByRole("searchbox", { name: "搜索本帖正文及楼层" }), "测试");
     await user.click(screen.getByRole("button", { name: "搜索" }));
     await user.click(screen.getByRole("button", { name: "重试" }));
 

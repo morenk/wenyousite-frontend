@@ -20,6 +20,7 @@ type LaneCount = 1 | 2 | 3;
 
 interface MomentMasonryProps {
   moments: MomentCardData[];
+  searchKeyword?: string;
   isLoading?: boolean;
   error?: unknown;
   hasNextPage?: boolean;
@@ -47,6 +48,7 @@ function estimateMomentCardSize(width: number, lanes: number) {
 
 export function MomentMasonry({
   moments,
+  searchKeyword,
   isLoading = false,
   error,
   hasNextPage = false,
@@ -150,7 +152,7 @@ export function MomentMasonry({
                 >
                   {renderMoment
                     ? renderMoment(moment)
-                    : <MomentCard moment={moment} priority={item.index < layout.lanes} />}
+                    : <MomentCard searchKeyword={searchKeyword} moment={moment} priority={item.index < layout.lanes} />}
                 </div>
               );
             })}

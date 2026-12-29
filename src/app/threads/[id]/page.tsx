@@ -30,6 +30,7 @@ import { useLatestThreadPost } from "@/api/hooks/use-latest-thread-post";
 import type { FloorFilters } from "@/api/floor-query";
 import { ThreadDetailHeader } from "@/components/thread/thread-detail-header";
 import { ThreadReadingBar } from "@/components/thread/thread-reading-bar";
+import { rememberSearchMatch } from "@/hooks/use-search-match";
 import { ThreadPostSearch } from "@/components/thread/thread-post-search";
 import { SubthreadBody } from "@/components/thread/subthread-body";
 import { FloorList } from "@/components/thread/floor-list";
@@ -382,6 +383,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     subthreadId: string,
     source: "header" | "reading" | "search" = "header",
     request = reading.beginNavigation(),
+    searchKeyword?: string,
   ) => {
     const sameBody = subthreadId === effectiveSubthreadId;
     if (sameBody && source !== "search") return;
@@ -400,6 +402,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     }
 
     // 排头目录保留原位，长帖中段和正文搜索则从新正文开头读起。
+    if (searchKeyword) rememberSearchMatch("body", subthreadId, searchKeyword);
     pendingBodyRef.current = source === "header" ? null : subthreadId;
     setIsSearching(false);
     if (sameBody && !targetPostId) return;
@@ -438,9 +441,11 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
   const openPost = async (
     target: { id: string; parentPostId: string | null },
     request: ReturnType<typeof reading.beginNavigation>,
+    searchKeyword?: string,
   ) => {
     // 最新发言、搜索及按编号定位共用取消机制。慢响应不能覆盖更晚的选择。
     if (!request.live() || !(await closeComposer()) || !request.live()) return;
+    if (searchKeyword) rememberSearchMatch("post", target.id, searchKeyword);
     pendingBodyRef.current = null;
     setFloorAuthorSelection(undefined);
     setIsSearching(false);
@@ -557,7 +562,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
           }}
           onQueryChange={reading.cancelNavigation}
           floorOrder={floorOrder}
-          onSelect={(post, event) => {
+          onSelect={(post, event, keyword) => {
             event.preventDefault();
             const request = reading.beginNavigation();
             if (post.thread.id !== threadId) {
@@ -565,8 +570,8 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
               return;
             }
             const navigate = post.kind === "BODY"
-              ? handleSubthreadChange(post.subthread.id, "search", request)
-              : openPost(post, request);
+              ? handleSubthreadChange(post.subthread.id, "search", request, keyword)
+              : openPost(post, request, keyword);
             void navigate.catch((error) => {
               if (!request.live()) return;
               toast.error(getApiErrorMessage(error, "未能定位该内容，请稍后重试"));

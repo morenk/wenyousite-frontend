@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { getDiscussionReadingTop, startDiscussionTargetReveal } from "@/lib/discussion-target-reveal";
+import { useSearchMatch } from "@/hooks/use-search-match";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DiscussionRowsSkeleton } from "@/components/shared/discussion-rows-skeleton";
@@ -142,6 +143,7 @@ export function DiscussionTargetMask({
     validationPending,
   ]);
 
+  useSearchMatch("post", phase === "revealed" ? targetId : undefined);
   const masked = Boolean(targetId && phase !== "revealed");
   const failed = !isRetrying && Boolean(
     error || (

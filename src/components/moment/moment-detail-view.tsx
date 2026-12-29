@@ -29,6 +29,7 @@ import { InteractionToggle } from "@/components/ui/interaction-toggle";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useConfirmedDelete } from "@/hooks/use-confirmed-delete";
+import { useSearchMatch } from "@/hooks/use-search-match";
 import { useAuth } from "@/lib/auth";
 import { AdminContentModerationDialog } from "@/components/admin/admin-content-moderation-dialog";
 import { PageRouteFallback } from "@/components/layout/page-route-fallback";
@@ -65,6 +66,7 @@ export function MomentDetailView({ momentId, onDeleted }: { momentId: string; on
   }, [clearMoment, momentId, unavailable]);
 
   const awaitingValidation = detail.isFetching && !detail.isFetchedAfterMount;
+  useSearchMatch("moment", !awaitingValidation && !detail.isError && !editing ? moment?.id : undefined);
   if (detail.isLoading || awaitingValidation) {
     return <PageRouteFallback variant="detail" />;
   }
@@ -286,7 +288,7 @@ export function MomentDetailView({ momentId, onDeleted }: { momentId: string; on
         data-slot="moment-detail-reading"
         className="w-full px-5 py-7 sm:px-7"
       >
-        {!editing && moment.content ? <p className="whitespace-pre-wrap break-words text-[1.0625rem] leading-8 text-foreground"><InternalReferenceText content={moment.content} /></p> : null}
+        {!editing && moment.content ? <p data-slot="moment-body" className="whitespace-pre-wrap break-words text-[1.0625rem] leading-8 text-foreground"><InternalReferenceText content={moment.content} /></p> : null}
 
         <MomentComments momentId={moment.id} canInteract={canAddInteraction} />
       </div>

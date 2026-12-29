@@ -391,6 +391,48 @@ test.describe("公开浏览的单页式导航体验", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
+  test("楼层结果定位到跨格式的正文命中，后退恢复搜索词、分类和原位置", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    const content = "山谷里的故事。".repeat(100) + "**初**遇的故事";
+    await mockPublicBrowsing(page, 0, (index) => {
+      const detail = makeMultiSubthreadDetail(index);
+      detail.subthreads[2].bodyPost.content = content;
+      return detail;
+    });
+    const hits = Array.from({ length: 20 }, (_, i) => ({
+      ...makePostDetail(i + 1),
+      id: `body-spa-subthread-${i + 1}-plot`,
+      kind: "BODY",
+      floorNumber: null,
+      subthread: { id: `spa-subthread-${i + 1}-plot`, title: "剧情区" },
+      content,
+    }));
+    await page.route("**/api/v1/search/posts*", (route) =>
+      fulfill(route, hits, { cursor: null, hasMore: false }));
+    await page.goto("/search?q=初遇");
+    await expect(page.getByRole("tab", { name: "主题" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: /楼层/ }).click();
+    const result = page.locator('a[href="/threads/spa-thread-12?subthread=spa-subthread-12-plot"]');
+    await expect(result.locator("mark")).toHaveText("初遇");
+    await result.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const before = await page.evaluate(() => scrollY);
+    expect(before).toBeGreaterThan(300);
+    await result.click();
+    const body = page.locator('[data-slot="subthread-body"]');
+    await expect(body.locator("strong")).toBeInViewport();
+    if (await page.evaluate(() => "highlights" in CSS)) {
+      await expect.poll(() => page.evaluate(() =>
+        Array.from(CSS.highlights.get("search-match") ?? [], (range) => range.toString()),
+      )).toEqual(["初遇"]);
+      await expect.poll(() => page.evaluate(() => CSS.highlights.has("search-match"))).toBe(false);
+    }
+    await page.goBack();
+    await expect(page.getByRole("tab", { name: /楼层/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("textbox", { name: "搜索正文及楼层" })).toHaveValue("初遇");
+    await expect(result).toBeInViewport();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(before, 0);
+  });
+
   test("加载多页后进入帖子，后退恢复筛选、内容和滚动位置", async ({ page }) => {
     await mockPublicBrowsing(page);
     await page.goto("/?sort=active");
@@ -580,7 +622,7 @@ test.describe("公开浏览的单页式导航体验", () => {
       const search = page.getByRole("dialog").getByRole("searchbox");
       await search.fill("初遇");
       await search.press("Enter");
-      await page.getByRole("link", { name: /初遇的故事/ }).click();
+      await page.getByRole("link", { name: /初遇\s*的故事/ }).click();
       await expectBody("剧情区");
       await expect(page).toHaveURL((url) =>
         url.searchParams.get("subthread") === result.subthread.id && url.searchParams.get("order") === "NEWEST");
@@ -617,7 +659,7 @@ test.describe("公开浏览的单页式导航体验", () => {
     const search = dialog.getByRole("searchbox");
     await search.fill("新章节");
     await search.press("Enter");
-    const link = dialog.getByRole("link", { name: /新章节的故事/ });
+    const link = dialog.getByRole("link", { name: /新章节\s*的故事/ });
     await link.click();
     await expect(page.getByText("该子贴已不可用", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(initial);
@@ -842,10 +884,10 @@ test("同帖跳转保留排序和焦点，重复定位不堆叠历史，返回�
   const selectResult = async () => {
     await page.getByRole("button", { name: /^搜索本帖(楼层)?$/ }).first().click();
     const dialog = page.getByRole("dialog", { name: "搜索本帖内容" });
-    const input = dialog.getByRole("searchbox", { name: "搜索本帖楼层关键词" });
+    const input = dialog.getByRole("searchbox", { name: "搜索本帖正文及楼层" });
     await input.fill("旅人");
     await input.press("Enter");
-    const link = dialog.getByRole("link", { name: /另一位旅人留下的发言/ });
+    const link = dialog.getByRole("link", { name: /另一位\s*旅人\s*留下的发言/ });
     await expect(link).toHaveAttribute("href", `/threads/spa-thread-1?post=${second.id}&order=NEWEST`);
     await link.click();
     await expect(dialog).toHaveCount(0);

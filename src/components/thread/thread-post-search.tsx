@@ -53,13 +53,13 @@ export function ThreadPostSearch({
         <DialogViewport className="items-start pt-[12dvh] sm:pt-[15dvh]">
           <DialogPopup initialFocus={field} className="flex max-h-[75dvh] max-w-feed flex-col p-3 text-sm sm:p-4">
             <DialogTitle className="sr-only">搜索本帖内容</DialogTitle>
-            <form className="flex shrink-0 items-center gap-2" role="search" aria-label="帖内楼层搜索" onSubmit={handleSubmit}>
+            <form className="flex shrink-0 items-center gap-2" role="search" aria-label="帖内正文及楼层搜索" onSubmit={handleSubmit}>
               <Input
                 ref={field}
                 type="search"
                 role="searchbox"
-                aria-label="搜索本帖楼层关键词"
-                placeholder="搜本帖，至少 2 个字符"
+                aria-label="搜索本帖正文及楼层"
+                placeholder="搜正文及楼层"
                 value={input}
                 onChange={(event) => {
                   onQueryChange?.();
@@ -74,7 +74,7 @@ export function ThreadPostSearch({
               <p role="alert" className="pt-3 text-sm text-muted-foreground">请输入至少 2 个字符</p>
             ) : (
               <div className="mt-3 min-h-0 overflow-y-auto overscroll-contain">
-                <PostSearchResultList query={postsQuery} context="thread" onSelect={onSelect} floorOrder={floorOrder} />
+                <PostSearchResultList keyword={keyword} query={postsQuery} context="thread" onSelect={onSelect} floorOrder={floorOrder} />
               </div>
             )}
           </DialogPopup>
