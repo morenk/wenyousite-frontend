@@ -2,6 +2,8 @@
 
 "use client";
 
+import { WritingCount } from "@/components/shared/writing-count";
+import { BODY_LIMIT } from "@/lib/writing-length";
 import type { MilkdownEditorProps } from "./milkdown-editor-types";
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
@@ -19,7 +21,7 @@ import type { UploadImageOptions } from "@/lib/upload-image";
 import { cn } from "@/lib/utils";
 import "@/components/editor/milkdown-editor.css";
 
-const MAX_CHARS = 10000;
+
 const EMPTY_DICE_ROLLS: InlineDiceRoll[] = [];
 const AUTO_SAVE_LABELS = { idle: "等待编辑", saving: "保存中", saved: "已保存", error: "保存失败" } as const;
 
@@ -27,6 +29,7 @@ export type { MilkdownEditorProps } from "./milkdown-editor-types";
 
 function EditorCore({
   defaultValue,
+  initialCursor,
   allowTextColor = false,
   allowTextFont = false,
   audioDraftKey,
@@ -105,7 +108,7 @@ function EditorCore({
   const writeAssessmentRef = useRef<{ content: string; version: number; color: boolean; font: boolean | 2; allowed: boolean } | null>(null);
   const flushForWrite = useCallback(() => {
     if (isComposing()) { toast.error(EDITOR_COMPOSITION_MESSAGE); return null; }
-    if (hostRef.current?.hasPendingUpload?.()) { toast.error("请先完成或移除音频上传"); return null; }
+    if (hostRef.current?.hasPendingUpload?.()) { toast.error("请先完成或取消媒体上传"); return null; }
     const content = flush();
     if (content === null) return null;
     const cached = writeAssessmentRef.current;
@@ -128,7 +131,7 @@ function EditorCore({
   }, [invalid]);
 
   const protectedContent = useMemo(() => contractVersionReady && !assessEditorInput(restoredValue, markdownContractVersion, textColorSupported, textFontSupported).edit, [contractVersionReady, restoredValue, markdownContractVersion, textColorSupported, textFontSupported]);
-  useImperativeHandle(editorRef, () => ({ flush: flushForWrite, isComposing, getMediaAudios: () => hostRef.current?.getMediaAudios?.() ?? restoredMediaAudios ?? mediaAudios ?? [], getMediaDisplays: () => hostRef.current?.getMediaDisplays?.() ?? restoredMediaDisplays ?? mediaDisplays ?? [], canClose: () => !isComposing() && (protectedContent || flushForWrite() !== null) }), [flushForWrite, protectedContent, isComposing, restoredMediaDisplays, mediaDisplays, restoredMediaAudios, mediaAudios]);
+  useImperativeHandle(editorRef, () => ({ getCursor: (expectedContent?: string) => hostRef.current?.getCursor?.(expectedContent), flush: flushForWrite, isComposing, getMediaAudios: () => hostRef.current?.getMediaAudios?.() ?? restoredMediaAudios ?? mediaAudios ?? [], getMediaDisplays: () => hostRef.current?.getMediaDisplays?.() ?? restoredMediaDisplays ?? mediaDisplays ?? [], canClose: () => !isComposing() && (protectedContent || flushForWrite() !== null) }), [flushForWrite, protectedContent, isComposing, restoredMediaDisplays, mediaDisplays, restoredMediaAudios, mediaAudios]);
   useEffect(() => {
     if (protectedContent) {
       handleValidityChange(false);
@@ -145,13 +148,8 @@ function EditorCore({
     observer.observe(wrapper, { childList: true });
     return () => observer.disconnect();
   }, [version, contractVersionReady, protectedContent]);
-  const charCount = useMemo(() => Array.from(currentContent).length, [currentContent]);
   const editorAriaLabel = ariaLabel ?? placeholder ?? "正文编辑器";
-  const charWarning = charCount > MAX_CHARS * 0.9
-    ? "text-destructive"
-    : charCount > MAX_CHARS * 0.7
-      ? "text-warning"
-      : "text-muted-foreground";
+
 
   return (
     <div
@@ -168,9 +166,10 @@ function EditorCore({
       {headerContent && <div data-slot="milkdown-editor-header">{headerContent}</div>}
       {contractVersionReady && !protectedContent && (
         <MilkdownEditorHost mentionIdentities={mentionIdentities}
-          audioDraftKey={audioDraftKey} audioUserId={user?.id}
+          audioDraftKey={audioDraftKey} userId={user?.id}
           key={`${version}-${user?.id ?? "guest"}`}
           initialValue={restoredValue ?? ""}
+          initialCursor={version === 1 && restoredValue === defaultValue ? initialCursor : undefined}
           mediaDisplays={restoredMediaDisplays ?? mediaDisplays}
           mediaAudios={restoredMediaAudios ?? mediaAudios}
           markdownContractVersion={markdownContractVersion}
@@ -199,7 +198,7 @@ function EditorCore({
         />
       )}
       {footerTarget && createPortal(
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
             {(autoSaveEnabled || autoSaveStatus === "error") && (
               <span className={cn(
                 "text-xs",
@@ -209,9 +208,7 @@ function EditorCore({
                 {AUTO_SAVE_LABELS[autoSaveStatus]}
               </span>
             )}
-            <span className={cn("text-xs tabular-nums", charWarning)}>
-              {charCount}/{MAX_CHARS}
-            </span>
+            <WritingCount value={currentContent} limit={BODY_LIMIT} showCount />
             {footerActions}
           </div>, footerTarget)}
       {resizable && !protectedContent && <EditorResizeHandle containerRef={wrapperRef} minHeight={minHeight} maxHeight={maxHeight} disabled={disabled} edge={resizeEdge} />}

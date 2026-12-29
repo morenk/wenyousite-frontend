@@ -1,5 +1,6 @@
 "use client";
 
+import { DicePresets } from "./dice-presets";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useId } from "react";
 import { createPortal } from "react-dom";
@@ -33,6 +34,7 @@ const schema = z.object({
 });
 
 interface DiceInsertPopoverProps {
+  userId?: string;
   anchor: DOMRect;
   trigger: HTMLElement | null;
   count: number;
@@ -62,11 +64,11 @@ function popoverPosition(anchor: DOMRect, viewport?: EditorViewportRect) {
 
 /** 表单的临时值随面板关闭丢弃。成功插入的规范值由当前正文宿主保留。 */
 export function DiceInsertPopover({
-  anchor, trigger, count, maxCount, initialInput, onCancel, onInsert,
+  userId, anchor, trigger, count, maxCount, initialInput, onCancel, onInsert,
 }: DiceInsertPopoverProps) {
   const id = useId();
   const viewport = useEditorVisualViewport(true);
-  const { register, control, setFocus, setValue, handleSubmit, formState: { errors, isSubmitting } } =
+  const { register, control, setFocus, setValue, reset, handleSubmit, formState: { errors, isSubmitting } } =
     useForm<DiceExpressionInput>({ resolver: zodResolver(schema), defaultValues: initialInput });
   const [quantity, sides, modifier] = useWatch({ control, name: ["quantity", "sides", "modifier"] });
   const notation = composeDiceNotation({ quantity, sides, modifier });
@@ -155,6 +157,7 @@ export function DiceInsertPopover({
           );
         })}
       </div>
+      {userId && <DicePresets key={userId} userId={userId} notation={notation} onChoose={input => reset(input)} />}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <span className="mr-auto min-w-0" aria-live="polite">
           {notation && <span className="dice-inline dice-inline-pending">{formatInlineDicePending(notation)}</span>}

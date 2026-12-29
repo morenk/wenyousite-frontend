@@ -2,6 +2,8 @@
 
 "use client";
 
+import { WritingCount } from "@/components/shared/writing-count";
+import { writingLength } from "@/lib/writing-length";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -30,7 +32,7 @@ import {
 import { POSTING_POLICY_OPTIONS } from "@/lib/post-policy";
 
 const subthreadFormSchema = z.object({
-  title: z.string().min(1, "请输入子贴标题").refine((value) => Array.from(value).length <= 100, "子贴标题最多 100 个字符"),
+  title: z.string().min(1, "请输入子贴标题").refine((value) => writingLength(value) <= 100, "子贴标题最多 100 个字符"),
   postingPolicy: z.enum(["PARTICIPANTS", "COLLABORATORS", "PLAYERS"]),
 });
 
@@ -62,6 +64,7 @@ export function SubthreadForm({
   });
 
   const title = mode === "create" ? "添加子贴" : "编辑子贴";
+  const titleValue = useWatch({ control: form.control, name: "title" });
   const postingPolicy = useWatch({
     control: form.control,
     name: "postingPolicy",
@@ -89,7 +92,7 @@ export function SubthreadForm({
               className="space-y-4"
             >
               <div className="space-y-2">
-                <Label htmlFor="subtitle">子贴标题</Label>
+                <div className="flex justify-between gap-2"><Label htmlFor="subtitle">子贴标题</Label><WritingCount value={titleValue} limit={100} /></div>
                 <Input
                   id="subtitle"
                   placeholder="主帖 / 设定区 / 剧情区"

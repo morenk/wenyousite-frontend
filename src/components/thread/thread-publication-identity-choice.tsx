@@ -1,5 +1,7 @@
 "use client";
 
+import { useId } from "react";
+import { toast } from "sonner";
 import { Menu } from "@/components/ui/menu";
 import { Check, ChevronDown, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +26,7 @@ export function ThreadPublicationIdentityChoice({
   onEdit?: (id: string) => void;
   onCreate?: () => void;
 }) {
+  const description = useId();
   const selectedRoleplay = value.mode === "RP" ? identities.find((identity) => identity.id === value.id && identity.selectable !== false) : undefined;
   const selected = selectedRoleplay?.appearance ?? account;
   const hasMenu = identities.length > 0 || value.mode === "RP" || Boolean(onCreate);
@@ -33,8 +36,9 @@ export function ThreadPublicationIdentityChoice({
     ...identities.map((identity) => ({ key: "RP:" + identity.id, id: identity.id, appearance: identity.appearance, selectable: identity.selectable !== false, editable: identity.editable !== false, label: "帖内身份" })),
   ];
   return <div className="min-w-0">
+    <span id={description} className="sr-only">{selectedRoleplay ? "帖内身份" : value.mode === "RP" ? "原角色不可用，需确认身份" : "站内身份"} · {selected.name}</span>
     {hasMenu ? <Menu.Root>
-      <Menu.Trigger disabled={disabled} render={<Button type="button" variant="ghost" aria-label="发表身份"
+      <Menu.Trigger disabled={disabled} render={<Button type="button" variant="ghost" aria-label="发表身份" aria-describedby={description}
         className="h-auto min-h-11 min-w-0 max-w-full justify-start gap-3 px-2 py-1 text-left font-normal" />}>
         <ThreadIdentitySummary appearance={selected}
           label={selectedRoleplay ? "帖内身份" : value.mode === "ACCOUNT" && identities.length > 0 ? "站内身份" : undefined}
@@ -43,10 +47,15 @@ export function ThreadPublicationIdentityChoice({
       </Menu.Trigger>
       <Menu.Content side="bottom" align="start" sideOffset={4} aria-label="本次发表身份" className="w-[min(24rem,calc(100vw-2rem))]">
             <Menu.RadioGroup value={value.mode === "RP" ? "RP:" + value.id : "ACCOUNT"} onValueChange={(key) => {
-              if (key === "ACCOUNT") onChange({ mode: "ACCOUNT" });
-              else {
+              if (disabled) return;
+              if (key === "ACCOUNT" && value.mode !== "ACCOUNT") {
+                onChange({ mode: "ACCOUNT" });
+                toast.success("已切换为站内身份 · " + account.name);
+              } else if (key !== "ACCOUNT" && key !== "RP:" + selectedRoleplay?.id) {
                 const identity = identities.find((item) => "RP:" + item.id === key);
-                if (identity && identity.selectable !== false) onChange({ mode: "RP", id: identity.id });
+                if (!identity || identity.selectable === false) return;
+                onChange({ mode: "RP", id: identity.id });
+                toast.success("已切换为帖内身份 · " + identity.appearance.name);
               }
             }}>
               {options.map((item) => <div key={item.key} className={"id" in item ? "flex min-w-0 items-center" : "sticky top-0 z-10 flex min-w-0 items-center bg-popover"}>

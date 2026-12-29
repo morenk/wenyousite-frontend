@@ -132,7 +132,9 @@ Milkdown Crepe v7 不支持 i18n 插件，所有文本通过各 feature 的 conf
 
 **中文字体与阅读列：** `src/components/editor/milkdown-editor.css` 使用 Foundation 系统字体 body 作为全部输入正文（包括 Markdown 标题与强调），系统等宽字体作为代码字体。正文为 `17px / 1.9`，粗体使用 700 字重，斜体使用标准 `italic` 样式；缺少斜体字形时仅允许浏览器合成倾斜。编辑器产出的正文保留 body 角色，实际输入列与发布结果一致，限制在约 40 个全角字宽。主题帖标题、子帖标题等界面标题仍保留 display 角色。
 
-字数统计：底部实时显示 `{已输入}/10000`，70% 黄色警告，90% 红色警告。
+正文底部显示 `{已输入}/10000`。主题与子贴标题、正文达到上限的 90% 后才提示余量，满额或超限时给出对应状态。输入、粘贴、读取最新 Markdown、保存与发布使用相同的 `writingLength`。它遵循后端 `class-validator` 的 `isLength`，代理对算一个字符，紧随非选择符的 U+FE0E / U+FE0F 与前一字符合计一次。组合音标和零宽连接符仍单独计数，不改变正文、空白或格式标记。
+
+图片工具支持一次多选。按选择顺序逐张上传并显示序号和总数。失败后保留本批成功项，重试只上传失败项。全部成功后按原序一次插入，也可显式选择「仅插入成功项」或取消。选区内已有文字不会被图片替换。待处理时拦截保存和发表。图片上传凭证及本批文件不写入正文草稿。
 
 **内容区高度与滚动：** `.ProseMirror` 内容区通过 CSS 变量 `--editor-min-height`（默认 280px）/ `--editor-max-height`（默认 400px）控制：min-height 撑开可视区，使空白处点击可将光标落到文档末尾（ProseMirror 原生 clamp，记事本式落位）；超过 max-height 后内容区出现滚动条，顶部工具栏 fixed 不滚动。编辑器保留 Crepe 的拖拽落点能力，但关闭会重复计算滚动偏移的虚拟光标，统一使用浏览器原生输入光标。组件提供 `maxHeight`/`minHeight` props 按场景覆盖（创建/编辑/管理面板默认 400，发布/编辑楼层传 300）。
 
@@ -164,7 +166,7 @@ Milkdown Crepe v7 不支持 i18n 插件，所有文本通过各 feature 的 conf
 const threadCreateSchema = z.object({
   title: z
     .string()
-    .max(100, "标题最多 100 个字符")
+    .refine((value) => writingLength(value.trim()) <= 100, "标题最多 100 个字符")
     .optional(),
   category: z.string().trim().min(1, "请选择分区").optional(),
   visibility: z.enum(["PUBLIC", "PRIVATE"], {
@@ -177,11 +179,11 @@ const threadCreateSchema = z.object({
   subthreadTitle: z
     .string()
     .min(1, "请输入子贴标题")
-    .max(100, "子贴标题最多 100 个字符")
+    .refine((value) => writingLength(value) <= 100, "子贴标题最多 100 个字符")
     .optional(),
   content: z
     .string()
-    .max(10000, "正文最多 10000 个字符")
+    .refine((value) => writingLength(value) <= BODY_LIMIT, "正文最多 10000 个字符")
     .optional(),
 });
 ```
@@ -256,7 +258,7 @@ POST /threads 创建草稿
 - 草稿允许暂不选择分类；发布必须使用 `GET /thread-categories` 返回的启用 slug
 - 编辑器正文排版与发布结果一致，默认缩放下使用 17px 正文和真实字重
 - 编辑器支持图片上传并插入 Markdown
-- 编辑器支持字数统计（70% 黄色 / 90% 红色阈值提示）
+- 编辑器按提交内容统计字符数，90% 起提示余量，超限保留正文并阻止提交
 - 编辑器不可见空段落不会在发布后显示为字面 `<br />`，普通文本中的 `<br />` 示例不会执行为 HTML
 - 阅读端遇到未迁移异常正文时同样不生成表格、代码块、任务复选框或额外标题
 - 保存草稿成功更新 Thread 元数据
@@ -274,4 +276,4 @@ POST /threads 创建草稿
 
 主题帖保存草稿和发布前同步读取当前编辑器；编码失败时保留新输入并显示未同步反馈，禁止提交上次成功正文。恢复编码后可重新保存或发布。未知历史内容或服务端写能力不足时原文只读保留，修改标题也不会绕过正文保护。退出时，未修改的只读原文可正常返回；有编码失败的新编辑则保留现场。
 
-主题/子贴标题100、线传Markdown正文10000均按Unicode码点校验；标签保持后端1–20字符及ASCII字母数字、中文、下划线和#白名单。
+主题和子贴标题上限为 100，提交的 Markdown 正文上限为 10000，均按上述服务端 Unicode 规则校验；标签保持后端1–20字符及ASCII字母数字、中文、下划线和#白名单。

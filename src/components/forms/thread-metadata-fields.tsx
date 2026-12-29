@@ -1,5 +1,6 @@
 "use client";
 
+import { WritingCount } from "@/components/shared/writing-count";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,6 +56,7 @@ export function ThreadMetadataFields({
   } = categoriesQuery;
   const category = useWatch({ control: form.control, name: "category" });
   const visibility = useWatch({ control: form.control, name: "visibility" });
+  const title = useWatch({ control: form.control, name: "title" });
   const tagNames = useWatch({ control: form.control, name: "tagNames" });
   const tagError =
     form.formState.errors.tagNames?.message ??
@@ -81,7 +83,7 @@ export function ThreadMetadataFields({
   return (
     <>
       {showIdentity ? <div className="space-y-2 col-span-full">
-        <Label htmlFor="title">主题帖标题</Label>
+        <div className="flex justify-between gap-2"><Label htmlFor="title">主题帖标题</Label><WritingCount value={title?.trim() ?? ""} limit={100} /></div>
         <Input
           id="title"
           placeholder="给你的主题帖起个名字"

@@ -1,11 +1,19 @@
 "use client";
 
+import { BODY_LIMIT, writingLength } from "@/lib/writing-length";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { MarkdownMediaAudio } from "@/lib/markdown-audio";
 import type { MarkdownMediaDisplay } from "@/lib/media-display";
 
+export interface EditorCursor {
+  position: number;
+  documentSize: number;
+  markdownVersion: number;
+}
+
 export interface EditorSubmissionHandle {
+  getCursor?: (expectedContent?: string) => EditorCursor | undefined;
   /** 直接编码当前文档；加载中、保护状态或编码失败返回 null，空正文返回空字符串。 */
   flush: () => string | null;
   /** 当前编辑器已授权的媒体展示描述，供临时会话恢复。 */
@@ -42,7 +50,7 @@ export function useEditorSubmission() {
     if (!ready()) return null;
     const content = editorRef.current?.flush() ?? null;
     if (content === null) toast.error(EDITOR_SYNC_ERROR);
-    if (content !== null && Array.from(content).length > 10000) {
+    if (content !== null && writingLength(content) > BODY_LIMIT) {
       toast.error("正文最多 10000 个字符");
       return null;
     }

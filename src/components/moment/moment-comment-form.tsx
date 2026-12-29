@@ -1,5 +1,7 @@
 "use client";
 
+import { WritingCount } from "@/components/shared/writing-count";
+import { writingLength } from "@/lib/writing-length";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ImagePlus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -32,7 +34,7 @@ import type { MomentReplyTarget } from "@/components/moment/moment-comment-types
 import { useLoginRedirect } from "@/hooks/use-login-redirect";
 
 const commentSchema = z.object({
-  content: z.string().trim().refine((value) => Array.from(value).length <= 500, "评论最多 500 个字"),
+  content: z.string().trim().refine((value) => writingLength(value) <= 500, "评论最多 500 个字"),
 });
 type CommentForm = z.infer<typeof commentSchema>;
 
@@ -79,7 +81,7 @@ export function MomentCommentForm({
     resolver: zodResolver(commentSchema),
     defaultValues: { content: "" },
   });
-  const contentLength = Array.from(useWatch({ control, name: "content" })).length;
+  const comment = useWatch({ control, name: "content" });
   const pending = create.isPending || submitting || selecting || uploadStage !== null;
   const isExpanded = expanded || replyTarget !== null;
 
@@ -123,7 +125,7 @@ export function MomentCommentForm({
           onClick={() => setExpanded(true)}
           className="w-full rounded-[var(--radius-control)] bg-muted/85 px-4 py-3 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
-          {contentLength || image || sticker ? "继续编辑评论…" : "发表评论…"}
+          {comment || image || sticker ? "继续编辑评论…" : "发表评论…"}
         </button>
       </div>
     );
@@ -333,6 +335,7 @@ export function MomentCommentForm({
             onChange={field.onChange}
             onBlur={field.onBlur}
             maxLength={500}
+            trimForLimit
             ariaLabel={replyTarget ? `回复 ${replyTarget.username}` : "评论内容"}
             ariaInvalid={!!errors.content}
             placeholder={replyTarget ? `回复 ${replyTarget.username}` : "说说你的想法"}
@@ -369,7 +372,7 @@ export function MomentCommentForm({
       ) : null}
 
       <div className="mt-2 flex items-center justify-between gap-3 px-1">
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <input
             ref={imageInputRef}
             type="file"
@@ -397,9 +400,7 @@ export function MomentCommentForm({
             onInsert={insertReference}
             className="text-muted-foreground"
           />
-          <span className="hidden text-xs text-muted-foreground sm:inline">
-            {contentLength}/500
-          </span>
+          <WritingCount value={comment.trim()} limit={500} showCount />
         </div>
         <Button
           type="submit"

@@ -192,3 +192,43 @@ test("主记录写入失败后的可靠副本保持单调版本，重试不会�
   expect(a.alternative("t1")?.draft.content).toBe("B新正文");
   expect(Object.values(localStorage).join("")).toContain("A新正文");
 });
+
+test("单独移动光标不改正文版本，不产生跨标签冲突，旧光标不复活同长度的另一正文", () => {
+  const report = vi.fn();
+  const first = new ThreadReplyDraftStore("u1", report);
+  const source = draft("正文甲");
+  source.session.cursor = { position: 2, documentSize: 5, markdownVersion: 5, target: "reply:p1" };
+  first.set("t1", source);
+  const original = localStorage.getItem(key);
+  const other = new ThreadReplyDraftStore("u1", report);
+  const copy = other.get("t1")!;
+  expect(copy.session.cursor?.position).toBe(2);
+  copy.session.cursor!.position = 3;
+  other.set("t1", copy);
+  expect(localStorage.getItem(key)).toBe(original);
+  expect(new ThreadReplyDraftStore("u1", report).get("t1")?.session.cursor?.position).toBe(3);
+  first.set("t1", draft("正文乙"));
+  other.set("t1", copy);
+  const reopened = new ThreadReplyDraftStore("u1", report);
+  expect(reopened.get("t1")?.content).toBe("正文乙");
+  expect(reopened.get("t1")?.session.cursor).toBeUndefined();
+  expect(Object.keys(localStorage).some(item => item.includes(":cursor:"))).toBe(false);
+  expect(report).not.toHaveBeenCalled();
+});
+
+test("损坏的位置记录不影响恢复原文，成功发表随版本删除光标", () => {
+  const report = vi.fn();
+  const first = new ThreadReplyDraftStore("u1", report);
+  const source = draft();
+  source.session.cursor = { position: 2, documentSize: 8, markdownVersion: 5, target: "reply:p1" };
+  first.set("t1", source);
+  const cursorKey = Object.keys(localStorage).find(item => item.includes(":cursor:"))!;
+  localStorage.setItem(cursorKey, "{");
+  const reopened = new ThreadReplyDraftStore("u1", report);
+  expect(reopened.get("t1")?.content).toBe(source.content);
+  expect(reopened.get("t1")?.session.cursor).toBeUndefined();
+  reopened.delete("t1");
+  first.set("t1", source);
+  expect(localStorage.getItem(cursorKey)).toBeNull();
+  expect(new ThreadReplyDraftStore("u1", report).get("t1")).toBeUndefined();
+});

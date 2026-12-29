@@ -73,6 +73,16 @@ describe("ContentDraftsPanel", () => {
     expect(onRestore).toHaveBeenCalledWith({ content });
   });
 
+  it("统计线传字数、真实图片节点和更新时刻，不把行内代码里的图片语法算进去", () => {
+    const content = "☀️😀 ![图](a) "+String.fromCharCode(96)+"![图](b)"+String.fromCharCode(96);
+    mocks.drafts.mockReturnValue({ data: [{ ...draft, content }], isLoading: false,
+      refetch: vi.fn().mockResolvedValue({ data: [{ ...draft, content }] }) });
+    const { container } = renderPanel();
+    expect(screen.getByText("20 字 · 1 图")).toBeInTheDocument();
+    expect(container.querySelector("time")).toHaveAttribute("datetime", expect.stringContaining("2026-01-01"));
+    expect(screen.queryByRole("button", { name: /展开|预览/ })).toBeNull();
+  });
+
   it("渲染五个槽位并恢复完整正文", async () => {
     const user = userEvent.setup();
     const onRestore = vi.fn();
