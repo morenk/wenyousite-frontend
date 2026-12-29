@@ -19,7 +19,7 @@ interface Options {
 interface ReturnPoint { position: DiscussionPosition; filters: DiscussionFilters }
 interface Location { context: string; id: string; activation: number; offset?: number; previous?: ReturnPoint }
 
-/** 单次返回保存真实 ID、条目内偏移及筛选；不持久化阅读进度。 */
+/** 单次返回保存真实 ID、条目内偏移及筛选，仅在本次导航有效。 */
 export function useDiscussionReading({ scope, subject, filters, initialTarget, locate, onFiltersChange, beforeJump, filteredErrorCode }: Options) {
   const contextFor = (filters: DiscussionFilters) => JSON.stringify([scope, filters]);
   const context = contextFor(filters);
@@ -58,23 +58,25 @@ export function useDiscussionReading({ scope, subject, filters, initialTarget, l
     position.current = { context, value: next };
     setCurrent((value) => value?.context === context && value.number === next.number ? value : { context, number: next.number });
   }, [context]);
-  const jump = async (number: number, signal?: AbortSignal) => {
+  const navigate = async (locator: DiscussionLocator, signal?: AbortSignal, offset?: number, from?: DiscussionPosition) => {
     const request = begin(signal);
     const canJump = await beforeJump();
     if (!request.live()) return;
     if (!canJump) throw new Error("请先完成当前编辑");
-    const origin = jumpOrigin.current?.context === context ? jumpOrigin.current : position.current;
+    const origin = "postId" in locator
+      ? { context, value: from ?? getVisibleDiscussionPosition() ?? position.current?.value }
+      : jumpOrigin.current?.context === context ? jumpOrigin.current : position.current;
     jumpOrigin.current = undefined;
-    const previous = origin?.context === context ? { position: { ...origin.value }, filters: { ...filters } } : undefined;
+    const previous = origin?.context === context && origin.value ? { position: { ...origin.value }, filters: { ...filters } } : undefined;
     let nextFilters = filters;
     let result;
-    try { result = await locate({ number }, undefined, request.signal); }
+    try { result = await locate(locator, undefined, request.signal); }
     catch (error) {
       if (!request.live()) return;
       if (!filters.authorId || getApiError(error).code !== filteredErrorCode) throw error;
       nextFilters = { order: filters.order };
       request.accept(nextFilters);
-      result = await locate({ number }, nextFilters, request.signal).catch((error) => {
+      result = await locate(locator, nextFilters, request.signal).catch((error) => {
         if (!request.live()) return null;
         throw error;
       });
@@ -85,7 +87,28 @@ export function useDiscussionReading({ scope, subject, filters, initialTarget, l
     }
     if (!request.live()) return;
     if (!result?.target) throw new Error(`未找到该${subject}`);
-    setLocation((old) => ({ context: contextFor(nextFilters), id: result.target!.id, activation: (old?.activation ?? 0) + 1, previous }));
+    setLocation((old) => ({ context: contextFor(nextFilters), id: result.target!.id, activation: (old?.activation ?? 0) + 1, previous, offset }));
+    return true;
+  };
+  const jump = async (number: number, signal?: AbortSignal) => {
+    await navigate({ number }, signal);
+  };
+  // 返回点和显式跳号共用窗口。用户接管滚动时，迟到的原回复或续读请求不能再替换列表。
+  const jumpToPost = async (postId: string, offset?: number, from?: DiscussionPosition) => {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    const options = { passive: true, signal: controller.signal };
+    window.addEventListener("wheel", cancel, options);
+    window.addEventListener("pointerdown", cancel, options);
+    window.addEventListener("touchmove", cancel, options);
+    window.addEventListener("keydown", (event) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " ", "Escape"].includes(event.key)) cancel();
+    }, options);
+    try {
+      return await navigate({ postId }, controller.signal, offset, from);
+    } finally {
+      cancel();
+    }
   };
   // 地址栏仍指向原楼层时，手动跳转和裁剪都可能已将它移出当前窗口。
   const reopenTarget = async (request = begin()) => {
@@ -121,5 +144,5 @@ export function useDiscussionReading({ scope, subject, filters, initialTarget, l
     if (visible) onPosition(visible);
     jumpOrigin.current = position.current ? { context: position.current.context, value: { ...position.current.value } } : undefined;
   };
-  return { beginNavigation: begin, cancelNavigation, cancelPending, current: current?.context === context ? current.number : undefined, targetId: active?.id ?? initialTarget, activation: active?.activation ?? 0, restoreOffset: active?.offset, jump, reopenTarget, returnToPrevious, onPosition };
+  return { beginNavigation: begin, cancelNavigation, cancelPending, current: current?.context === context ? current.number : undefined, targetId: active?.id ?? initialTarget, activation: active?.activation ?? 0, restoreOffset: active?.offset, jump, jumpToPost, reopenTarget, returnToPrevious, onPosition };
 }

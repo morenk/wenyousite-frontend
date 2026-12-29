@@ -1,7 +1,7 @@
 /** FloorCard 组件测试：Markdown 渲染 + 作者编辑/删除 */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, cleanup, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, cleanup, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FloorCard } from "@/components/thread/floor-card";
@@ -144,6 +144,33 @@ describe("FloorCard", () => {
     });
     mockUseAuth.mockReturnValue({ user: null, isInitialized: true });
     mockUseThreadPermissions.mockReturnValue({ isManager: false });
+  });
+
+  test("头像长按按账号筛选，移动取消，手势后的点击不进入主页", () => {
+    vi.useFakeTimers();
+    try {
+      const select = vi.fn();
+      renderWithQC(<FloorCard floor={baseFloor} onOnlyAuthor={select} />);
+      const avatar = screen.getByRole("link", { name: "查看测试用户的用户主页" });
+      const start = () => fireEvent.pointerDown(avatar, { button: 0, isPrimary: true, pointerType: "touch", clientX: 1, clientY: 1 });
+      start();
+      fireEvent.pointerMove(avatar, { clientX: 24, clientY: 25 });
+      vi.advanceTimersByTime(600);
+      expect(select).not.toHaveBeenCalled();
+      start();
+      vi.advanceTimersByTime(600);
+      fireEvent.pointerUp(avatar);
+      expect(select).toHaveBeenCalledWith("u1");
+      expect(fireEvent.click(avatar, { detail: 1 })).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("桌面菜单按账号筛选，已选作者可直接清除", async () => {
+    const select = vi.fn();
+    renderWithQC(<FloorCard floor={baseFloor} selectedAuthorId="u1" onOnlyAuthor={select} />);
+    await userEvent.click(screen.getByRole("button", { name: "更多楼层操作" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "清除发言者筛选" }));
+    expect(select).toHaveBeenCalledExactlyOnceWith();
   });
 
   test("渲染作者名和楼层号", () => {
@@ -430,7 +457,7 @@ describe("FloorCard", () => {
 
     const inline = screen.getByTestId("inline-reply");
     await user.click(within(inline).getByRole("button", { name: "回复" }));
-    expect(within(inline).getByText("回复 @用户reply-1")).toBeInTheDocument();
+    expect(within(inline).getByText("#1 楼 · 回复 @用户reply-1")).toBeInTheDocument();
 
     await user.type(within(inline).getByTestId("milkdown-editor"), "回复预览用户");
     await user.click(within(inline).getAllByRole("button", { name: "回复" }).at(-1)!);

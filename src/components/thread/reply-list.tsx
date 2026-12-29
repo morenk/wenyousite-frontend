@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { DiscussionListControls } from "@/components/shared/discussion-list-controls";
 import type { ReplyFilters, ReplyOrder } from "@/api/reply-query";
+import { checkAuthor } from "./author-shortcut";
 import { ReplyCard } from "@/components/thread/reply-card";
 import { useAuth } from "@/lib/auth";
 import { useThreadPermissions } from "@/components/thread/thread-permissions-context";
@@ -23,6 +24,7 @@ import { DiscussionTargetMask } from "@/components/thread/discussion-target-mask
 
 interface ReplyListProps {
   postId: string;
+  parentFloorNumber?: number | null;
   variant?: "embedded" | "discussion";
   initialReplyCount?: number;
   targetReplyId?: string;
@@ -35,6 +37,7 @@ interface ReplyListProps {
 
 export function ReplyList({
   postId,
+  parentFloorNumber,
   variant = "embedded",
   initialReplyCount,
   targetReplyId,
@@ -62,7 +65,7 @@ export function ReplyList({
   };
   const [authorScope, setAuthorScope] = useState<string>();
   const wantAuthors = windowed && (authorScope === postId || Boolean(requestedAuthorId && !targetReplyId));
-  const authorsQuery = useReplyAuthors(wantAuthors ? postId : undefined, user?.id);
+  const authorsQuery = useReplyAuthors(windowed ? postId : undefined, user?.id, wantAuthors);
   const authorId = targetReplyId
     ? undefined
     : requestedAuthorId && (
@@ -79,10 +82,14 @@ export function ReplyList({
     filteredErrorCode: API_ERROR_CODE.DISCUSSION_TARGET_FILTERED,
     onFiltersChange: (next) => { setOrder(next.order); setAuthorId(next.authorId); },
   });
-  const handleFiltersChange = async (next: ReplyFilters) => {
+  const handleFiltersChange = async (next: ReplyFilters, quick = false) => {
     if (next.order === order && next.authorId === authorId) return;
     const request = reading.beginNavigation();
     if (!(await close()) || !request.live()) return;
+    if (quick) {
+      if (next.authorId && !await checkAuthor(next.authorId, () => authorsQuery.refetch(), request.live)) return;
+      document.getElementById("thread-reply-list-start")?.scrollIntoView({ behavior: "instant" });
+    }
     windowQuery.prepareFirstPage(next);
     const apply = () => {
       if (targetReplyId) onClearTarget?.();
@@ -132,6 +139,10 @@ export function ReplyList({
   const replies = isContentUnavailableError(error) ? [] : loadedReplies;
   const renderReply = (reply: (typeof replies)[number], index?: number) => (
     <ReplyCard key={reply.id} reply={reply} parentPostId={postId} variant={variant}
+      parentFloorNumber={parentFloorNumber}
+      selectedAuthorId={authorId}
+      onOnlyAuthor={windowed ? (id) => void handleFiltersChange({ order, authorId: id }, true) : undefined}
+      onLocate={windowed ? reading.jumpToPost : undefined}
       ordinal={windowed ? reply.replyNumber ?? undefined : index} focused={reply.id === focusId} focusActivationKey={activation} />
   );
 

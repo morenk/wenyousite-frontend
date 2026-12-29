@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { AuthorAvatar, type AuthorShortcut } from "./author-shortcut";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { UserAvatar } from "@/components/shared/user-avatar";
@@ -21,6 +22,7 @@ interface ThreadIdentityCardProps {
   profile?: ReactNode;
   isRoleplay?: boolean;
   badges?: ReactNode;
+  shortcut?: AuthorShortcut;
   avatarClassName?: string;
   avatarTextClassName?: string;
   textClassName?: string;
@@ -35,7 +37,7 @@ interface ThreadIdentityCardProps {
 
 /** 卡片只展示身份与账号入口；发言和筛选保留在原有编辑器、列表中。 */
 export function ThreadIdentityCard({
-  account, appearance, profile, isRoleplay = true, badges,
+  account, appearance, profile, shortcut, isRoleplay = true, badges,
   avatarClassName = "size-8", avatarTextClassName = "text-sm", textClassName = "text-sm",
   loading, error, onRetry, onOpen, trigger, open: controlledOpen, onOpenChange,
 }: ThreadIdentityCardProps) {
@@ -53,12 +55,14 @@ export function ThreadIdentityCard({
   </Link>;
   return <>
     {trigger ? trigger(show) : <>
-    <button type="button" onClick={show}
-      aria-label={"查看" + appearance.name + "的帖内身份"}
-      className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-      <UserAvatar name={appearance.name} src={appearance.avatar} display={appearance.avatarDisplay}
-        className={avatarClassName} textClassName={avatarTextClassName} />
-    </button>
+    <AuthorAvatar shortcut={shortcut}>
+      <button type="button" onClick={show}
+        aria-label={"查看" + appearance.name + "的帖内身份"}
+        className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+        <UserAvatar name={appearance.name} src={appearance.avatar} display={appearance.avatarDisplay}
+          className={avatarClassName} textClassName={avatarTextClassName} />
+      </button>
+    </AuthorAvatar>
     <button type="button" onClick={show}
       className={cn("min-w-0 max-w-full truncate text-left font-medium text-foreground hover:text-brand-strong", textClassName)}>
       {appearance.name}

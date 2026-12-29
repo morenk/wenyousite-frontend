@@ -30,6 +30,7 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown";
 import type { UploadImageOptions } from "@/lib/upload-image";
 import { useThreadPermissions } from "@/components/thread/thread-permissions-context";
 import { useThreadIdentitySubmission } from "@/components/thread/use-thread-identity-submission";
+import { ReplySource } from "./reply-source";
 import { ThreadPublicationIdentity } from "@/components/thread/thread-publication-identity";
 import { usePublicInviteConfirmation } from "@/components/shared/use-public-invite-confirmation";
 
@@ -223,7 +224,9 @@ function ThreadComposer({ mentionIdentities, resizeEdge }: { mentionIdentities?:
         headerContent={session.label !== "发表回复" ? (
           <div className="flex items-start gap-2 bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
             <WenyouIcon id={isEdit ? "action.edit" : "action.reply"} className="mt-0.5 size-4 shrink-0" />
-            <span className="min-w-0 break-words font-medium text-foreground">{session.label}</span>
+            {isReply && threadId ? <ReplySource threadId={threadId} session={session} editor={containerRef} /> : (
+              <span className="min-w-0 break-words font-medium text-foreground">{session.label}</span>
+            )}
           </div>
         ) : undefined}
         onSyncErrorChange={setSyncError}

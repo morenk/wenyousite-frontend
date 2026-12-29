@@ -7,6 +7,35 @@ afterEach(() => { cleanup(); info.mockClear(); });
 const defaults = () => ({ scope: "s1", subject: "楼层" as const, filters: { order: "OLDEST" as const }, locate: vi.fn().mockResolvedValue({ target: { id: "p2800", number: 2800 } }), onFiltersChange: vi.fn(), beforeJump: vi.fn().mockResolvedValue(true), filteredErrorCode: 40999 });
 
 describe("讨论阅读定位", () => {
+  test("续读按真实 ID 和行内偏移定位；定位原回复后回到点击来源", async () => {
+    const options = defaults();
+    const { result } = renderHook(() => useDiscussionReading(options));
+    await act(async () => { await result.current.jumpToPost("p2800", -175); });
+    expect(options.locate).toHaveBeenCalledWith({ postId: "p2800" }, undefined, expect.any(AbortSignal));
+    expect(result.current.restoreOffset).toBe(-175);
+    options.locate.mockResolvedValueOnce({ target: { id: "reply-2", number: 2 } });
+    await act(async () => { await result.current.jumpToPost("reply-2", undefined, { id: "reply-8", number: 8, offset: 95 }); });
+    expect(result.current.targetId).toBe("reply-2");
+    options.locate.mockResolvedValueOnce({ target: { id: "reply-8", number: 8 } });
+    await act(() => result.current.returnToPrevious!());
+    expect(result.current.targetId).toBe("reply-8");
+    expect(result.current.restoreOffset).toBe(95);
+  });
+  test("读者手动滚动取消慢续读，保留原位置", async () => {
+    const options = defaults();
+    const gate = Promise.withResolvers<{ target: { id: string; number: number } }>();
+    options.locate.mockReturnValueOnce(gate.promise);
+    const { result } = renderHook(() => useDiscussionReading(options));
+    await act(async () => {
+      const pending = result.current.jumpToPost("p8");
+      await Promise.resolve();
+      window.dispatchEvent(new Event("wheel"));
+      gate.resolve({ target: { id: "p8", number: 8 } });
+      await pending;
+    });
+    expect(options.locate.mock.calls[0][2].aborted).toBe(true);
+    expect(result.current.targetId).toBeUndefined();
+  });
   test("跳转后返回真实ID、条目偏移与原筛选，不累计历史", async () => {
     const options = defaults();
     const { result } = renderHook(() => useDiscussionReading(options));

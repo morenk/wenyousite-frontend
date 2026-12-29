@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AuthorAvatar, type AuthorShortcut } from "./author-shortcut";
 import Link from "next/link";
 import { getApiError, isContentUnavailableError } from "@/api/errors";
 import { useContentAccessCache } from "@/api/hooks/use-content-access-cache";
@@ -18,6 +19,7 @@ import { LevelBadge } from "@/components/shared/level-badge";
 interface ThreadPostAuthorProps {
   author: ThreadAccountAppearance & { level?: number };
   threadId: string;
+  shortcut?: AuthorShortcut;
   avatarClassName?: string;
   avatarTextClassName?: string;
   textClassName?: string;
@@ -47,14 +49,17 @@ function RoleplayAuthor(props: ThreadPostAuthorProps) {
       identityPending={current.isFetching} identityError={current.isError} renderBody={renderPostBody} onNavigate={() => setOpened(false)} /> : undefined}
     loading={opened && current.isFetching} error={current.isError}
     onRetry={() => void current.refetch()} onOpen={() => { if (opened) void current.refetch(); setOpened(true); }}
+    shortcut={props.shortcut}
     avatarClassName={props.avatarClassName} avatarTextClassName={props.avatarTextClassName} textClassName={props.textClassName}
   />;
 }
 
-function AccountAuthor({ author, avatarClassName = "size-8", avatarTextClassName = "text-sm", textClassName = "text-sm" }: ThreadPostAuthorProps) {
+function AccountAuthor({ shortcut, author, avatarClassName = "size-8", avatarTextClassName = "text-sm", textClassName = "text-sm" }: ThreadPostAuthorProps) {
   return <>
-    <UserAvatarLink userId={author.id} name={author.username} src={author.avatar ?? null}
-      display={author.avatarDisplay} className={avatarClassName} textClassName={avatarTextClassName} />
+    <AuthorAvatar shortcut={shortcut}>
+      <UserAvatarLink userId={author.id} name={author.username} src={author.avatar ?? null}
+        display={author.avatarDisplay} className={avatarClassName} textClassName={avatarTextClassName} />
+    </AuthorAvatar>
     <Link href={`/users/${author.id}`} className={cn("min-w-0 font-medium text-foreground hover:text-brand-strong [overflow-wrap:anywhere]", textClassName)}>
       {author.username}
     </Link>
