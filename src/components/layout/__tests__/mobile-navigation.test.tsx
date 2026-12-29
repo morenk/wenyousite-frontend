@@ -65,3 +65,34 @@ test("有已记录站内历史时返回实际上一页；由现有导航守卫�
   expect(mocks.back).toHaveBeenCalledOnce();
   expect(screen.queryByRole("link", { name: "搜索全站内容" })).toBeNull();
 });
+
+test.each([
+  ["/", 0, 2, 0, "/messages", "消息，2 条未读"],
+  ["/moments", 0, 1, 1, "/messages", "消息，1 条消息请求"],
+  ["/account", 3, 0, 0, "/notifications", "消息，3 条未读"],
+  ["/", 1, 3, 2, "/notifications", "消息，2 条未读，2 条消息请求"],
+  ["/", 0, 0, 0, "/notifications", "消息"],
+  ["/messages", 2, 0, 0, "/messages", "消息，2 条未读"],
+  ["/notifications", 0, 5, 0, "/notifications", "消息，5 条未读"],
+] as const)("从 %s 进入消息，通知 %i，私聊合计 %i，其中请求 %i", (path, notifications, direct, requests, href, name) => {
+  mocks.user = { id: "me" };
+  mocks.path = path;
+  render(<UnreadCountsProvider notificationCount={notifications} directMessageCount={direct} pendingRequestCount={requests}>
+    <MobileNavigation />
+  </UnreadCountsProvider>);
+  expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
+});
+
+test("未读计数未齐时不推断另一分区为零，轮询改变链接不替换焦点", () => {
+  mocks.user = { id: "me" };
+  const nav = (ready: boolean) => <UnreadCountsProvider notificationCount={0} directMessageCount={1} countsReady={ready}>
+    <MobileNavigation />
+  </UnreadCountsProvider>;
+  const view = render(nav(false));
+  const entry = screen.getByRole("link", { name: /消息/ });
+  entry.focus();
+  expect(entry).toHaveAttribute("href", "/notifications");
+  view.rerender(nav(true));
+  expect(entry).toHaveFocus();
+  expect(entry).toHaveAttribute("href", "/messages");
+});

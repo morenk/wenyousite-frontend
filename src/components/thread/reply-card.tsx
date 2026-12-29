@@ -134,6 +134,7 @@ export function ReplyCard({
         </div>
         {!isEditing ? (
           <PostActionsMenu
+            postId={reply.id}
             triggerLabel="更多回复操作"
             menuLabel="回复操作"
             copyText={() => getVisibleContentText(

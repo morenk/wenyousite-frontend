@@ -73,6 +73,7 @@ export function useDirectConversation(conversationId?: string, userId?: string) 
       return data.data;
     },
     enabled: !!conversationId && !!userId,
+    refetchOnMount: "always",
     staleTime: 10_000,
     refetchInterval: conversationId && userId ? 30_000 : false,
     refetchIntervalInBackground: false,

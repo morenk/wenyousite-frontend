@@ -204,6 +204,26 @@ describe("停留在收件箱时收到新通知", () => {
     expect(client.getQueryData(otherCount)).toBe(7);
   });
 
+  it("仅未读即时移除标读项，失败且断网时恢复原内容和分页能力", async () => {
+    let reject!: () => void;
+    api.PATCH.mockReturnValueOnce(new Promise(resolve => { reject = () => resolve({ error: { code: 50000 } }); }));
+    api.GET.mockResolvedValueOnce(records("第一条", "next")).mockRejectedValueOnce(new TypeError("offline"));
+    render(<UnreadCountsProvider notificationCount={1} directMessageCount={0}>
+      <NotificationList unreadOnly onTypeChange={vi.fn()} />
+    </UnreadCountsProvider>, { wrapper: Wrapper });
+    await screen.findByText("第一条");
+    const { result } = renderHook(useNotificationActions, { wrapper: Wrapper });
+    act(() => result.current.markRead.mutate("第一条"));
+    await waitFor(() => expect(screen.queryByText(/第一条/)).toBeNull());
+    expect(screen.getByRole("button", { name: "加载更多" })).toBeDisabled();
+    await act(async () => reject());
+    await screen.findByText("第一条");
+    expect(await screen.findByRole("button", { name: "更新失败，重试" })).toBeVisible();
+    const cached = client.getQueryData<{ pages: { meta: { cursor: string } }[] }>(
+      queryKeys.notifications.list(undefined, "u1", true));
+    expect(cached?.pages[0].meta.cursor).toBe("next");
+  });
+
   it("已删除内容在更新失败时不能重新出现，其他通知保留", async () => {
     api.DELETE.mockResolvedValueOnce({ data: { code: 0 } });
     const original = records("删除项");

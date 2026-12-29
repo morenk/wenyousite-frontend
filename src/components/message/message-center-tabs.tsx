@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 export function MessageCenterTabs() {
   const pathname = usePathname();
-  const { notificationCount, directMessageCount } = useUnreadCounts();
+  const { notificationCount, directMessageCount, pendingRequestCount = 0 } = useUnreadCounts();
   const tabs = [
     {
       href: "/notifications",
@@ -31,9 +31,12 @@ export function MessageCenterTabs() {
         <Link
           key={tab.href}
           href={tab.href}
+          aria-label={tab.href === "/messages" && pendingRequestCount
+            ? `私聊，${directMessageCount - pendingRequestCount} 条未读，${pendingRequestCount} 条消息请求`
+            : undefined}
           aria-current={tab.active ? "page" : undefined}
           className={cn(
-            "flex h-11 items-center gap-1.5 border-b-2 px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:flex-1 max-md:justify-center md:h-9",
+            "flex h-11 items-center gap-1.5 border-b-2 px-2.5 text-sm motion-safe:transition-colors active:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:flex-1 max-md:justify-center md:h-9",
             tab.active
               ? "border-brand-strong font-semibold text-brand-strong"
               : "border-transparent text-muted-foreground hover:text-foreground",

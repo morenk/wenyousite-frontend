@@ -136,3 +136,24 @@ describe("社区维护公告", () => {
     expect(screen.getByText("内容")).toBeVisible();
   });
 });
+
+test.each([
+  ["5.46.0-dev.20261217.1", false],
+  ["5.47.0-dev.20261229.1", true],
+  ["5.50.0", true],
+  [undefined, false],
+] as const)("按已核验的契约和初始化登录状态开放新读取能力 %s", async (contractVersion, expected) => {
+  const { useReadingViewer } = await import("../reading-viewer");
+  function Probe() { return <span>{useReadingViewer() ?? "无本人能力"}</span>; }
+  mockPathname.mockReturnValue("/messages");
+  mockMeta.mockReturnValue({ data: { contractVersion } });
+  mockAuth.mockReturnValue({ user: { id: "本人甲" }, isInitialized: true });
+  const view = render(<AppChrome><Probe /></AppChrome>);
+  expect(screen.getByText(expected ? "本人甲" : "无本人能力")).toBeVisible();
+  mockAuth.mockReturnValue({ user: { id: "本人甲" }, isInitialized: false });
+  view.rerender(<AppChrome><Probe /></AppChrome>);
+  expect(screen.getByText("无本人能力")).toBeVisible();
+  mockAuth.mockReturnValue({ user: null, isInitialized: true });
+  view.rerender(<AppChrome><Probe /></AppChrome>);
+  expect(screen.getByText("无本人能力")).toBeVisible();
+});

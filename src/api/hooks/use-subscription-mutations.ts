@@ -23,8 +23,10 @@ export function useCreateSubscription() {
       if (error) throw error;
       return data;
     },
-    onSuccess: () =>
+    onSuccess: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.subscriptions }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.threads.all }),
+    ]),
   });
 }
 
@@ -39,7 +41,9 @@ export function useDeleteSubscription() {
       if (error) throw error;
       return data;
     },
-    onSuccess: () =>
+    onSuccess: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.subscriptions }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.threads.all }),
+    ]),
   });
 }

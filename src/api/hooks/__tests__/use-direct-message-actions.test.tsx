@@ -296,3 +296,26 @@ describe("direct message action hooks", () => {
     });
   });
 });
+
+test("引用仅传原消息 ID，撤回或账号切换后不再提交旧引用", async () => {
+  const { setAuthSession, clearAuthSession } = await import("@/lib/auth-store");
+  const actor = { id: "u1", username: "本人", email: "tester@example.test", role: "USER", avatar: null };
+  setAuthSession(actor, "synthetic");
+  const { result, client } = setup(() => useDirectMessageActions("c1", "u1", "u2"));
+  const input = { content: "收到", clientRequestId: "id", replyToMessageId: "m0" };
+  try {
+    seedHistory(client);
+    await act(async () => { await result.current.send.mutateAsync(input); });
+    expect(mockPOST).toHaveBeenCalledWith("/api/v1/direct-conversations/{id}/messages", {
+      params: { path: { id: "c1" } }, body: input,
+    });
+    await act(async () => { await result.current.recall.mutateAsync("m0"); });
+    await expect(result.current.send.mutateAsync(input)).rejects.toThrow("引用不可用");
+    seedHistory(client);
+    setAuthSession({ ...actor, id: "other" }, "synthetic-other");
+    await expect(result.current.send.mutateAsync(input)).rejects.toThrow("引用不可用");
+    expect(mockPOST).toHaveBeenCalledOnce();
+  } finally {
+    clearAuthSession();
+  }
+});

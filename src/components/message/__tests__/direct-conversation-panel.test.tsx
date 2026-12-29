@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  virtualScrollToIndex: vi.fn(),
   virtualScrollToEnd: vi.fn(),
   virtualScrollToOffset: vi.fn(),
   virtualContainerRef: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@tanstack/react-virtual", () => ({
       getTotalSize: () => options.count * 100,
       measureElement: vi.fn(),
       containerRef: mocks.virtualContainerRef,
+      scrollToIndex: mocks.virtualScrollToIndex,
       scrollToEnd: mocks.virtualScrollToEnd,
       scrollToOffset: mocks.virtualScrollToOffset,
     };
@@ -892,4 +894,68 @@ test.each(["account", "conversation"])("私聊旧拉黑确认在%s变化后不�
   }
   await act(async () => resolve(true));
   expect(blockSet.block.mutateAsync).not.toHaveBeenCalled();
+});
+
+test("详情和历史刷新临时失败保留气泡，重试失败项，失权后仍隐藏旧正文", async () => {
+  const history = { ...mocks.history(), isError: true, refetch: vi.fn(), error: new TypeError("offline") };
+  const detail = { ...mocks.conversationQuery(), isError: true, error: new TypeError("offline") };
+  mocks.history.mockReturnValue(history);
+  mocks.conversationQuery.mockReturnValue(detail);
+  const view = render(<DirectConversationPanel conversationId="c1" />);
+  expect(screen.getByText("收到的消息")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "更新失败，重试" }));
+  expect(history.refetch).toHaveBeenCalledOnce();
+  expect(detail.refetch).toHaveBeenCalledOnce();
+  expect(actionSet.markRead.mutate).not.toHaveBeenCalled();
+  for (const error of [{ code: 40300 }, new TypeError("offline")]) {
+    mocks.history.mockReturnValue({ ...history, error });
+    view.rerender(<DirectConversationPanel conversationId="c1" />);
+    expect(screen.queryByText("收到的消息")).toBeNull();
+    expect(screen.queryByText("测试发送")).toBeNull();
+  }
+});
+
+test("未读数轮询不抢滚动，请求不当作已接受会话标读", async () => {
+  setConversation({ status: "PENDING", requestDirection: "INCOMING", canSend: false });
+  const view = render(<DirectConversationPanel conversationId="c1" />);
+  const log = measureLog();
+  await act(async () => { await new Promise(requestAnimationFrame); });
+  expect(actionSet.markRead.mutate).not.toHaveBeenCalled();
+  mocks.virtualScrollToEnd.mockClear();
+  mocks.virtualScrollToOffset.mockClear();
+  log.scrollTop = 80;
+  setConversation({ unreadCount: 12 });
+  view.rerender(<DirectConversationPanel conversationId="c1" />);
+  expect(log.scrollTop).toBe(80);
+  expect(mocks.virtualScrollToEnd).not.toHaveBeenCalled();
+  expect(mocks.virtualScrollToOffset).not.toHaveBeenCalled();
+});
+
+test("增量短暂失败只重试同步，增量失权立即隐藏历史", async () => {
+  const history = { ...mocks.history(), updatesError: true, retrySync: vi.fn() };
+  mocks.history.mockReturnValue(history);
+  const view = render(<DirectConversationPanel conversationId="c1" />);
+  expect(screen.getByText("收到的消息")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "更新失败，重试" }));
+  expect(history.retrySync).toHaveBeenCalledOnce();
+  mocks.history.mockReturnValue({ ...history, syncErrors: [{ status: 404 }] });
+  view.rerender(<DirectConversationPanel conversationId="c1" />);
+  expect(screen.queryByText("收到的消息")).toBeNull();
+});
+
+test("首条未读使用服务端锚点，后续轮询不抢滚动，主动返回仍定位进入时那条", async () => {
+  setConversation({ firstUnreadMessageId: "m1" });
+  const view = render(<DirectConversationPanel conversationId="c1" />);
+  expect(mocks.virtualScrollToIndex).toHaveBeenCalledWith(1, { align: "start", behavior: "auto" });
+  expect(mocks.virtualScrollToEnd).not.toHaveBeenCalled();
+  const log = measureLog(100);
+  setConversation({ firstUnreadMessageId: "m2", unreadCount: 2 });
+  view.rerender(<DirectConversationPanel conversationId="c1" />);
+  await painted();
+  expect(actionSet.markRead.mutate).not.toHaveBeenCalled();
+  expect(log.scrollTop).toBe(100);
+  expect(mocks.virtualScrollToIndex).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole("button", { name: "回到首条未读" }));
+  expect(mocks.virtualScrollToIndex).toHaveBeenCalledTimes(2);
+  expect(mocks.virtualScrollToIndex).toHaveBeenLastCalledWith(1, { align: "start", behavior: "auto" });
 });

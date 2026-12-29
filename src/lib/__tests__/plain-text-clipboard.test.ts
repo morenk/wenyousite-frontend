@@ -56,3 +56,10 @@ test("弹窗焦点圈定内降级复制并恢复输入框选区", async () => {
     document.removeEventListener("focusin", trap);
   }
 });
+
+test("私聊复制不可用时不在 DOM 创建原文副本", async () => {
+  vi.stubGlobal("navigator", {});
+  const create = vi.spyOn(document, "createElement");
+  expect(await copyPlainText("合成的私聊正文", { privateText: true })).toBe(false);
+  expect(create).not.toHaveBeenCalledWith("textarea");
+});

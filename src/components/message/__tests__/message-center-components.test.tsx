@@ -319,3 +319,25 @@ describe("DirectMessagesFrame", () => {
     expect(screen.getByText("会话内容").parentElement).toHaveClass("min-h-0", "flex-1");
   });
 });
+
+test("请求仍在加载时保留普通会话，失败只重试对应分页，失权后隐藏旧会话", async () => {
+  const data = { pages: [{ data: [{ id: "c1", otherUser: { id: "u2", username: "晚风" }, unreadCount: 0 }] }] };
+  const next = vi.fn();
+  const retry = vi.fn();
+  let inbox = query({ data });
+  mockConversations.mockImplementation((view: string) => view === "INBOX"
+    ? inbox : query({ isLoading: view === "REQUESTS" }));
+  const view = render(<DirectConversationList overview />);
+  const row = screen.getByRole("link", { name: /晚风/ });
+  inbox = query({ data, isError: true, hasNextPage: true, isFetchNextPageError: true, fetchNextPage: next, refetch: retry });
+  view.rerender(<DirectConversationList overview />);
+  expect(row).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /更新失败/ }));
+  expect(next).toHaveBeenCalledOnce();
+  expect(retry).not.toHaveBeenCalled();
+  for (const error of [{ status: 403 }, new TypeError("offline")]) {
+    inbox = query({ data, isError: true, error });
+    view.rerender(<DirectConversationList overview />);
+    expect(screen.queryByText("晚风")).toBeNull();
+  }
+});

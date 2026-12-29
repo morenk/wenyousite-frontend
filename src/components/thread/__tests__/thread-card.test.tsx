@@ -3,7 +3,7 @@
 import { describe, test, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThreadCard } from "@/components/thread/thread-card";
+import { HomeRelationships, ThreadCard } from "@/components/thread/thread-card";
 import type { ThreadCardData } from "@/api/hooks/use-threads";
 
 vi.mock("next/link", () => ({
@@ -328,4 +328,19 @@ test("帖子摘要投影字体正文为默认文字，保留源preview且无字�
  expect(screen.getByText("Hello 正文")).toBeInTheDocument();
  expect(container.querySelector("[data-wenyou-font-v1], [data-font-load], [style*='font-family']")).toBeNull();
  expect(thread.preview).toBe(preview);
+});
+
+test("首页的本人关系同时显示，游客或其他列表即使收到残留标记也不显示", () => {
+  const client = new QueryClient();
+  const card = (allowed: boolean, thread: ThreadCardData) => <QueryClientProvider client={client}>
+    <HomeRelationships.Provider value={allowed}><ThreadCard thread={thread} /></HomeRelationships.Provider>
+  </QueryClientProvider>;
+  const personal = { ...baseThread, isParticipating: true, isSubscribed: true };
+  const view = render(card(true, personal));
+  expect(screen.getByText("已参与")).toBeVisible();
+  expect(screen.getByText("已订阅")).toBeVisible();
+  view.rerender(card(false, personal));
+  expect(screen.queryByText(/已参与|已订阅/)).toBeNull();
+  view.rerender(card(true, baseThread));
+  expect(screen.queryByText(/已参与|已订阅/)).toBeNull();
 });

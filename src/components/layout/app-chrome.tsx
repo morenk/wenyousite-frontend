@@ -11,6 +11,7 @@ import { UnreadCountsProvider } from "@/components/layout/unread-counts-context"
 import { useAuth } from "@/lib/auth";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { MobileBackBar, MobileNavigation, isMobileMainPage } from "@/components/layout/mobile-navigation";
+import { ReadingViewer, useReadingAccess } from "./reading-viewer";
 import { PwaStatus } from "@/components/layout/pwa-status";
 
 export type AppChromeMode = "community" | "workspace" | "auth";
@@ -76,8 +77,11 @@ function AppChromeFrame({
   const { data: unreadCount } = useUnreadCount(user?.id);
   const { data: directUnread } = useDirectUnreadCount(user?.id);
 
+  const access = useReadingAccess();
   return (
     <UnreadCountsProvider
+      pendingRequestCount={access.viewer ? directUnread?.pendingRequestCount ?? 0 : 0}
+      countsReady={!!access.viewer && unreadCount !== undefined && directUnread !== undefined}
       notificationCount={unreadCount ?? 0}
       directMessageCount={directUnread?.total ?? 0}
     >
@@ -92,7 +96,7 @@ function AppChromeFrame({
       <NavBar compact />
       <main className="min-w-0">
         {mode === "community" ? <MaintenanceNotice /> : null}
-        {children}
+        <ReadingViewer.Provider value={access.enabled ? access.viewer : undefined}>{children}</ReadingViewer.Provider>
       </main>
       <AppContextRail />
       </div>

@@ -141,6 +141,7 @@ export function FloorCard({
         </div>
         {!isEditing ? (
           <PostActionsMenu
+            postId={floor.id}
             triggerLabel="更多楼层操作"
             menuLabel="楼层操作"
             copyText={() => getVisibleContentText(`floor-content-${floor.id}`, floor.content)}

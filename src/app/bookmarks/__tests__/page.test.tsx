@@ -123,13 +123,13 @@ describe("BookmarksPage", () => {
     const user = userEvent.setup();
     render(<NuqsTestingAdapter hasMemory><BookmarksPage /></NuqsTestingAdapter>);
 
-    expect(mockUseBookmarkFolders).toHaveBeenLastCalledWith("threads");
+    expect(mockUseBookmarkFolders).toHaveBeenLastCalledWith("threads", true);
     expect(mockUseMomentBookmarks).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "选择主题帖目录" }));
     expect(screen.getByText("主题帖筛选：thread-folder")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "动态" }));
-    expect(mockUseBookmarkFolders).toHaveBeenLastCalledWith("moments");
+    expect(mockUseBookmarkFolders).toHaveBeenLastCalledWith("moments", true);
     expect(screen.getByText("moments 当前目录：全部")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "选择动态目录" }));
     expect(screen.getByText("moments 当前目录：moment-folder")).toBeInTheDocument();

@@ -3,6 +3,8 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, ChevronRight, FolderArchive, Inbox, Loader2, MessageCircle } from "lucide-react";
+import { useDirectDataGuard } from "./use-direct-data-guard";
+import { canRetryNextPage } from "@/lib/list-query-state";
 import { useAuth } from "@/lib/auth";
 import {
   type DirectConversation,
@@ -56,7 +58,7 @@ const ConversationLink = memo(function ConversationLink({
         aria-current={selected ? "page" : undefined}
         href={`/messages/${conversation.id}`}
         className={cn(
-          "relative flex w-full flex-wrap gap-2 items-center px-2.5 py-3 transition-colors hover:bg-accent/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[9rem]:justify-center @max-[9rem]:gap-1 @max-[9rem]:px-1.5",
+          "relative flex w-full flex-wrap gap-2 items-center px-2.5 py-3 motion-safe:transition-colors active:bg-accent/50 hover:bg-accent/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[9rem]:justify-center @max-[9rem]:gap-1 @max-[9rem]:px-1.5",
           selected && "bg-accent/45 before:absolute before:inset-y-3 before:left-0 before:w-0.5 before:bg-brand-strong hover:bg-accent/45",
         )}
       >
@@ -115,17 +117,21 @@ export function DirectConversationList({ selectedId, overview = false, children 
   const requestsQuery = useDirectConversations("REQUESTS", user?.id, { poll: !showArchived });
   // 隐藏时仍首查一次以决定是否展示“已归档”入口，但不持续轮询。
   const archivedQuery = useDirectConversations("ARCHIVED", user?.id, { poll: showArchived });
+  const scope = user?.id ?? "";
+  const hideInbox = useDirectDataGuard(scope, inboxQuery);
+  const hideRequests = useDirectDataGuard(scope, requestsQuery);
+  const hideArchived = useDirectDataGuard(scope, archivedQuery);
   const inboxConversations = useMemo(
-    () => inboxQuery.data?.pages.flatMap((page) => page.data) ?? [],
-    [inboxQuery.data?.pages],
+    () => hideInbox ? [] : inboxQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [hideInbox, inboxQuery.data?.pages],
   );
   const requestConversations = useMemo(
-    () => requestsQuery.data?.pages.flatMap((page) => page.data) ?? [],
-    [requestsQuery.data?.pages],
+    () => hideRequests ? [] : requestsQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [hideRequests, requestsQuery.data?.pages],
   );
   const archivedConversations = useMemo(
-    () => archivedQuery.data?.pages.flatMap((page) => page.data) ?? [],
-    [archivedQuery.data?.pages],
+    () => hideArchived ? [] : archivedQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [hideArchived, archivedQuery.data?.pages],
   );
   const mainConversations = useMemo(
     () => mergeConversations(inboxConversations, requestConversations),
@@ -140,15 +146,19 @@ export function DirectConversationList({ selectedId, overview = false, children 
     : [inboxQuery, requestsQuery];
   const visibleQueries = singlePane ? [...activeQueries, archivedQuery] : activeQueries;
   const conversations = showArchived ? archivedConversations : mainConversations;
+  const hasContent = conversations.length > 0 || (!showArchived && hasArchivedFolder);
   const isLoading = visibleQueries.some((query) => query.isLoading) ||
     (!showArchived && !mainConversations.length && archivedQuery.isLoading);
   const isError = visibleQueries.some((query) => query.isError);
   const hasNextPage = activeQueries.some((query) => query.hasNextPage);
+  const isFetching = activeQueries.some((query) => query.isFetching);
   const isFetchingNextPage = activeQueries.some((query) => query.isFetchingNextPage);
 
   const retryFailed = () => {
     visibleQueries.forEach((query) => {
-      if (query.isError && !query.isFetching) void query.refetch();
+      if (!query.isError || query.isFetching) return;
+      if (canRetryNextPage(query, query.data?.pages.length ?? 0)) void query.fetchNextPage();
+      else void query.refetch();
     });
   };
 
@@ -186,11 +196,11 @@ export function DirectConversationList({ selectedId, overview = false, children 
         tabIndex={-1}
         className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-ring", singlePane && "grid place-items-center")}
       >
-        {isLoading ? (
+        {isLoading && !hasContent ? (
           <div role="status" aria-label="正在加载会话" className="flex justify-center py-12">
             <Loader2 aria-hidden className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
-        ) : isError ? (
+        ) : isError && !hasContent ? (
           <div className="flex flex-col items-center gap-2 px-1 py-10 text-center text-xs text-muted-foreground">
             <AlertCircle className="h-6 w-6" />
             会话加载失败
@@ -245,17 +255,23 @@ export function DirectConversationList({ selectedId, overview = false, children 
                 selected={selectedId === conversation.id}
               />
             ))}
+            {isError && (
+              <Button variant="ghost" size="sm" className="w-full px-1" onClick={retryFailed} disabled={isFetching}>
+                更新失败，重试
+              </Button>
+            )}
+            {isLoading && <div role="status" className="py-2 text-center text-xs text-muted-foreground">加载中…</div>}
           </div>
         )}
       </div>
 
-      {hasNextPage && (
+      {hasNextPage && !isError && (
         <div className="border-t border-border/60 p-1 text-xs">
           <Button
             variant="ghost"
             size="sm"
             className="w-full px-1"
-            disabled={isFetchingNextPage}
+            disabled={isFetching}
             onClick={fetchMore}
           >
             {isFetchingNextPage ? "加载中…" : "加载更多"}

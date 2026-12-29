@@ -3,7 +3,8 @@
 "use client";
 
 import { Suspense, useCallback } from "react";
-import { useQueryState } from "nuqs";
+import { useReadingViewer } from "@/components/layout/reading-viewer";
+import { parseAsBoolean, useQueryState } from "nuqs";
 import { NotificationList } from "@/components/notification/notification-list";
 import { MessageCenterHeader } from "@/components/message/message-center-header";
 import { notificationTypeParser } from "@/lib/url-state";
@@ -11,6 +12,9 @@ import { PageShell } from "@/components/layout/page-shell";
 import { LoadingState } from "@/components/shared/loading-state";
 
 function NotificationsPageInner() {
+  const viewer = useReadingViewer();
+  const [unreadOnly, setUnreadOnly] = useQueryState("unreadOnly",
+    parseAsBoolean.withDefault(false).withOptions({ history: "push", shallow: true }));
   const [type, setType] = useQueryState("type", notificationTypeParser.withOptions({
     history: "push",
     shallow: true,
@@ -26,7 +30,9 @@ function NotificationsPageInner() {
   return (
     <PageShell width="feed">
       <MessageCenterHeader />
-      <NotificationList type={type ?? undefined} onTypeChange={handleTypeChange} />
+      <NotificationList type={type ?? undefined} onTypeChange={handleTypeChange}
+        unreadOnly={!!viewer && unreadOnly}
+        onUnreadChange={viewer ? next => void setUnreadOnly(next) : undefined} />
     </PageShell>
   );
 }

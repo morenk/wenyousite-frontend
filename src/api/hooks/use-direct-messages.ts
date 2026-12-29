@@ -11,7 +11,7 @@ import { apiClient } from "@/api/client";
 import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { queryKeys } from "@/api/query-keys";
 import type { operations } from "@/api/types";
-import type { DirectMessage } from "@/lib/direct-message";
+import { isRecalled, type DirectMessage } from "@/lib/direct-message";
 import { canRetryNextPage } from "@/lib/list-query-state";
 
 export type { DirectMessage } from "@/lib/direct-message";
@@ -30,25 +30,47 @@ function syncedThrough(page?: DirectMessagesResponse) {
 function indexMessages(messages: DirectMessage[]) {
   const byId = new Map<string, DirectMessage>();
   for (const message of messages) {
-    if (!byId.get(message.id)?.recalledAt) byId.set(message.id, message);
+    const known = byId.get(message.id);
+    if (known && isRecalled(known)) continue;
+    if (known?.replyTo?.isRecalled && !isRecalled(message) && message.replyTo?.id === known.replyTo.id) {
+      byId.set(message.id, { ...message, replyTo: known.replyTo });
+    } else byId.set(message.id, message);
   }
   return byId;
 }
 
 // 续页请求携带发起时的各页快照。提交时合并期间确认的撤回，同时覆盖不同页的重复项。
 // 只替换本次结果中仍有的 ID，不把旧记录或旧分页游标带回新窗口。
-function preserveRecalls(previous: History | undefined, next: History): History {
+function preserveRecalls(previous: History | undefined, next: History, extra: DirectMessage[] = [], removedId?: string): History {
+  const removed = new Set<string>();
+  if (removedId) removed.add(removedId);
   const recalled = new Map<string, DirectMessage>();
-  for (const page of [...(previous?.pages ?? []), ...next.pages]) {
+  for (const page of [...(previous?.pages ?? []), ...next.pages, { data: extra }]) {
     for (const message of page.data) {
-      if (message.recalledAt) recalled.set(message.id, message);
+      if (isRecalled(message)) {
+        removed.add(message.id);
+        recalled.set(message.id, message);
+      }
+      if (message.replyTo?.isRecalled) removed.add(message.replyTo.id);
     }
   }
-  if (!recalled.size) return next;
-  const pages = next.pages.map((page) => {
-    if (!page.data.some((message) => !message.recalledAt && recalled.has(message.id))) return page;
-    return { ...page, data: page.data.map((message) => recalled.get(message.id) ?? message) };
-  });
+  if (!removed.size) return next;
+  // 撤回回执不一定带时间。只保留本地遮蔽标记，不伪造服务端时间。
+  const pages = next.pages.map(page => ({
+    ...page,
+    data: page.data.map(item => {
+      if (removed.has(item.id)) {
+        const original = recalled.get(item.id) ?? item;
+        return {
+          ...original, content: null, media: null, sticker: null,
+          ...(original.replyTo ? { replyTo: null } : {}),
+          ...(!original.recalledAt ? { redacted: true } : {}),
+        };
+      }
+      if (!item.replyTo || !removed.has(item.replyTo.id)) return item;
+      return { ...item, replyTo: { ...item.replyTo, isRecalled: true, contentPreview: null } };
+    }),
+  }));
   return { ...next, pages };
 }
 
@@ -113,15 +135,12 @@ export function reconcileDirectMessagesInCache(
   incoming: DirectMessage[],
 ) {
   // 对账快照可能早于刚重试成功的历史页。只同步已加载记录的撤回状态。
-  const recalled = indexMessages(incoming.filter((message) => message.recalledAt));
-  if (!recalled.size) return;
-  updateHistory(queryClient, userId, conversationId, (current) => ({
-    ...current,
-    pages: current.pages.map((page) => ({
-      ...page,
-      data: page.data.map((item) => recalled.get(item.id) ?? item),
-    })),
-  }));
+  if (!incoming.some(message => isRecalled(message) || message.replyTo?.isRecalled)) return;
+  updateHistory(queryClient, userId, conversationId, current => preserveRecalls(undefined, current, incoming));
+}
+
+export function redactDirectMessage(client: QueryClient, userId: string | undefined, conversationId: string, id: string) {
+  updateHistory(client, userId, conversationId, current => preserveRecalls(undefined, current, [], id));
 }
 
 export function removeDirectMessageFromCache(
@@ -172,7 +191,39 @@ export function replaceDirectMessageInCache(
   );
 }
 
-export function useDirectMessages(conversationId?: string, userId?: string) {
+// 最新页可能只覆盖未读区间的尾部。以服务给出的首条 ID 为起点，
+// 正向分页直到和最新页重叠，再把最早 ID 作为向前翻历史的独立游标。
+async function withUnreadWindow(conversationId: string, first: string, latest: DirectMessagesResponse, signal: AbortSignal) {
+  if (latest.data.some(message => message.id === first)) return latest;
+  const recent = new Set(latest.data.map(message => message.id));
+  const visited = new Set<string>();
+  const pages: DirectMessage[] = [];
+  let after: string | undefined;
+  for (;;) {
+    signal.throwIfAborted();
+    const result = await apiClient.GET("/api/v1/direct-conversations/{id}/messages", {
+      signal, params: { path: { id: conversationId }, query: {
+        limit: 50, ...(after ? { after } : { fromMessageId: first }),
+      } },
+    });
+    if (result.error) throw result.error;
+    const batch: DirectMessagesResponse | undefined = result.data;
+    if (!batch || (!after && batch.data[0]?.id !== first)) throw new Error("首条未读消息不可用");
+    pages.push(...batch.data);
+    if (!batch.meta.hasMore || batch.data.some(message => recent.has(message.id))) break;
+    after = batch.data.at(-1)?.id;
+    if (!after || visited.has(after)) throw new Error("未读消息分页未推进");
+    visited.add(after);
+  }
+  const merged = [...indexMessages([...pages, ...latest.data]).values()];
+  return { ...latest, data: merged, meta: { ...latest.meta, cursor: first, hasMore: true } };
+}
+
+export function useDirectMessages(conversationId?: string, userId?: string, options: {
+  enabled?: boolean;
+  firstUnread?: string;
+  privateSession?: boolean;
+} = {}) {
   const queryClient = useQueryClient();
   const history = useInfiniteQuery({
     queryKey: queryKeys.directMessages.messages(userId, conversationId),
@@ -191,13 +242,17 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
       );
       if (error) throw error;
       if (!data) throw new Error("消息历史响应为空");
+      if (!pageParam && options.firstUnread) {
+        return withUnreadWindow(conversationId, options.firstUnread, data, signal);
+      }
       return data;
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) =>
       lastPage.meta?.hasMore ? lastPage.meta.cursor ?? undefined : undefined,
-    enabled: !!conversationId && !!userId,
-    staleTime: 10_000,
+    enabled: !!conversationId && !!userId && options.enabled !== false,
+    staleTime: options.privateSession ? 0 : 10_000,
+    ...(options.privateSession ? { gcTime: 0, refetchOnMount: "always" as const } : {}),
   });
 
   const messages = useMemo<DirectMessage[]>(() => {
@@ -215,7 +270,7 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
       });
   }, [history.data?.pages]);
   const after = syncedThrough(history.data?.pages[0]);
-  const canSync = history.isSuccess || canRetryNextPage(history, messages.length);
+  const canSync = options.enabled !== false && (history.isSuccess || canRetryNextPage(history, messages.length));
   const updates = useQuery({
     queryKey: queryKeys.directMessages.updates(userId, conversationId, after),
     queryFn: async ({ signal }) => {
@@ -236,6 +291,7 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
       if (!data) throw new Error("增量消息响应为空");
       return data;
     },
+    gcTime: 0,
     enabled: canSync && !!conversationId && !!userId && !!after,
     refetchInterval: (query) => query.state.data?.meta?.hasMore ? 1_000 : 10_000,
     refetchIntervalInBackground: false,
@@ -259,9 +315,14 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
         },
       );
       if (error) throw error;
-      return data?.data ?? [];
+      // 对账缓存只需要撤回证据，不另存正文、附件或引用摘要。
+      return (data?.data ?? []).filter(item => item.recalledAt || item.replyTo?.isRecalled).map(item => ({
+        ...item, content: null, sticker: null, media: null,
+        ...(item.replyTo ? { replyTo: { ...item.replyTo, contentPreview: null } } : {}),
+      }));
     },
     enabled: canSync && !!conversationId && !!userId,
+    gcTime: 0,
     initialData: [] as DirectMessage[],
     staleTime: 60_000,
     refetchInterval: 60_000,
@@ -282,7 +343,13 @@ export function useDirectMessages(conversationId?: string, userId?: string) {
   return {
     ...history,
     messages,
-    refetchLatest: updates.refetch,
+    refetchLatest: after ? updates.refetch : history.refetch,
     updatesError: updates.isError || reconciliation.isError,
+    syncErrors: [updates.error, updates.failureReason, reconciliation.error, reconciliation.failureReason],
+    syncing: updates.isFetching || reconciliation.isFetching,
+    retrySync: () => {
+      if (updates.isError && after) void updates.refetch();
+      if (reconciliation.isError) void reconciliation.refetch();
+    },
   };
 }

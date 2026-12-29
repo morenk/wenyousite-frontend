@@ -131,6 +131,7 @@ export function ReplyDiscussion({
             </div>
             {!isEditing ? (
               <PostActionsMenu
+                postId={rootPost.id}
                 triggerLabel="更多原楼层操作"
                 menuLabel="原楼层操作"
                 copyText={() => getVisibleContentText(rootContentId, rootPost.content)}

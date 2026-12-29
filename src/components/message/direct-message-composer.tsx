@@ -29,6 +29,7 @@ export type DirectMessageComposerValue = DirectMessageSendInput;
 
 interface DirectMessageComposerProps {
   onSend: (value: DirectMessageComposerValue) => Promise<unknown>;
+  reply?: { id: string; preview: string | null; cancel: () => void };
   submitLabel?: string;
   placeholder?: string;
   disabled?: boolean;
@@ -39,6 +40,7 @@ interface DirectMessageComposerProps {
 
 export function DirectMessageComposer({
   onSend,
+  reply,
   submitLabel = "发送",
   placeholder = "输入消息…",
   disabled = false,
@@ -54,6 +56,8 @@ export function DirectMessageComposer({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef<string | null>(null);
+  const replyId = reply?.id;
+  const previousReply = useRef(replyId);
   const uploadedImageRef = useRef<{ file: File; uploaded: UploadedImage } | null>(null);
   const restoreFocusRef = useRef(false);
   const objectUrlsRef = useRef(new Set<string>());
@@ -70,6 +74,14 @@ export function DirectMessageComposer({
     restoreFocusRef.current = false;
     textareaRef.current?.focus();
   }, [disabled, isSending]);
+
+  useEffect(() => {
+    if (previousReply.current === replyId) return;
+    previousReply.current = replyId;
+    if (requestIdRef.current) onPendingRemove?.(requestIdRef.current);
+    requestIdRef.current = null;
+    if (replyId) textareaRef.current?.focus({ preventScroll: true });
+  }, [onPendingRemove, replyId]);
 
   const clearImage = () => {
     uploadAbortRef.current?.abort();
@@ -118,7 +130,7 @@ export function DirectMessageComposer({
   };
 
   const handleSubmit = async () => {
-    if (disabled || isSending) return;
+    if (disabled || isSending || reply?.preview === null) return;
     const normalized = normalizeDirectMessageContent(content);
     if (!normalized && !image) {
       toast.error("请输入消息或选择一张图片");
@@ -187,6 +199,7 @@ export function DirectMessageComposer({
         : undefined;
       setUploadProgress(null);
       const sendPromise = onSend({
+        ...(replyId ? { replyToMessageId: replyId } : {}),
         ...(normalized ? { content: normalized } : {}),
         ...(uploaded ? { mediaId: uploaded.mediaId } : {}),
         ...(uploaded ? {
@@ -246,13 +259,14 @@ export function DirectMessageComposer({
     }
   };
 
-  const isPending = disabled || isSending;
+  const isPending = disabled || isSending || reply?.preview === null;
   const characterCount = Array.from(content).length;
 
   const handleSticker = async (sticker: UserSticker) => {
     setIsSending(true);
     try {
       await onSend({
+        ...(replyId ? { replyToMessageId: replyId } : {}),
         stickerAssetId: sticker.asset.id,
         clientRequestId: crypto.randomUUID(),
         optimisticSticker: {
@@ -267,8 +281,14 @@ export function DirectMessageComposer({
   };
 
   return (
-    <div className="@container max-h-[55dvh] min-w-0 shrink-0 overflow-y-auto overscroll-contain bg-card px-4 pb-3 pt-1 text-sm @max-[20rem]:px-2 @max-[10rem]:px-1">
+    <div className="@container max-h-[min(55dvh,calc(var(--app-viewport-height,100dvh)*0.55))] min-w-0 shrink-0 overflow-y-auto overscroll-contain bg-card px-4 pb-3 pt-1 text-sm @max-[20rem]:px-2 @max-[10rem]:px-1">
       <div className="rounded-[var(--radius-card)] border border-border bg-muted/30 p-2 @max-[10rem]:p-1 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/15">
+        {reply && (
+          <div className="mb-1 flex items-center gap-2 border-l-2 border-brand-strong pl-2">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{reply.preview ?? "引用已失效"}</span>
+            <Button type="button" size="compact" variant="ghost" disabled={isSending} onClick={reply.cancel}>取消引用</Button>
+          </div>
+        )}
         {requestHint && (
           <p className="mb-1 px-1 text-xs text-muted-foreground">
             {typeof requestHint === "string"
