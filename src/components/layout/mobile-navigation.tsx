@@ -8,6 +8,7 @@ import { useUnreadCounts } from "@/components/layout/unread-counts-context";
 import { UnreadCountBadge } from "@/components/ui/unread-count-badge";
 import { BrandTitleMark } from "@/components/ui/brand-title-mark";
 import { useAuth } from "@/lib/auth";
+import { searchHref } from "@/lib/url-state";
 import { cn } from "@/lib/utils";
 
 export function isMobileMainPage(pathname: string) {
@@ -16,7 +17,8 @@ export function isMobileMainPage(pathname: string) {
 
 export function MobileNavigation() {
   const pathname = usePathname();
-  const { user } = useAuth();
+  const { user: viewer, isInitialized } = useAuth();
+  const user = isInitialized === false ? null : viewer;
   const { notificationCount, directMessageCount, pendingRequestCount = 0, countsReady } = useUnreadCounts();
   if (!isMobileMainPage(pathname)) return null;
   const count = notificationCount + directMessageCount;
@@ -71,12 +73,13 @@ export function MobileBackBar({ search = true }: { search?: boolean }) {
 }
 
 export function MobileSearchLink() {
-  return <Link href="/search" aria-label="搜索全站内容" className="flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-foreground focus-visible:outline-2 focus-visible:outline-ring"><Search className="size-5" aria-hidden /></Link>;
+  const pathname = usePathname();
+  return <Link href={searchHref(pathname)} aria-label="搜索全站内容" className="flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-foreground focus-visible:outline-2 focus-visible:outline-ring"><Search className="size-5" aria-hidden /></Link>;
 }
 
 export function MobileHomeHeader() {
   return <div className="mb-2 flex items-center gap-3 md:hidden">
     <Link href="/" className="flex shrink-0 items-center gap-1 text-base font-medium" aria-label="温油站首页"><BrandTitleMark size={24} />温油站</Link>
-    <Link href="/search" className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-card px-3 text-sm text-muted-foreground"><Search className="size-4 shrink-0" aria-hidden /><span className="truncate">搜索全站内容</span></Link>
+    <Link href="/search" className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-card px-3 text-sm text-muted-foreground"><Search className="size-4 shrink-0" aria-hidden /><span className="truncate">搜索主题</span></Link>
   </div>;
 }

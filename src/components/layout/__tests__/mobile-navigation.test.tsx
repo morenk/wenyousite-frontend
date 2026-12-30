@@ -1,7 +1,7 @@
 import { cleanup, render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MobileNavigation, MobileBackBar, isMobileMainPage } from "../mobile-navigation";
+import { MobileHomeHeader, MobileSearchLink, MobileNavigation, MobileBackBar, isMobileMainPage } from "../mobile-navigation";
 import { UnreadCountsProvider } from "../unread-counts-context";
 
 const mocks = vi.hoisted(() => ({ path: "/", user: null as { id: string } | null, back: vi.fn() }));
@@ -9,6 +9,14 @@ vi.mock("next/navigation", () => ({ usePathname: () => mocks.path, useRouter: ()
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: mocks.user }) }));
 beforeEach(() => { mocks.path = "/"; mocks.user = null; mocks.back.mockClear(); window.history.replaceState({}, ""); });
 afterEach(cleanup);
+
+test("首页默认搜主题，动态入口默认搜动态", () => {
+  const view = render(<MobileHomeHeader />);
+  expect(screen.getByRole("link", { name: "搜索主题" })).toHaveAttribute("href", "/search");
+  mocks.path = "/moments";
+  view.rerender(<MobileSearchLink />);
+  expect(screen.getByRole("link", { name: "搜索全站内容" })).toHaveAttribute("href", "/search?tab=moments");
+});
 
 test("游客四个主分支可达，发布保留两个登录回跳目标", async () => {
   render(<MobileNavigation />);

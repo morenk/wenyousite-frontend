@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { copyPlainText } from "@/lib/plain-text-clipboard";
 import { cn } from "@/lib/utils";
+import { useSearchMatch } from "@/hooks/use-search-match";
 import { useAuth } from "@/lib/auth";
 import { useLikeThread } from "@/api/hooks/use-like-thread";
 import { getApiErrorMessage } from "@/api/errors";
@@ -88,6 +89,8 @@ export function ThreadDetailHeader({
   children,
 }: ThreadDetailHeaderProps) {
   const { user } = useAuth();
+  useSearchMatch("thread", thread.id);
+  useSearchMatch("body", isSearchOpen ? undefined : selectedSubthreadId);
   const router = useRouter();
   const redirectToLogin = useLoginRedirect();
   const { like, unlike } = useLikeThread(thread.id);

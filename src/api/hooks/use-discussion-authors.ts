@@ -11,7 +11,7 @@ export type DiscussionAuthor = components["schemas"]["DiscussionAuthorResponseDt
 type FloorAuthorListResponse = operations["postsFindFloorAuthors"]["responses"][200]["content"]["application/json"];
 type ReplyAuthorListResponse = operations["postsFindReplyAuthors"]["responses"][200]["content"]["application/json"];
 
-export function useFloorAuthors(subthreadId: string | undefined, userId?: string) {
+export function useFloorAuthors(subthreadId: string | undefined, userId?: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.floors.authors(subthreadId, userId ?? "anonymous"),
     queryFn: async ({ signal }) => {
@@ -22,12 +22,12 @@ export function useFloorAuthors(subthreadId: string | undefined, userId?: string
       if (error) throw error;
       return (data?.data ?? []) satisfies FloorAuthorListResponse["data"];
     },
-    enabled: !!subthreadId,
+    enabled: enabled && !!subthreadId,
     staleTime: 20_000,
   });
 }
 
-export function useReplyAuthors(postId: string | undefined, userId?: string) {
+export function useReplyAuthors(postId: string | undefined, userId?: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.replies.authors(postId, userId ?? "anonymous"),
     queryFn: async ({ signal }) => {
@@ -38,7 +38,7 @@ export function useReplyAuthors(postId: string | undefined, userId?: string) {
       if (error) throw error;
       return (data?.data ?? []) satisfies ReplyAuthorListResponse["data"];
     },
-    enabled: !!postId,
+    enabled: enabled && !!postId,
     staleTime: 20_000,
   });
 }

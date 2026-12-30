@@ -1,5 +1,6 @@
 "use client";
 
+import { writingLength } from "@/lib/writing-length";
 import { useMarkdownWriteCapability } from "@/api/hooks/use-markdown-write-capability";
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { useQueryStates } from "nuqs";
@@ -242,7 +243,7 @@ export function useManagementPanelController({
       });
       return;
     }
-    if (Array.from(title).length > 100) {
+    if (writingLength(title) > 100) {
       dispatch({
         type: "subthread-status",
         status: { state: "error", dirty: true, busy: false, message: "子贴标题最多 100 个字符" },

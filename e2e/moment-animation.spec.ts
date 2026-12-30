@@ -161,7 +161,7 @@ test("真实 GIF：轮播/评论/楼中楼可见播放，灯箱仅当前且恢�
 
 test("全部列表入口不请求原动画，缺失/失败预览只占位", async ({ page }) => {
   const { requests } = await mock(page);
-  for (const url of ["/moments", "/moments?feed=FOLLOWING", "/search?q=播放", "/users/moment-animation-user/moments", "/bookmarks?type=moments"]) {
+  for (const url of ["/moments", "/moments?feed=FOLLOWING", "/search?tab=moments&q=播放", "/users/moment-animation-user/moments", "/bookmarks?type=moments"]) {
     await page.goto(url);
     if (url.includes("FOLLOWING")) await page.getByRole("tab", { name: "关注", exact: true }).click();
     if (url.startsWith("/bookmarks")) await page.getByRole("tab", { name: "动态", exact: true }).click();

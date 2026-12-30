@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { SearchResults } from "@/components/search/search-results";
 
 const {
@@ -29,8 +30,8 @@ const {
 }));
 
 vi.mock("next/link", () => ({
-  default: ({ children, href, ...props }: { children: React.ReactNode; href: string }) => (
-    <a href={href} {...props}>{children}</a>
+  default: ({ children, href, onNavigate, ...props }: { children: React.ReactNode; href: string; onNavigate?: () => void }) => (
+    <a href={href} onClick={onNavigate} {...props}>{children}</a>
   ),
 }));
 
@@ -103,12 +104,14 @@ const idleQuery = {
   refetch: vi.fn(),
 };
 
-function render(ui: ReactElement) {
+function render(ui: ReactElement, searchParams = "") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return testingLibraryRender(
-    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+    <QueryClientProvider client={queryClient}>
+      <NuqsTestingAdapter hasMemory searchParams={searchParams}>{ui}</NuqsTestingAdapter>
+    </QueryClientProvider>,
   );
 }
 
@@ -181,17 +184,27 @@ describe("SearchResults", () => {
     mockUseSearchThreads.mockReturnValue(query({ ...thread, preview: source }));
     mockUseSearchPosts.mockReturnValue(query({ ...post, content: source }));
     const { container } = render(<SearchResults keyword="搜索" />);
-    for (const name of ["主题帖", "楼层内容"]) {
+    for (const name of ["主题", "楼层，搜索正文及楼层"]) {
       fireEvent.click(screen.getByRole("tab", { name }));
       const panel = screen.getByRole("tabpanel", { name });
-      expect(within(panel).getByText("ABC 搜索")).toBeVisible();
+      expect(panel).toHaveTextContent("ABC 搜索");
+      expect(within(panel).getByText("搜索", { selector: "mark" })).toBeVisible();
       expect(container.querySelector("[data-wenyou-font-v1], [style*='font-family']")).toBeNull();
     }
     expect(source).toContain('data-wenyou-font-v1="great-vibes"');
   });
 
-  test("默认只启用动态，切换 Tab 后按需启用对应搜索", () => {
-    render(<SearchResults keyword="测试" />);
+  test("默认搜索主题并高亮标题，手机标签均为两个字", () => {
+    render(<SearchResults keyword="测" />);
+    expect(mockUseSearchThreads).toHaveBeenLastCalledWith("测", true, undefined);
+    expect(mockUseSearchMoments).toHaveBeenLastCalledWith("测", false, undefined);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["动态", "主题", "楼层", "用户"]);
+    expect(screen.getByRole("tab", { name: "主题" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("测", { selector: "mark" })).toBeVisible();
+  });
+
+  test("动态入口只启用动态，切换 Tab 后按需启用对应搜索", () => {
+    render(<SearchResults keyword="测试" />, "?tab=moments");
 
     expect(document.querySelector('[data-slot="tabs"]')).toHaveClass(
       "w-full",
@@ -217,7 +230,7 @@ describe("SearchResults", () => {
       "h-full",
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: "主题帖" }));
+    fireEvent.click(screen.getByRole("tab", { name: "主题" }));
     expect(mockUseSearchThreads).toHaveBeenLastCalledWith("测试", true, undefined);
     expect(screen.getByRole("link", { name: "查看主题帖：测试帖子" })).toHaveAttribute(
       "href",
@@ -233,11 +246,11 @@ describe("SearchResults", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "用户" }));
     expect(mockUseSearchUsers).toHaveBeenLastCalledWith("测试", true, undefined);
-    expect(screen.getByRole("link", { name: /测试用户/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /测试\s*用户/ })).toHaveAttribute(
       "href",
       "/users/u1",
     );
-    expect(screen.getByRole("link", { name: /测试用户/ })).toHaveClass("w-full");
+    expect(screen.getByRole("link", { name: /测试\s*用户/ })).toHaveClass("w-full");
   });
 
   test("主题帖分类展示加载和错误状态，并允许重试", () => {
@@ -246,7 +259,7 @@ describe("SearchResults", () => {
     );
     const loadingView = render(<SearchResults keyword="测试" />);
 
-    fireEvent.click(screen.getByRole("tab", { name: "主题帖" }));
+    fireEvent.click(screen.getByRole("tab", { name: "主题" }));
     expect(
       screen.getByRole("status", { name: "正在加载主题帖" }),
     ).toBeInTheDocument();
@@ -268,7 +281,7 @@ describe("SearchResults", () => {
     );
     render(<SearchResults keyword="测试" />);
 
-    fireEvent.click(screen.getByRole("tab", { name: "主题帖" }));
+    fireEvent.click(screen.getByRole("tab", { name: "主题" }));
     expect(screen.getByText("搜索失败")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(refetch).toHaveBeenCalledTimes(1);
@@ -276,10 +289,10 @@ describe("SearchResults", () => {
 
   test("楼层 Tab 不显示计数并可游标加载下一页", () => {
     render(<SearchResults keyword="测试" />);
-    fireEvent.click(screen.getByRole("tab", { name: "楼层内容" }));
+    fireEvent.click(screen.getByRole("tab", { name: "楼层，搜索正文及楼层" }));
 
     expect(mockUseSearchPosts).toHaveBeenLastCalledWith("测试", true, undefined);
-    expect(screen.getByRole("tab", { name: "楼层内容" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "楼层，搜索正文及楼层" })).toBeInTheDocument();
     expect(screen.queryByText("1+")).toBeNull();
     expect(screen.getByText("这是匹配的楼层内容")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /测试帖子/ })).toHaveAttribute(
@@ -304,8 +317,9 @@ describe("SearchResults", () => {
       hasNextPage: false, isFetchingNextPage: false, fetchNextPage: mockFetchNextPage,
     });
     render(<SearchResults keyword="白鸦" />);
-    fireEvent.click(screen.getByRole("tab", { name: "楼层内容" }));
-    expect(screen.getByText("白鸦 [@小明]")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "楼层，搜索正文及楼层" }));
+    expect(screen.getByRole("link", { name: /夜渡/ })).toHaveTextContent("白鸦 [@小明]");
+    expect(screen.getByText("白鸦", { selector: "mark" })).toBeVisible();
     expect(screen.getByText(/夜渡 · #1/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /夜渡/ })).toHaveAttribute("href", "/threads/t1?post=p1");
     expect(screen.queryByText(/morenk/)).not.toBeInTheDocument();
@@ -313,11 +327,26 @@ describe("SearchResults", () => {
 
   test("单字符切到楼层 Tab 时提示补充关键词且不启用请求", () => {
     render(<SearchResults keyword="字" />);
-    fireEvent.click(screen.getByRole("tab", { name: "楼层内容" }));
+    fireEvent.click(screen.getByRole("tab", { name: "楼层，搜索正文及楼层" }));
 
     expect(mockUseSearchPosts).toHaveBeenLastCalledWith("字", false, undefined);
-    expect(screen.getByText("楼层内容搜索至少需要 2 个字符")).toBeInTheDocument();
+    expect(screen.getByText("正文及楼层搜索至少需要 2 个字符")).toBeInTheDocument();
     expect(screen.queryByText("这是匹配的楼层内容")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "搜用户" }));
+    expect(mockUseSearchUsers).toHaveBeenLastCalledWith("字", true, undefined);
+  });
+
+  test("长正文优先显示包含关键词的片段，链接不携带关键词", () => {
+    mockUseSearchPosts.mockReturnValue({
+      ...idleQuery,
+      data: { pages: [{ data: [{ ...post, kind: "BODY", content: "甲".repeat(200) + "**灯塔**在海上" }] }] },
+    });
+    render(<SearchResults keyword="灯塔" />, "?tab=posts");
+    const link = screen.getByRole("link");
+    expect(link).toHaveAttribute("href", "/threads/t1?subthread=s1");
+    expect(link).toHaveTextContent("…甲甲甲甲甲甲甲灯塔在海上");
+    expect(link).not.toHaveTextContent("甲".repeat(12));
+    expect(within(link).getByText("灯塔", { selector: "mark" })).toBeVisible();
   });
 
   test("关键词变化时保留旧结果但分类不显示计数", () => {
@@ -336,10 +365,10 @@ describe("SearchResults", () => {
     });
 
     render(<SearchResults keyword="新关键词" />);
-    fireEvent.click(screen.getByRole("tab", { name: "主题帖" }));
+    fireEvent.click(screen.getByRole("tab", { name: "主题" }));
 
     expect(screen.getByRole("link", { name: "查看主题帖：测试帖子" })).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "正在更新列表" })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "主题帖 1" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "主题 1" })).toBeNull();
   });
 });

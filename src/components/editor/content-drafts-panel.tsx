@@ -16,9 +16,18 @@ import { useContentDraftActions, type ContentDraftsPanelProps } from "./use-cont
 import { Button } from "@/components/ui/button";
 import { WenyouTime } from "@/components/shared/wenyou-time";
 import { parseInlineDiceNodes } from "@/lib/dice-inline";
+import { memo } from "react";
+import { writingLength } from "@/lib/writing-length";
+import { parseMarkdownPreviewTokens } from "@/lib/markdown-block-boundaries";
 import { formatMarkdownPreview } from "@/lib/markdown-preview";
 
 export type { ContentDraftsPanelProps, EditorDraftSnapshot } from "./use-content-draft-actions";
+
+const DraftStats = memo(function DraftStats({ content }: { content: string }) {
+  const images = parseMarkdownPreviewTokens(content).reduce((total, token) =>
+    total + (token.children?.filter((child) => child.type === "image").length ?? 0), 0);
+  return <span className="mr-auto text-[11px] tabular-nums text-muted-foreground">{writingLength(content)} 字 · {images} 图</span>;
+});
 
 export function ContentDraftsPanel(props: ContentDraftsPanelProps) {
   return props.open ? <OpenDraftsPanel {...props} /> : null;
@@ -148,6 +157,7 @@ function OpenDraftsPanel(props: ContentDraftsPanelProps) {
                     {String(slot).padStart(2, "0")}
                   </span>
                   <div className="flex flex-wrap items-center justify-end gap-x-2">
+                    <DraftStats content={draft.content} />
                     {slot === 1 && autoSaveEnabled ? (
                       <span className="text-[11px] font-medium text-muted-foreground">
                         自动保存

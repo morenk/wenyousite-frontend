@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { IDENTITY_PRESENTATION } from "@wenyousite/foundation/elements";
 import { Fuel, MessageCircle, ShieldAlert, Users } from "lucide-react";
+import { useSearchMatch } from "@/hooks/use-search-match";
 import { useAuth } from "@/lib/auth";
 import { FollowButton } from "@/components/user/follow-button";
 import { BlockButton } from "@/components/user/block-button";
@@ -24,6 +25,7 @@ interface UserProfileCardProps {
 }
 
 export function UserProfileCard({ user }: UserProfileCardProps) {
+  useSearchMatch("user", user.id);
   const { user: me } = useAuth();
   const isSelf = !!me && me.id === user.id;
 
@@ -93,7 +95,7 @@ export function UserProfileCard({ user }: UserProfileCardProps) {
 function ProfileName({ user }: { user: ActiveUserPublic }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <h1 className="truncate text-xl font-semibold text-foreground sm:text-2xl">
+      <h1 data-slot="profile-name" className="truncate text-xl font-semibold text-foreground sm:text-2xl">
         {user.username}
       </h1>
       <LevelBadge level={user.level} />
@@ -199,7 +201,7 @@ function AccountStatus({ user }: { user: ActiveUserPublic }) {
 
 function ProfileBio({ user }: { user: ActiveUserPublic }) {
   return user.bio ? (
-    <p className="mt-5 whitespace-pre-wrap border-t border-border pt-4 text-sm leading-7 text-foreground/90">
+    <p data-slot="profile-bio" className="mt-5 whitespace-pre-wrap border-t border-border pt-4 text-sm leading-7 text-foreground/90">
       {user.bio}
     </p>
   ) : null;

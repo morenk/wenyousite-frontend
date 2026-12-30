@@ -2,6 +2,7 @@
 
 "use client";
 
+import { authorShortcut } from "./author-shortcut";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
@@ -34,6 +35,9 @@ import { useTransientTargetHighlight } from "@/hooks/use-transient-target-highli
 
 interface FloorCardProps {
   floor: FloorDisplayData;
+  newBoundary?: "before" | "after";
+  selectedAuthorId?: string;
+  onOnlyAuthor?: (id?: string) => void;
   focused?: boolean;
   focusActivationKey?: string | number;
 }
@@ -43,10 +47,14 @@ export const INLINE_REPLY_LIMIT = 3;
 
 export function FloorCard({
   floor,
+  newBoundary,
+  selectedAuthorId,
+  onOnlyAuthor,
   focused = false,
   focusActivationKey,
 }: FloorCardProps) {
   const { user } = useAuth();
+  const shortcut = authorShortcut(floor.authorId, selectedAuthorId, onOnlyAuthor);
   const deletePost = useDeletePost();
   const pinPost = usePinPost();
   const deletion = useConfirmedDelete();
@@ -112,6 +120,14 @@ export function FloorCard({
     }
   };
 
+  const boundary = newBoundary ? (
+    <div className="flex items-center gap-3 text-xs font-medium text-brand-strong">
+      <span className="h-px flex-1 bg-primary/50" />
+      上次访问后新增
+      <span className="h-px flex-1 bg-primary/50" />
+    </div>
+  ) : null;
+
   return (
     <div
       id={`post-${floor.id}`}
@@ -122,10 +138,11 @@ export function FloorCard({
         highlightVisible && "border-primary bg-primary/10",
       )}
     >
+      {newBoundary === "before" && <div className="mb-4">{boundary}</div>}
       {/* 楼层头部 */}
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <ThreadPostAuthor author={floor.author} threadId={floor.threadId} avatarClassName="h-8 w-8" />
+          <ThreadPostAuthor shortcut={shortcut} author={floor.author} threadId={floor.threadId} avatarClassName="h-8 w-8" />
           <LevelBadge level={floor.author.level} />
           {isPinned ? (
             <Badge tone="brand" size="compact" className="gap-1">
@@ -142,6 +159,7 @@ export function FloorCard({
         {!isEditing ? (
           <PostActionsMenu
             postId={floor.id}
+            shortcut={shortcut}
             triggerLabel="更多楼层操作"
             menuLabel="楼层操作"
             copyText={() => getVisibleContentText(`floor-content-${floor.id}`, floor.content)}
@@ -198,6 +216,9 @@ export function FloorCard({
                 key={reply.id}
                 reply={reply}
                 parentPostId={floor.id}
+                parentFloorNumber={floor.floorNumber}
+                selectedAuthorId={selectedAuthorId}
+                onOnlyAuthor={onOnlyAuthor}
                 variant="preview"
               />
             ))}
@@ -214,6 +235,7 @@ export function FloorCard({
           </Link>
         </div>
       )}
+      {newBoundary === "after" && <div className="mt-4">{boundary}</div>}
     </div>
   );
 }

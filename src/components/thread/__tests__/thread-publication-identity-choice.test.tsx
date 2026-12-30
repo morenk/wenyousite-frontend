@@ -1,9 +1,11 @@
+import { toast } from "sonner";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ThreadPublicationIdentityChoice } from "../thread-publication-identity-choice";
 
-afterEach(cleanup);
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const account = { name: "账号", avatar: null };
 const identities = [
   { id: "rp-one", appearance: { name: "白鸦", avatar: "/one.webp" } },
@@ -18,6 +20,7 @@ test("同名角色按稳定键选择，账号始终独立成行", async () => {
   expect(options[0]).toHaveAccessibleName("站内身份：账号");
   await userEvent.click(screen.getAllByRole("menuitemradio", { name: "帖内身份：白鸦" })[1]);
   expect(choose).toHaveBeenCalledWith({ mode: "RP", id: "rp-two" });
+  expect(toast.success).toHaveBeenCalledWith("已切换为帖内身份 · 白鸦");
 });
 
 test("每行笔只编辑对应稳定ID，不选择角色", async () => {
@@ -56,4 +59,12 @@ test("选中角色不在列表时只回退展示，冻结选择不会被自动�
   expect(screen.getByText("账号")).toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(choose).not.toHaveBeenCalled();
+});
+
+test("当前头像、名称和读屏身份随稳定角色切换，禁用时仍能辨认", () => {
+  render(<ThreadPublicationIdentityChoice account={account} identities={identities} value={{ mode: "RP", id: "rp-two" }} onChange={vi.fn()} disabled />);
+  const button = screen.getByRole("button", { name: "发表身份" });
+  expect(button).toHaveAccessibleDescription("帖内身份 · 白鸦");
+  expect(button.querySelector("img")?.getAttribute("src")).toContain("two.webp");
+  expect(button).toBeDisabled();
 });

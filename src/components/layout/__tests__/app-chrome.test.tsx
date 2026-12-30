@@ -34,7 +34,8 @@ vi.mock("@/api/hooks/use-api-meta", () => ({ useApiMeta: mockMeta }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn() }), usePathname: () => mockPathname() }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => mockAuth() }));
 vi.mock("@/api/hooks/use-unread-count", () => ({ useUnreadCount: () => ({ data: 0 }) }));
-vi.mock("@/api/hooks/use-direct-conversations", () => ({ useDirectUnreadCount: () => ({ data: { total: 0 } }) }));
+const mockDirectUnread = vi.hoisted(() => vi.fn(() => ({ data: { total: 0, pendingRequestCount: 0 } })));
+vi.mock("@/api/hooks/use-direct-conversations", () => ({ useDirectUnreadCount: mockDirectUnread }));
 vi.mock("@/components/layout/nav-bar", () => ({ NavBar: () => <aside aria-label="全局导航" /> }));
 vi.mock("@/components/layout/app-context-rail", () => ({ AppContextRail: () => <aside aria-label="快捷信息" /> }));
 vi.mock("@/components/layout/theme-menu", () => ({ ThemeMenu: () => <button aria-label="外观" /> }));
@@ -156,4 +157,27 @@ test.each([
   mockAuth.mockReturnValue({ user: null, isInitialized: true });
   view.rerender(<AppChrome><Probe /></AppChrome>);
   expect(screen.getByText("无本人能力")).toBeVisible();
+});
+
+test("恢复中和退出后不展示旧账号未读或请求，登录确认后按未读进入私聊", () => {
+  mockPathname.mockReturnValue("/account");
+  mockDirectUnread.mockReturnValue({ data: { total: 3, pendingRequestCount: 1 } });
+  const account = { id: "u1" };
+  try {
+    mockAuth.mockReturnValue({ user: account, isInitialized: false });
+    const frame = () => <AppChrome>内容</AppChrome>;
+    const view = render(frame());
+    expect(mockDirectUnread).toHaveBeenLastCalledWith(undefined);
+    expect(screen.getByRole("link", { name: "消息" })).toHaveAttribute("href", "/notifications");
+    mockAuth.mockReturnValue({ user: account, isInitialized: true });
+    view.rerender(frame());
+    expect(mockDirectUnread).toHaveBeenLastCalledWith(account.id);
+    expect(screen.getByRole("link", { name: "消息，2 条未读，1 条消息请求" })).toHaveAttribute("href", "/messages");
+    mockAuth.mockReturnValue({ user: null, isInitialized: true });
+    view.rerender(frame());
+    expect(mockDirectUnread).toHaveBeenLastCalledWith(undefined);
+    expect(screen.getByRole("link", { name: "消息" })).toHaveAttribute("href", "/notifications");
+  } finally {
+    mockDirectUnread.mockReset();
+  }
 });

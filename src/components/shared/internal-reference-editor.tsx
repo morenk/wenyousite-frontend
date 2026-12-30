@@ -1,5 +1,6 @@
 "use client";
 
+import { writingLength } from "@/lib/writing-length";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { baseKeymap } from "@milkdown/kit/prose/commands";
 import { history, redo, undo } from "@milkdown/kit/prose/history";
@@ -145,6 +146,7 @@ interface InternalReferenceEditorProps {
   onBlur?: () => void;
   onLimitExceeded?: () => void;
   maxLength: number;
+  trimForLimit?: boolean;
   id?: string;
   ariaLabel: string;
   ariaInvalid?: boolean;
@@ -163,6 +165,7 @@ export const InternalReferenceEditor = forwardRef<
   onBlur,
   onLimitExceeded,
   maxLength,
+  trimForLimit = false,
   id,
   ariaLabel,
   ariaInvalid,
@@ -176,21 +179,23 @@ export const InternalReferenceEditor = forwardRef<
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
   const onLimitExceededRef = useRef(onLimitExceeded);
-  const maxLengthRef = useRef(maxLength);
+  const fitsLimitRef = useRef((text: string) => writingLength(trimForLimit ? text.trim() : text) <= maxLength);
   const disabledRef = useRef(disabled);
   const initialAttributesRef = useRef({ id, ariaLabel, ariaInvalid, placeholder });
 
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
   useEffect(() => { onBlurRef.current = onBlur; }, [onBlur]);
   useEffect(() => { onLimitExceededRef.current = onLimitExceeded; }, [onLimitExceeded]);
-  useEffect(() => { maxLengthRef.current = maxLength; }, [maxLength]);
+  useEffect(() => {
+    fitsLimitRef.current = text => writingLength(trimForLimit ? text.trim() : text) <= maxLength;
+  }, [maxLength, trimForLimit]);
 
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
 
     const fitsLimit = (doc: ProseNode) =>
-      Array.from(serializeInternalReferenceEditorDocument(doc)).length <= maxLengthRef.current;
+      fitsLimitRef.current(serializeInternalReferenceEditorDocument(doc));
     const notifyLimit = () => onLimitExceededRef.current?.();
     const initialAttributes = initialAttributesRef.current;
     const view = new EditorView(mount, {
@@ -265,7 +270,7 @@ export const InternalReferenceEditor = forwardRef<
       dispatchTransaction: (transaction) => {
         const nextState = view.state.apply(transaction);
         const serialized = serializeInternalReferenceEditorDocument(nextState.doc);
-        if (transaction.docChanged && Array.from(serialized).length > maxLengthRef.current) {
+        if (transaction.docChanged && !fitsLimitRef.current(serialized)) {
           notifyLimit();
           return;
         }
@@ -330,7 +335,7 @@ export const InternalReferenceEditor = forwardRef<
       const applied = insertInternalReferenceAtSelection(view, portal.reference.href, {
         label: portal.label,
         canApply: (transaction) =>
-          Array.from(serializeInternalReferenceEditorDocument(transaction.doc)).length <= maxLengthRef.current,
+          fitsLimitRef.current(serializeInternalReferenceEditorDocument(transaction.doc)),
       });
       if (!applied) {
         onLimitExceededRef.current?.();

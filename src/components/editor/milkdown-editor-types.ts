@@ -4,11 +4,12 @@ import type { MarkdownMediaAudio } from "@/lib/markdown-audio";
 import type { MarkdownMediaDisplay } from "@/lib/media-display";
 import type { InlineDiceRoll } from "@/lib/dice-inline";
 import type { UploadImageOptions } from "@/lib/upload-image";
-import type { EditorSubmissionHandle } from "./use-editor-submission";
+import type { EditorCursor, EditorSubmissionHandle } from "./use-editor-submission";
 
 /** 轻量动态入口与实际编辑宿主共用的公开编辑器参数。 */
 export interface MilkdownEditorProps {
   defaultValue?: string;
+  initialCursor?: EditorCursor;
   /** 仅主题、子帖、楼层和回复正文显式启用取色。 */
   allowTextColor?: boolean;
   /** 仅主题、子帖、楼层和回复正文启用字体显示、加载与站内粘贴。 */

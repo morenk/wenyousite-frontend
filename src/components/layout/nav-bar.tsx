@@ -11,12 +11,14 @@ import { NAVIGATION_ICONS, NAVIGATION_LABELS } from "@wenyousite/foundation/navi
 import { useLogout } from "@/api/hooks/use-auth-actions";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { WenyouIcon, type WenyouIconId } from "@/components/ui/wenyou-icon";
+import { hasGuestEntry } from "@/components/auth/guest-entry";
 import { PublishMenu } from "@/components/layout/publish-menu";
 import { useAuth } from "@/lib/auth";
 import { requestGuardedAction } from "@/lib/navigation-history";
 import { getAuthSnapshot } from "@/lib/auth-store";
 import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
+import { searchHref } from "@/lib/url-state";
 import { cn } from "@/lib/utils";
 import { BrandTitleMark } from "@/components/ui/brand-title-mark";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -39,14 +41,15 @@ export function NavBar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user: viewer, logout, isInitialized } = useAuth();
+  const user = isInitialized === false ? null : viewer;
   const logoutRequest = useLogout();
   const { guard, pending } = useSubmissionLock();
 
   const items: NavItem[] = [
     { href: "/", label: NAVIGATION_LABELS.discover, icon: NAVIGATION_ICONS.discover, match: (path) => path === "/" || path.startsWith("/tags/") },
     { href: "/moments", label: NAVIGATION_LABELS.moments, icon: NAVIGATION_ICONS.moments, match: (path) => path.startsWith("/moments") },
-    { href: "/search", label: NAVIGATION_LABELS.search, icon: NAVIGATION_ICONS.search, match: (path) => path.startsWith("/search") },
+    { href: searchHref(pathname), label: NAVIGATION_LABELS.search, icon: NAVIGATION_ICONS.search, match: (path) => path.startsWith("/search") },
   ];
 
   const handleLogout = guard(async (session: AbortSignal) => {
@@ -108,6 +111,7 @@ export function NavBar({
           "grid gap-2",
           !user && !compact && "xl:hidden",
           !user && compact && "max-lg:group-has-[[data-slot=guest-shortcuts]]/chrome:hidden",
+          !user && (hasGuestEntry(pathname) || isInitialized === false) && "hidden",
         )}>
           {user ? (
             <>

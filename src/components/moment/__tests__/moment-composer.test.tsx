@@ -284,7 +284,8 @@ describe("MomentComposer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "发布动态" }));
     await waitFor(() => expect(mockToastError).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "发布动态" }));
+    expect(screen.getByText("1/2 张失败")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重试失败项并发布" }));
 
     await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
       mediaIds: ["media-first", "media-second"],
@@ -380,4 +381,35 @@ describe("MomentComposer", () => {
     revoke.mockRestore();
   });
 
+
+  test("中间一张失败仍完成其余图片，按原序重试，发布结果不明时复用原请求", async () => {
+    mockLoad.mockResolvedValue(null);
+    mockValidate.mockReturnValue(null);
+    mockCompress.mockImplementation(async (file: File) => file);
+    mockUpload.mockReset().mockResolvedValueOnce({ mediaId: "a" }).mockRejectedValueOnce(new Error("中断"))
+      .mockResolvedValueOnce({ mediaId: "c" }).mockResolvedValueOnce({ mediaId: "b" });
+    mockCreate.mockReset().mockRejectedValueOnce(new Error("未知")).mockResolvedValue({ id: "success" });
+    const view = render(<MomentComposer open userId="author" onClose={vi.fn()} />);
+    const files = ["a", "b", "c"].map(name => new File([name], name + ".jpg", { type: "image/jpeg" }));
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } });
+    fireEvent.click(screen.getAllByRole("button", { name: "设为封面" })[1]);
+    fireEvent.change(screen.getByLabelText("标题"), { target: { value: "☀️".repeat(40) } });
+    fireEvent.paste(screen.getByRole("textbox", { name: "正文" }), { clipboardData: clipboardData("☀️".repeat(1000)) });
+    fireEvent.click(screen.getByRole("button", { name: "发布动态" }));
+    const retry = await screen.findByRole("button", { name: "重试失败项并发布" });
+    expect(screen.getByText("1/3 张失败")).toBeInTheDocument();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockUpload.mock.calls.map(([file]) => file.name)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+    fireEvent.click(retry);
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      title: "☀️".repeat(40), content: "☀️".repeat(1000), mediaIds: ["a", "b", "c"], coverMediaId: "b",
+    }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "发布动态" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "发布动态" }));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+    expect(mockCreate.mock.calls[1][0]).toEqual(mockCreate.mock.calls[0][0]);
+    expect(mockUpload.mock.calls.map(([file]) => file.name)).toEqual(["a.jpg", "b.jpg", "c.jpg", "b.jpg"]);
+    view.unmount();
+  });
 });

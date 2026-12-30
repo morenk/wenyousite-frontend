@@ -86,14 +86,14 @@ import {
   wrapInTaskListInputRule,
 } from "@milkdown/kit/preset/gfm";
 import { TextSelection } from "@milkdown/kit/prose/state";
+import type { EditorCursor } from "./use-editor-submission";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { $useKeymap, $view } from "@milkdown/kit/utils";
 import { useDebounce } from "use-debounce";
 import { toast } from "sonner";
-import { ImageUploadProgress } from "@/components/shared/image-upload-progress";
+import { useEditorImageUpload } from "./use-editor-image-upload";
 import type {
   UploadImageOptions,
-  UploadImageProgress as UploadImageProgressValue,
 } from "@/lib/upload-image";
 import { DICE_INSERTION_PRESENTATION, type InlineDiceRoll } from "@/lib/dice-inline";
 import { MAX_DICE_ROLLS_PER_POST, type DiceExpressionInput } from "@/lib/dice";
@@ -111,7 +111,6 @@ import {
   syncMilkdownToolbarVisibility,
   type MilkdownToolbarItemMetadata,
 } from "@/lib/milkdown-toolbar";
-import { getApiErrorMessage } from "@/api/errors";
 import { useMentionCandidates } from "@/api/hooks/use-mention-candidates";
 import { createDiceInlineEditorPlugins } from "@/components/editor/dice-inline-plugin";
 import { DiceInsertPopover } from "@/components/editor/dice-insert-popover";
@@ -234,8 +233,9 @@ function getImageBlockConfig(onUploadImage: (file: File) => Promise<string>, pro
 export interface MilkdownEditorHostProps {
   mediaAudios?: readonly MarkdownMediaAudio[];
   audioDraftKey?: string;
-  audioUserId?: string;
+  userId?: string;
   initialValue: string;
+  initialCursor?: EditorCursor;
   mediaDisplays?: readonly MarkdownMediaDisplay[];
   mentionIdentities?: readonly MentionIdentity[];
   markdownContractVersion: number;
@@ -266,10 +266,11 @@ export interface MilkdownEditorHostProps {
 /** Crepe 编辑器宿主：以 initialValue 初始化；被外层按 key 重挂载以回填恢复的正文草稿 */
 export const MilkdownEditorHost = memo(function MilkdownEditorHost({
   initialValue,
+  initialCursor,
   mediaDisplays,
   mediaAudios,
   audioDraftKey,
-  audioUserId,
+  userId,
   mentionIdentities,
   markdownContractVersion,
   textFontVersion,
@@ -336,11 +337,12 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
       view.focus();
     });
   };
-  const audioView = useEditorAudioView(mediaAudios, audioUserId, audioDraftKey);
-  const audioUpload = useEditorAudioUpload(crepeRef, audioUserId, audioDraftKey, loading, audioView.completed);
+  const audioView = useEditorAudioView(mediaAudios, userId, audioDraftKey);
+  const audioUpload = useEditorAudioUpload(crepeRef, userId, audioDraftKey, loading, audioView.completed);
   const audioActionRef = useRef(audioUpload.open);
   useEffect(() => { audioActionRef.current = audioUpload.open; }, [audioUpload.open]);
   const mediaDisplay = useEditorMediaDisplay(mediaDisplays, crepeRef, loading);
+  const imageUpload = useEditorImageUpload(onUploadImage, mediaDisplay.completed);
   const hostRef = useRef<HTMLDivElement>(null);
   useVisibleTextFonts(hostRef, loading, undefined, textFontRenderingEnabled, fontDemandScope.current);
   const onChangeRef = useRef(onChange);
@@ -349,18 +351,43 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
   const composingRef = useRef(false);
   const documentCallbacksRef = useRef({ onDocumentChange, onCompositionChange });
   useEffect(() => { documentCallbacksRef.current = { onDocumentChange, onCompositionChange }; }, [onDocumentChange, onCompositionChange]);
+  const audioPending = audioUpload.hasPending;
+  const imagePending = imageUpload.hasPending;
   useImperativeHandle(editorRef, () => ({
+    getCursor: (expectedContent?: string) => {
+      if (!flushRef.current || composingRef.current) return;
+      // 恢复云草稿时，父级先收到新正文，旧宿主此刻仍在；相同长度也不能借用光标。
+      if (expectedContent !== undefined && flushRef.current() !== expectedContent) return;
+      const view = crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx));
+      if (!view || view.isDestroyed || !(view.state.selection instanceof TextSelection)) return;
+      return { position: view.state.selection.head, documentSize: view.state.doc.content.size, markdownVersion: markdownContractVersion };
+    },
     flush: () => flushRef.current?.() ?? null,
     isComposing: () => composingRef.current,
     getMediaDisplays: mediaDisplay.snapshot,
     getMediaAudios: audioView.api.snapshot,
-    hasPendingUpload: audioUpload.hasPending,
-  }), [mediaDisplay, audioUpload.hasPending, audioView.api]);
+    hasPendingUpload: () => audioPending() || imagePending(),
+  }), [mediaDisplay, audioPending, imagePending, audioView.api, markdownContractVersion]);
   useEffect(() => { onValidityRef.current = onValidityChange; }, [onValidityChange]);
   const onSyncErrorChangeRef = useRef(onSyncErrorChange);
   useEffect(() => { onSyncErrorChangeRef.current = onSyncErrorChange; }, [onSyncErrorChange]);
   const toolbarItemsRef = useRef<MilkdownToolbarItemMetadata[]>([]);
-  const uploadAbortRef = useRef<AbortController | null>(null);
+  // 同一份本机快照仅在初次挂载时恢复。重新载入云草稿、切换能力或正文变化都不借用旧位置。
+  const restoredCursor = useRef(false);
+  useEffect(() => {
+    if (loading || restoredCursor.current || !initialCursor) return;
+    restoredCursor.current = true;
+    if (disabled || initialCursor.markdownVersion !== markdownContractVersion || flushRef.current?.() !== initialValue) return;
+    const view = crepeRef.current?.editor.action((ctx) => ctx.get(editorViewCtx));
+    if (!view || view.isDestroyed || view.hasFocus()) return;
+    const { doc } = view.state;
+    const { position, documentSize } = initialCursor;
+    if (documentSize !== doc.content.size || !Number.isSafeInteger(position) || position < 1 || position >= documentSize) return;
+    const target = doc.resolve(position);
+    if (!target.parent.inlineContent || /[\uD800-\uDBFF]$/.test(target.nodeBefore?.text ?? "") && /^[\uDC00-\uDFFF]/.test(target.nodeAfter?.text ?? "")) return;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, position)).setMeta("addToHistory", false).scrollIntoView());
+  }, [disabled, initialCursor, initialValue, loading, markdownContractVersion]);
+
   const imageAlignmentEnabledRef = useRef(imageAlignmentEnabled);
   const diceTargetRef = useRef<DiceTarget | null>(null);
   const [dicePopover, setDicePopover] = useState<{
@@ -381,7 +408,6 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
   }));
   const [mentionMenu, setMentionMenu] = useState<EditorMentionMenu | null>(null);
   const [selectedMentionIndex, setSelectedMentionIndex] = useState(0);
-  const [uploadProgress, setUploadProgress] = useState<UploadImageProgressValue | null>(null);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -459,46 +485,6 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
     setMenu: setMentionMenu,
     setSelectedIndex: setSelectedMentionIndex,
   });
-
-  useEffect(() => () => uploadAbortRef.current?.abort(), []);
-
-  /** 上传失败时统一弹 toast（Milkdown 内部会静默吞掉 onUpload 的 reject） */
-  const handleUpload = useCallback(
-    async (file: File) => {
-      uploadAbortRef.current?.abort();
-      const controller = new AbortController();
-      uploadAbortRef.current = controller;
-      const isCurrent = () => uploadAbortRef.current === controller && !controller.signal.aborted;
-      setUploadProgress({
-        stage: "preparing",
-        loadedBytes: null,
-        totalBytes: null,
-        percent: null,
-      });
-      try {
-        const url = await onUploadImage!(file, {
-          signal: controller.signal,
-          onProgress: (progress) => { if (isCurrent()) setUploadProgress(progress); },
-          onCompleted: (uploaded) => { if (isCurrent()) mediaDisplay.completed(uploaded); },
-        });
-        if (!isCurrent()) throw new DOMException("上传已取消", "AbortError");
-        return url;
-      } catch (error) {
-        if (isCurrent() && !(error instanceof DOMException && error.name === "AbortError")) {
-          toast.error(
-            getApiErrorMessage(error, "上传失败，请稍后重试"),
-          );
-        }
-        throw error;
-      } finally {
-        if (uploadAbortRef.current === controller) {
-          uploadAbortRef.current = null;
-          setUploadProgress(null);
-        }
-      }
-    },
-    [onUploadImage, mediaDisplay],
-  );
 
   const closeDice = useCallback((restoreFocus: boolean) => {
     const target = diceTargetRef.current;
@@ -703,7 +689,7 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
         .addFeature(placeholderFeature, { text: placeholder ?? "开始输入…" });
 
       if (onUploadImage) {
-        crepe.addFeature(imageBlock, getImageBlockConfig(handleUpload, mediaDisplay.resolve));
+        crepe.addFeature(imageBlock, getImageBlockConfig(imageUpload.single, mediaDisplay.resolve));
       }
 
       crepe.addFeature(topBar, {
@@ -784,29 +770,7 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
             if (insertIndex !== -1) groups.splice(insertIndex, 1);
           }
 
-          if (imageItem) {
-            imageItem.onRun = (ctx) => {
-              const input = document.createElement("input");
-              input.type = "file";
-              input.accept = "image/*";
-              input.onchange = () => {
-                const file = input.files?.[0];
-                if (!file) return;
-                handleUpload(file)
-                  .then((url) => {
-                    const view = ctx.get(editorViewCtx);
-                    const nodeType = view.state.schema.nodes["image-block"];
-                    if (!nodeType) return;
-                    const node = nodeType.createAndFill({ src: url });
-                    if (!node) return;
-                    view.dispatch(view.state.tr.replaceSelectionWith(node));
-                    view.focus();
-                  })
-                  .catch(() => {});
-              };
-              input.click();
-            };
-          }
+          if (imageItem) imageItem.onRun = ctx => imageUpload.pick(ctx.get(editorViewCtx));
           builder.addGroup("dice", "骰子").addItem("dice", {
             icon: editorIconSvg("dice"),
             active: () => false,
@@ -1109,13 +1073,7 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
         <Milkdown />
         {audioUpload.placeholder}
         {audioView.portals}
-        {uploadProgress ? (
-          <ImageUploadProgress
-            progress={uploadProgress}
-            onCancel={() => uploadAbortRef.current?.abort()}
-            className="absolute right-3 top-12 z-[var(--layer-popup)] w-[min(22rem,calc(100%-1.5rem))] bg-background/95 shadow-popover backdrop-blur"
-          />
-        ) : null}
+        {imageUpload.feedback}
         {loading && (
           <div className="flex items-center justify-center py-12 text-muted-foreground">
             <WenyouIcon id="status.loading" className="mr-2 h-5 w-5 animate-spin" />
@@ -1124,6 +1082,7 @@ export const MilkdownEditorHost = memo(function MilkdownEditorHost({
         )}
         {dicePopover && !disabled && (
           <DiceInsertPopover
+            userId={userId}
             anchor={dicePopover.anchor}
             trigger={dicePopover.trigger}
             count={dicePopover.target.count}

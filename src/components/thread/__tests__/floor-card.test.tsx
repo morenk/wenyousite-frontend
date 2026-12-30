@@ -1,10 +1,11 @@
 /** FloorCard 组件测试：Markdown 渲染 + 作者编辑/删除 */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, cleanup, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, cleanup, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FloorCard } from "@/components/thread/floor-card";
+import { ReadingViewer } from "@/components/layout/reading-viewer";
 import { ThreadComposerProvider } from "@/components/thread/thread-composer-context";
 import type { PostData, ReplyData } from "@/api/hooks/use-floors";
 
@@ -30,6 +31,12 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/components/thread/thread-permissions-context", () => ({
   useThreadPermissions: () => mockUseThreadPermissions(),
+}));
+
+const mockBookmarkStatus = vi.hoisted(() => vi.fn(() => ({ data: { isBookmarked: false } })));
+vi.mock("@/api/hooks/use-post-bookmarks", () => ({
+  usePostBookmarkStatus: mockBookmarkStatus,
+  usePostBookmarkAction: () => ({ isPending: false }),
 }));
 
 const mockUpdateMutateAsync = vi.fn().mockResolvedValue({ id: "post-1" });
@@ -144,6 +151,49 @@ describe("FloorCard", () => {
     });
     mockUseAuth.mockReturnValue({ user: null, isInitialized: true });
     mockUseThreadPermissions.mockReturnValue({ isManager: false });
+  });
+
+  test("头像长按按账号筛选，移动取消，手势后的点击不进入主页", () => {
+    vi.useFakeTimers();
+    try {
+      const select = vi.fn();
+      renderWithQC(<FloorCard floor={baseFloor} onOnlyAuthor={select} />);
+      const avatar = screen.getByRole("link", { name: "查看测试用户的用户主页" });
+      const start = () => fireEvent.pointerDown(avatar, { button: 0, isPrimary: true, pointerType: "touch", clientX: 1, clientY: 1 });
+      start();
+      fireEvent.pointerMove(avatar, { clientX: 24, clientY: 25 });
+      vi.advanceTimersByTime(600);
+      expect(select).not.toHaveBeenCalled();
+      start();
+      vi.advanceTimersByTime(600);
+      fireEvent.pointerUp(avatar);
+      expect(select).toHaveBeenCalledWith("u1");
+      expect(fireEvent.click(avatar, { detail: 1 })).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test.each([
+    ["更多楼层操作", "post-1", "u1"],
+    ["更多回复操作", "reply-1", "author-reply-1"],
+  ])("%s 同时支持收藏当前发言和按作者筛选", async (label, postId, authorId) => {
+    mockUseAuth.mockReturnValue({ user: { id: "u2" }, isInitialized: true });
+    const select = vi.fn();
+    const floor = { ...baseFloor, _count: { replies: 1 }, replies: [inlineReply("reply-1")] };
+    renderWithQC(<ReadingViewer.Provider value="u2"><FloorCard floor={floor} onOnlyAuthor={select} /></ReadingViewer.Provider>);
+    expect(mockBookmarkStatus).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    expect(await screen.findByRole("menuitem", { name: "收藏此条" })).toBeEnabled();
+    expect(mockBookmarkStatus).toHaveBeenLastCalledWith("u2", postId);
+    await userEvent.click(screen.getByRole("menuitem", { name: "只看此账号" }));
+    expect(select).toHaveBeenCalledWith(authorId);
+  });
+
+  test("桌面菜单按账号筛选，已选作者可直接清除", async () => {
+    const select = vi.fn();
+    renderWithQC(<FloorCard floor={baseFloor} selectedAuthorId="u1" onOnlyAuthor={select} />);
+    await userEvent.click(screen.getByRole("button", { name: "更多楼层操作" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "清除发言者筛选" }));
+    expect(select).toHaveBeenCalledExactlyOnceWith();
   });
 
   test("渲染作者名和楼层号", () => {
@@ -430,7 +480,7 @@ describe("FloorCard", () => {
 
     const inline = screen.getByTestId("inline-reply");
     await user.click(within(inline).getByRole("button", { name: "回复" }));
-    expect(within(inline).getByText("回复 @用户reply-1")).toBeInTheDocument();
+    expect(within(inline).getByText("#1 楼 · 回复 @用户reply-1")).toBeInTheDocument();
 
     await user.type(within(inline).getByTestId("milkdown-editor"), "回复预览用户");
     await user.click(within(inline).getAllByRole("button", { name: "回复" }).at(-1)!);

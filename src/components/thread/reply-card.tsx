@@ -2,6 +2,12 @@
 
 "use client";
 
+import { authorShortcut } from "./author-shortcut";
+import { useState } from "react";
+import { toast } from "sonner";
+import { getApiErrorMessage, isContentUnavailableError } from "@/api/errors";
+import { getDiscussionReadingTop } from "@/lib/discussion-target-reveal";
+import type { DiscussionPosition } from "@/components/shared/discussion-virtual-list";
 import Link from "next/link";
 import { useDeletePost } from "@/api/hooks/use-delete-post";
 import type { ReplyData, ReplyDisplayData } from "@/api/hooks/use-floors";
@@ -29,8 +35,12 @@ type ReplyCardVariant = "preview" | "embedded" | "discussion";
 interface ReplyCardProps {
   reply: ReplyData | ReplyDisplayData;
   parentPostId: string;
+  parentFloorNumber?: number | null;
+  onLocate?: (postId: string, offset?: number, from?: DiscussionPosition) => Promise<boolean | undefined>;
   variant?: ReplyCardVariant;
   ordinal?: number;
+  selectedAuthorId?: string;
+  onOnlyAuthor?: (id?: string) => void;
   focused?: boolean;
   focusActivationKey?: string | number;
 }
@@ -38,12 +48,17 @@ interface ReplyCardProps {
 export function ReplyCard({
   reply,
   parentPostId,
+  parentFloorNumber,
+  onLocate,
   variant = "embedded",
   ordinal,
+  selectedAuthorId,
+  onOnlyAuthor,
   focused = false,
   focusActivationKey,
 }: ReplyCardProps) {
   const { user } = useAuth();
+  const shortcut = authorShortcut(reply.authorId, selectedAuthorId, onOnlyAuthor);
   const deletePost = useDeletePost();
   const deletion = useConfirmedDelete();
   const { session, open } = useThreadComposerSession();
@@ -60,8 +75,24 @@ export function ReplyCard({
     parentPostId,
   });
   const replyToUser = reply.replyToPost?.author ? threadAppearance(reply.replyToPost.author).name : undefined;
-  const replyToId = reply.replyToPost?.id ?? reply.replyToPostId;
+  const replyToId = reply.replyToPostId ?? reply.replyToPost?.id;
   const highlightVisible = useTransientTargetHighlight(focused ? reply.id : undefined, focusActivationKey);
+
+  const [locating, setLocating] = useState(false);
+  const locateOriginal = async (postId: string) => {
+    if (locating || !onLocate) return;
+    const row = document.getElementById(`post-${reply.id}`);
+    const origin = row && reply.replyNumber ? {
+      id: reply.id, number: reply.replyNumber, offset: row.getBoundingClientRect().top - getDiscussionReadingTop(),
+    } : undefined;
+    setLocating(true);
+    try {
+      await onLocate(postId, undefined, origin);
+    } catch (error) {
+      toast.error(isContentUnavailableError(error)
+        ? "原回复已不可用" : getApiErrorMessage(error, "原回复加载失败，请重试"));
+    } finally { setLocating(false); }
+  };
 
   const handleStartReply = () => {
     void open({
@@ -71,7 +102,11 @@ export function ReplyCard({
       subthreadId: reply.subthreadId,
       parentPostId,
       replyToPostId: reply.id,
-      label: `回复 @${threadAppearance(reply.author).name}`,
+      label: [
+        parentFloorNumber && `#${parentFloorNumber} 楼 ·`,
+        reply.replyNumber ? `回复 #${reply.replyNumber}` : "回复",
+        `@${threadAppearance(reply.author).name}`,
+      ].filter(Boolean).join(" "),
       initialContent: "",
     });
   };
@@ -113,19 +148,28 @@ export function ReplyCard({
     >
       <div className={cn("flex items-start justify-between gap-2", isPreview ? "mb-1" : "mb-2")}>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <ThreadPostAuthor author={reply.author} threadId={reply.threadId} avatarClassName={isDiscussion ? "h-8 w-8" : isPreview ? "h-5 w-5" : "h-6 w-6"} avatarTextClassName={isDiscussion ? "text-xs" : isPreview ? "text-[9px]" : "text-[10px]"} textClassName={isDiscussion ? "text-sm" : "text-xs"} />
+          <ThreadPostAuthor shortcut={shortcut} author={reply.author} threadId={reply.threadId} avatarClassName={isDiscussion ? "h-8 w-8" : isPreview ? "h-5 w-5" : "h-6 w-6"} avatarTextClassName={isDiscussion ? "text-xs" : isPreview ? "text-[9px]" : "text-[10px]"} textClassName={isDiscussion ? "text-sm" : "text-xs"} />
           <LevelBadge level={reply.author.level} />
           {isDiscussion && ordinal != null ? (
             <span className="font-utility text-xs tabular-nums text-muted-foreground">
               #{ordinal}
             </span>
           ) : null}
-          {replyToUser && replyToId && replyToId !== parentPostId ? (
+          {replyToUser && replyToId && reply.replyToPost?.id === replyToId && replyToId !== parentPostId ? (
             <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
               回复{" "}
               <Link
-                href={`/users/${reply.replyToPost?.authorId ?? ""}`}
-                className="text-muted-foreground hover:text-brand-strong"
+                href={getPostHref({ threadId: reply.threadId, postId: replyToId, parentPostId })}
+                title="定位原回复"
+                aria-description="定位原回复"
+                aria-busy={locating || undefined}
+                aria-disabled={locating || undefined}
+                onClick={(event) => {
+                  if (!onLocate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  void locateOriginal(replyToId);
+                }}
+                className="text-brand-strong hover:underline aria-busy:cursor-progress aria-busy:opacity-60"
               >
                 @{replyToUser}
               </Link>
@@ -135,6 +179,7 @@ export function ReplyCard({
         {!isEditing ? (
           <PostActionsMenu
             postId={reply.id}
+            shortcut={shortcut}
             triggerLabel="更多回复操作"
             menuLabel="回复操作"
             copyText={() => getVisibleContentText(

@@ -25,6 +25,7 @@ interface ThemeMenuProps {
   side?: "top" | "right" | "bottom" | "left";
   align?: "start" | "center" | "end";
   download?: boolean;
+  preferenceRow?: boolean;
 }
 
 export function ThemeMenu({
@@ -32,6 +33,7 @@ export function ThemeMenu({
   side = "right",
   align = "end",
   download = true,
+  preferenceRow = false,
 }: ThemeMenuProps) {
   const [open, setOpen] = useState(false);
   const radioName = useId();
@@ -50,12 +52,21 @@ export function ThemeMenu({
             className={cn(
               "flex min-h-10 w-full items-center justify-center rounded-[var(--radius-control)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
               !compact && "xl:justify-start xl:gap-3 xl:px-3",
+              preferenceRow && "min-h-12 gap-3 border border-border bg-card px-3 text-foreground active:bg-accent/70",
             )}
           />
         }
       >
         <WenyouIcon id={themeIcons[preference]} className="size-5" />
-        <span className={cn("hidden text-sm font-medium", !compact && "xl:inline")}>外观</span>
+        {preferenceRow ? (
+          <>
+            <span className="flex-1 text-left">外观</span>
+            <span className="text-muted-foreground">{currentLabel}</span>
+            <WenyouIcon id="navigation.expand" className="size-4 text-muted-foreground" />
+          </>
+        ) : (
+          <span className={cn("hidden text-sm font-medium", !compact && "xl:inline")}>外观</span>
+        )}
       </Popover.Trigger>
       </Tooltip>
 

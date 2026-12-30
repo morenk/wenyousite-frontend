@@ -438,3 +438,26 @@ test("恢复确认期间切换目标后拒绝恢复，原结果不明请求不�
   expect(result.current.pendingCreate).toBeNull();
   expect(result.current.content).toBe("B当前草稿");
 });
+
+test("长回复仅在同账号同目标恢复光标，切换实际回复对象、重写正文或编辑原帖不借用", async () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => <ThreadReplyDraftsProvider accountId="作者"><ThreadComposerProvider threadId="主题">{children}</ThreadComposerProvider></ThreadReplyDraftsProvider>;
+  const first = renderHook(useThreadComposer, { wrapper });
+  await act(async () => { await first.result.current.open(replySession); });
+  const text = "长回复".repeat(1000);
+  const cursor = { position: 1880, documentSize: text.length + 2, markdownVersion: 5 };
+  act(() => first.result.current.setSessionContent(replySession.key, text, 0, cursor));
+  first.unmount();
+  const { result } = renderHook(useThreadComposer, { wrapper });
+  await act(async () => { await result.current.open(replySession); });
+  expect(result.current.session?.cursor).toMatchObject(cursor);
+  await act(async () => { await result.current.close(); });
+  await act(async () => { await result.current.open({ ...replySession, replyToPostId: "另一条回复" } as ThreadComposerSession); });
+  expect(result.current.content).toBe(text);
+  expect(result.current.session?.cursor).toBeUndefined();
+  act(() => result.current.setSessionContent(replySession.key, text, 0, cursor));
+  act(() => result.current.setContent("同长度".repeat(1000)));
+  await act(async () => { await result.current.open(editSession); });
+  expect(result.current.session?.cursor).toBeUndefined();
+  await act(async () => { await result.current.open(replySession); });
+  expect(result.current.session?.cursor).toBeUndefined();
+});

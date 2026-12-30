@@ -5,7 +5,8 @@
 import { useReadingViewer } from "@/components/layout/reading-viewer";
 import { PostBookmarkItem } from "@/components/user/post-bookmark-item";
 import { Menu } from "@/components/ui/menu";
-import { Copy, Ellipsis, Link2, Pencil, ShieldAlert, Trash2 } from "lucide-react";
+import type { AuthorShortcut } from "./author-shortcut";
+import { ListFilter, Copy, Ellipsis, Link2, Pencil, ShieldAlert, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { copyPlainText } from "@/lib/plain-text-clipboard";
@@ -28,6 +29,7 @@ interface PostActionsMenuProps {
   copyText: () => string;
   copyContentId?: string;
   copyHref: string;
+  shortcut?: AuthorShortcut;
   onEdit?: () => void;
   onDelete?: () => void;
   onPin?: () => void;
@@ -79,6 +81,7 @@ export function PostActionsMenu({
   copyText,
   copyContentId,
   copyHref,
+  shortcut,
   onEdit,
   onDelete,
   onPin,
@@ -134,6 +137,12 @@ export function PostActionsMenu({
               <Link2 className="size-4" aria-hidden="true" />
               复制链接
             </Menu.Item>
+            {shortcut ? (
+              <Menu.Item onClick={shortcut.select}>
+                <ListFilter className="size-4" aria-hidden="true" />
+                {shortcut.label}
+              </Menu.Item>
+            ) : null}
             {onEdit ? (
               <Menu.Item onClick={onEdit}>
                 <Pencil className="size-4" aria-hidden="true" />

@@ -17,7 +17,7 @@ function show(userId: string | undefined = "audio-user") {
   const ref = createRef<EditorSubmissionHandle>();
   const result = render(<QueryClientProvider client={new QueryClient()}><MilkdownProvider><MilkdownEditorHost
     initialValue="甲乙" ariaLabel="正文" minHeight={180} maxHeight={300} editorRef={ref}
-    audioUserId={userId} audioDraftKey="reply:audio-toolbar" markdownContractVersion={5}
+    userId={userId} audioDraftKey="reply:audio-toolbar" markdownContractVersion={5}
   /></MilkdownProvider></QueryClientProvider>);
   return { ...result, ref };
 }
