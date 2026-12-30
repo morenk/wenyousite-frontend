@@ -1,5 +1,7 @@
 "use client";
 
+import { WritingCount } from "@/components/shared/writing-count";
+import { writingLength } from "@/lib/writing-length";
 import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
@@ -120,11 +122,11 @@ export function MomentDetailView({ momentId, onDeleted }: { momentId: string; on
   };
   const saveEdit = async () => {
     const title = editTitle.trim();
-    if (Array.from(title).length < 2 || Array.from(title).length > 40) {
+    if (writingLength(title) < 2 || writingLength(title) > 40) {
       toast.error("标题需要 2～40 个字");
       return;
     }
-    if (Array.from(editContent).length > 1000) {
+    if (writingLength(editContent) > 1000) {
       toast.error("正文最多 1000 个字");
       return;
     }
@@ -191,6 +193,7 @@ export function MomentDetailView({ momentId, onDeleted }: { momentId: string; on
         {editing ? (
           <div className="mt-4 space-y-3 rounded-[var(--radius-card)] bg-background/75 p-4">
             <Input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} aria-label="动态标题" />
+            <WritingCount value={editTitle.trim()} limit={40} label="标题" />
             <InternalReferenceEditor
               ref={editContentRef}
               value={editContent}
@@ -209,7 +212,7 @@ export function MomentDetailView({ momentId, onDeleted }: { momentId: string; on
                   onInsert={insertEditReference}
                   className="text-muted-foreground"
                 />
-                <span className="font-utility text-xs text-muted-foreground">{Array.from(editTitle).length}/40 · {Array.from(editContent).length}/1000</span>
+                <WritingCount value={editContent} limit={1000} />
               </div>
               <div className="flex gap-1">
                 <Button variant="ghost" size="sm" onClick={() => setEditing(false)} disabled={update.isPending}>取消</Button>

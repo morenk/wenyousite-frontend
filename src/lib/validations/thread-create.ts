@@ -1,5 +1,6 @@
 /** 主题帖创建/编辑表单校验 schema */
 
+import { BODY_LIMIT, writingLength } from "@/lib/writing-length";
 import { TAG_NAME_PATTERN, TAG_NAME_MESSAGE } from "@/lib/tag-name";
 import { z } from "zod";
 import { hasVisibleMarkdownContent } from "@/lib/markdown";
@@ -7,7 +8,7 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown";
 export const threadCreateSchema = z.object({
   title: z
     .string()
-    .refine((value) => Array.from(value).length <= 100, "标题最多 100 个字符")
+    .refine((value) => writingLength(value.trim()) <= 100, "标题最多 100 个字符")
     .optional(),
   category: z.string().trim().min(1, "请选择分区").optional(),
   visibility: z.enum(["PUBLIC", "PRIVATE"], {
@@ -20,11 +21,11 @@ export const threadCreateSchema = z.object({
   subthreadTitle: z
     .string()
     .min(1, "请输入子贴标题")
-    .refine((value) => Array.from(value).length <= 100, "子贴标题最多 100 个字符")
+    .refine((value) => writingLength(value) <= 100, "子贴标题最多 100 个字符")
     .optional(),
   content: z
     .string()
-    .refine((value) => Array.from(value).length <= 10000, "正文最多 10000 个字符")
+    .refine((value) => writingLength(value) <= BODY_LIMIT, "正文最多 10000 个字符")
     .optional(),
 });
 

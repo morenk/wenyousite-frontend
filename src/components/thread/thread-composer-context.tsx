@@ -2,6 +2,7 @@
 
 "use client";
 
+import type { EditorCursor } from "@/components/editor/use-editor-submission";
 import { ThreadReplyDraftStore, hashReplyIdentity } from "./thread-reply-draft-store";
 import type { PublicationIdentitySelection } from "@/components/thread/use-thread-identity-submission";
 import type { CreatePostArgs } from "@/api/hooks/use-create-post";
@@ -23,6 +24,16 @@ import type { ThreadComposerSession, ReplyDraft } from "./thread-composer-types"
 export type { ThreadComposerSession, CreateFloorComposerSession, ReplyComposerSession, EditComposerSession, ReplyDraft } from "./thread-composer-types";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/confirm-provider";
+
+function cursorTarget(session: ThreadComposerSession) {
+  return JSON.stringify([session.type, session.key, session.subthreadId,
+    ...(session.type === "reply" ? [session.parentPostId, session.replyToPostId] : [])]);
+}
+
+function matchingCursor(draft: ReplyDraft, target: ThreadComposerSession) {
+  const cursor = draft.session.cursor;
+  if (cursor?.target === cursorTarget(target)) return cursor;
+}
 
 interface CloseOptions {
   /** 外部点击只关闭其观察到的会话，不能关闭随后切换的新目标。 */
@@ -48,7 +59,7 @@ interface ThreadComposerContextValue {
   open: (session: ThreadComposerSession) => Promise<boolean>;
   close: (options?: CloseOptions) => Promise<boolean>;
   setContent: (content: string) => void;
-  setSessionContent: (key: string, content: string, recovery?: number) => void;
+  setSessionContent: (key: string, content: string, recovery?: number, cursor?: EditorCursor) => void;
   setSessionMediaAudios: (key: string, mediaAudios: readonly MarkdownMediaAudio[] | undefined, recovery?: number) => void;
   setSessionMediaDisplays: (key: string, mediaDisplays: readonly MarkdownMediaDisplay[] | undefined, recovery?: number) => void;
   setPending: (pending: boolean) => void;
@@ -144,15 +155,18 @@ function ThreadComposerScope({ children, threadId, drafts }: { children: ReactNo
     window.addEventListener("beforeunload", protectPending);
     return () => window.removeEventListener("beforeunload", protectPending);
   }, [pendingCreate]);
-  const setContent = useCallback((next: string) => {
+  const setContent = useCallback((next: string, cursor?: EditorCursor) => {
+    // 位置与这次同步的正文一起写入同一条 revision，不在 React 会话中逐键触发重渲染。
+    const session = live.current.session;
+    if (session && session.type !== "edit") live.current.session = { ...session, cursor: cursor && { ...cursor, target: cursorTarget(session) } };
     live.current.content = next;
     live.current.unsynchronized = false;
     updateContent(next);
     saveReplyDraft();
   }, [saveReplyDraft]);
-  const setSessionContent = useCallback((key: string, next: string, recovery?: number) => {
+  const setSessionContent = useCallback((key: string, next: string, recovery?: number, cursor?: EditorCursor) => {
     if (recovery !== undefined && recovery !== recoveryRef.current) return;
-    if (live.current.active && live.current.session?.key === key) setContent(next);
+    if (live.current.active && live.current.session?.key === key) setContent(next, cursor);
   }, [setContent]);
   const setSessionMediaDisplays = useCallback((key: string, mediaDisplays: readonly MarkdownMediaDisplay[] | undefined, recovery?: number) => {
     if (recovery !== undefined && recovery !== recoveryRef.current) return;
@@ -240,7 +254,7 @@ function ThreadComposerScope({ children, threadId, drafts }: { children: ReactNo
     const adopted = store.adoptAlternative(threadId ?? "", candidate!.revision);
     if (!adopted) { toast.error("另一份草稿已变化，请重新恢复"); return false; }
     recoveryRef.current++;
-    const nextSession = { ...current.session, mediaDisplays: alternative.session.mediaDisplays, mediaAudios: alternative.session.mediaAudios, diceRolls: alternative.session.diceRolls };
+    const nextSession = { ...current.session, cursor: matchingCursor(adopted, current.session), mediaDisplays: alternative.session.mediaDisplays, mediaAudios: alternative.session.mediaAudios, diceRolls: alternative.session.diceRolls };
     current.session = nextSession;
     current.content = alternative.content;
     current.pendingCreate = alternative.pendingCreate;
@@ -293,6 +307,7 @@ function ThreadComposerScope({ children, threadId, drafts }: { children: ReactNo
     const draft = nextSession.type === "edit" ? undefined : drafts.get(threadId ?? "");
     const restoredSession = draft ? {
       ...nextSession,
+      cursor: matchingCursor(draft, nextSession),
       mediaDisplays: draft.session.mediaDisplays,
       mediaAudios: draft.session.mediaAudios,
       diceRolls: draft.session.diceRolls,

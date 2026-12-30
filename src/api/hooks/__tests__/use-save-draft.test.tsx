@@ -56,7 +56,8 @@ describe("useSaveDraft", () => {
     expect(mockPOST).not.toHaveBeenCalled();
     expect(mockPATCH).not.toHaveBeenCalled();
     await result.current.mutateAsync(args(10000));
-    expect(mode === "create" ? mockPOST : mockPATCH).toHaveBeenCalledTimes(1);
+    await result.current.mutateAsync({ ...args(0), content: "☀️".repeat(10000) });
+    expect(mode === "create" ? mockPOST : mockPATCH).toHaveBeenCalledTimes(2);
   });
 
   test("已有草稿按稳定 ID 和 version 使用 PATCH，绝不再由 POST 覆盖槽位", async () => {

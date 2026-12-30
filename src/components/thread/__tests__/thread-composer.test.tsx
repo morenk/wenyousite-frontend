@@ -1,6 +1,7 @@
 /** ThreadComposer 测试：按需挂载唯一编辑器并统一创建、回复与编辑提交 */
 
 import { useState } from "react";
+import type { MilkdownEditorProps } from "@/components/editor/milkdown-editor";
 import { webcrypto } from "node:crypto";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   identityEnabled: true,
   identityEligible: true,
   deferChange: false,
+  normalizedEdit: false,
   uploadPending: false,
   prepare: vi.fn(),
   requireConfirmation: vi.fn(),
@@ -64,8 +66,17 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/components/editor/milkdown-editor", async () => {
   const { withEditorSubmission } = await import("@/test/editor-submission-double");
-  return ({
-  MilkdownEditor: withEditorSubmission(({
+  const { useImperativeHandle } = await import("react");
+  // 原帖经富文本编解码后标记可能不同；没有用户输入时不能因此触发放弃修改确认。
+  function UnchangedEdit({ editorRef }: MilkdownEditorProps) {
+    useImperativeHandle(editorRef, () => ({
+      canClose: () => true,
+      flush: () => "原回复\n",
+      getCursor: () => ({ position: 1, documentSize: 5, markdownVersion: 6 }),
+    }));
+    return <div data-testid="milkdown-editor">原回复</div>;
+  }
+  const Editor = withEditorSubmission(({
     defaultValue,
     onChange,
     onSyncErrorChange,
@@ -89,8 +100,10 @@ vi.mock("@/components/editor/milkdown-editor", async () => {
     <button onClick={() => onSyncErrorChange?.(true)}>模拟同步失败</button>
     <button onClick={() => onSyncErrorChange?.(false)}>模拟同步恢复</button>
     </>
-  ), { deferChange: () => mocks.deferChange }),
-});
+  ), { deferChange: () => mocks.deferChange });
+  return { MilkdownEditor: (props: MilkdownEditorProps) =>
+    mocks.normalizedEdit ? <UnchangedEdit {...props} /> : <Editor {...props} /> };
+
 });
 
 const sessions: Record<string, ThreadComposerSession> = {
@@ -396,7 +409,7 @@ test("40011保留正文并要求确认，明确失败后使用新UUID；编辑�
     mocks.create.mockReset().mockResolvedValue({ id: "created-post" });
     mocks.update.mockReset().mockResolvedValue({});
     mocks.identityEnabled = true; mocks.identityEligible = true;
-    mocks.rp = false; mocks.deferChange = false; mocks.uploadPending = false; mocks.prepare.mockResolvedValue(undefined);
+    mocks.rp = false; mocks.deferChange = false; mocks.normalizedEdit = false; mocks.uploadPending = false; mocks.prepare.mockResolvedValue(undefined);
     vi.stubGlobal("confirm", vi.fn(() => true));
     vi.stubGlobal("crypto", { subtle: webcrypto.subtle, randomUUID: vi.fn(() => REQUEST_ID) });
   });
@@ -558,6 +571,18 @@ test("40011保留正文并要求确认，明确失败后使用新UUID；编辑�
     expect(queryClient.getQueryData(["thread", "thread-1", "viewer", "u1"])).toBeUndefined();
     expect(queryClient.getQueryData(["floors", "subthread-1"])).toBeUndefined();
     expect(mocks.error).toHaveBeenCalledWith("内容已删除或当前无法访问");
+  });
+
+  test("关闭未改动的原帖不借回复光标同步改写正文或触发放弃确认", async () => {
+    mocks.normalizedEdit = true;
+    vi.mocked(confirm).mockReturnValue(false);
+    renderHarness();
+    await userEvent.click(screen.getByRole("button", { name: "编辑入口" }));
+    expect(screen.getByTestId("milkdown-editor")).toBeInTheDocument();
+    await userEvent.click(document.body);
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId("milkdown-editor")).not.toBeInTheDocument());
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   test("编辑楼中楼回填原文并使用乐观锁保存", async () => {

@@ -1,3 +1,4 @@
+import type { EditorCursor } from "@/components/editor/use-editor-submission";
 import type { PublicationIdentitySelection } from "./use-thread-identity-submission";
 import type { CreatePostArgs } from "@/api/hooks/use-create-post";
 import type { MarkdownMediaAudio } from "@/lib/markdown-audio";
@@ -10,6 +11,7 @@ interface BaseComposerSession {
   subthreadId: string;
   label: string;
   initialContent: string;
+  cursor?: EditorCursor & { target: string };
   mediaDisplays?: readonly MarkdownMediaDisplay[];
   mediaAudios?: readonly MarkdownMediaAudio[];
   diceRolls?: InlineDiceRoll[];

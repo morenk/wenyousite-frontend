@@ -1,5 +1,7 @@
 "use client";
 
+import { WritingCount } from "@/components/shared/writing-count";
+import { writingLength } from "@/lib/writing-length";
 import { useUploadOperation } from "@/hooks/use-upload-operation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, ArrowRight, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
@@ -41,8 +43,8 @@ import {
 import { cn } from "@/lib/utils";
 
 const schema = z.object({
-  title: z.string().trim().refine((value) => Array.from(value).length >= 2, "标题至少 2 个字").refine((value) => Array.from(value).length <= 40, "标题最多 40 个字"),
-  content: z.string().refine((value) => Array.from(value).length <= 1000, "正文最多 1000 个字"),
+  title: z.string().trim().refine((value) => writingLength(value) >= 2, "标题至少 2 个字").refine((value) => writingLength(value) <= 40, "标题最多 40 个字"),
+  content: z.string().refine((value) => writingLength(value) <= 1000, "正文最多 1000 个字"),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -54,7 +56,11 @@ interface MomentComposerProps {
   onClose: () => void;
 }
 
-export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
+export function MomentComposer(props: MomentComposerProps) {
+  return <UserMomentComposer key={props.userId} {...props} />;
+}
+
+function UserMomentComposer({ open, userId, onClose }: MomentComposerProps) {
   const router = useRouter();
   const pathname = usePathname();
   const createMoment = useCreateMoment();
@@ -70,6 +76,7 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
   const compressedFilesRef = useRef(new Map<string, File>());
   const uploadedMediaIdsRef = useRef(new Map<string, string>());
   const publishRef = useRef<{ signature: string; requestId: string; mediaIds: string[] } | null>(null);
+  const [failedImages, setFailedImages] = useState<string[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [images, setImages] = useState<LocalImage[]>([]);
   const [coverFileId, setCoverFileId] = useState<string | null>(null);
@@ -187,13 +194,13 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
     });
     setImages((current) => [...current, ...added]);
     setCoverFileId((current) => current ?? added[0]?.id ?? null);
-    publishRef.current = null;
   };
 
   const removeImage = (id: string) => {
     if (upload.isPending()) return;
     compressedFilesRef.current.delete(id);
     uploadedMediaIdsRef.current.delete(id);
+    setFailedImages(current => current.filter(item => item !== id));
     setImages((current) => {
       const target = current.find((image) => image.id === id);
       if (target) { URL.revokeObjectURL(target.previewUrl); previewUrls.current.delete(target.previewUrl); }
@@ -201,7 +208,6 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
       setCoverFileId((cover) => cover === id ? next[0]?.id ?? null : cover);
       return next;
     });
-    publishRef.current = null;
   };
 
   const moveImage = (index: number, direction: -1 | 1) => {
@@ -213,7 +219,6 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
-    publishRef.current = null;
   };
 
   const clearDraft = async () => {
@@ -222,6 +227,7 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
     setCoverFileId(null);
     compressedFilesRef.current.clear();
     uploadedMediaIdsRef.current.clear();
+    setFailedImages([]);
     reset({ title: "", content: "" });
     publishRef.current = null;
     await deleteMomentDraft(userId).catch(() => undefined);
@@ -246,48 +252,62 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
       if (!(await confirmPublicInvite(values.content)) || !operation.isCurrent()) return;
       if (!request) {
         const mediaIds: string[] = [];
+        const failed: string[] = [];
+        let firstError: unknown;
+        setFailedImages([]);
         for (let index = 0; index < images.length; index += 1) {
           if (!operation.isCurrent()) return;
-          const position = `第 ${index + 1}/${images.length} 张图片`;
-          setActiveImagePosition(position);
+          const position = (index + 1) + "/" + images.length;
           const image = images[index];
           const existingMediaId = uploadedMediaIdsRef.current.get(image.id);
           if (existingMediaId) {
             mediaIds.push(existingMediaId);
             continue;
           }
-          let uploadFile = compressedFilesRef.current.get(image.id);
-          if (!uploadFile) {
-            setImageUploadProgress(null);
-            setUploadProgress(`正在准备${position}`);
-            uploadFile = await compressMomentImage(image.file, {
+          setActiveImagePosition(position);
+          setImageUploadProgress(null);
+          setUploadProgress(position);
+          try {
+            let uploadFile = compressedFilesRef.current.get(image.id);
+            if (!uploadFile) {
+              setUploadProgress(`正在准备${position}`);
+              uploadFile = await compressMomentImage(image.file, {
+                signal: operation.signal,
+              });
+              if (!operation.isCurrent()) return;
+              compressedFilesRef.current.set(image.id, uploadFile);
+            }
+            operation.setPhase("uploading");
+            const uploaded = await uploadImageFile(uploadFile, {
               signal: operation.signal,
+              purpose: "MOMENT",
+              clientNormalized: true,
+              onStage: (stage) => {
+                if (!operation.isCurrent()) return;
+                if (stage === "preparing") setUploadProgress(`正在准备${position}`);
+                if (stage === "uploading") setUploadProgress(`正在上传${position}`);
+                if (stage === "processing") setUploadProgress(`正在处理${position}`);
+              },
+              onProgress: (progress) => {
+                if (!operation.isCurrent()) return;
+                setImageUploadProgress(progress);
+                if (progress.stage === "uploading" && progress.percent !== null) {
+                  setUploadProgress(`正在上传${position} · ${progress.percent}%`);
+                }
+              },
             });
             if (!operation.isCurrent()) return;
-            compressedFilesRef.current.set(image.id, uploadFile);
+            mediaIds.push(uploaded.mediaId);
+            uploadedMediaIdsRef.current.set(image.id, uploaded.mediaId);
+          } catch (error) {
+            if (!operation.isCurrent() || isUploadAbortError(error)) throw error;
+            firstError ??= error;
+            failed.push(image.id);
           }
-          operation.setPhase("uploading");
-          const uploaded = await uploadImageFile(uploadFile, {
-            signal: operation.signal,
-            purpose: "MOMENT",
-            clientNormalized: true,
-            onStage: (stage) => {
-              if (!operation.isCurrent()) return;
-              if (stage === "preparing") setUploadProgress(`正在准备${position}`);
-              if (stage === "uploading") setUploadProgress(`正在上传${position}`);
-              if (stage === "processing") setUploadProgress(`正在处理${position}`);
-            },
-            onProgress: (progress) => {
-              if (!operation.isCurrent()) return;
-              setImageUploadProgress(progress);
-              if (progress.stage === "uploading" && progress.percent !== null) {
-                setUploadProgress(`正在上传${position} · ${progress.percent}%`);
-              }
-            },
-          });
-          if (!operation.isCurrent()) return;
-          mediaIds.push(uploaded.mediaId);
-          uploadedMediaIdsRef.current.set(image.id, uploaded.mediaId);
+        }
+        if (failed.length) {
+          setFailedImages(failed);
+          throw firstError;
         }
         if (!operation.isCurrent()) return;
         request = { signature, requestId: crypto.randomUUID(), mediaIds };
@@ -315,6 +335,7 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
       setCoverFileId(null);
       compressedFilesRef.current.clear();
       uploadedMediaIdsRef.current.clear();
+      setFailedImages([]);
       publishRef.current = null;
       toast.success("动态已发布");
       onClose();
@@ -387,8 +408,8 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
           <div data-slot="moment-composer-scroll" className="moment-composer-scroll min-h-0 space-y-5 overflow-y-auto overscroll-contain px-6 pb-5">
             <div className="space-y-1.5">
               <Label htmlFor="moment-title">标题</Label>
-              <Input id="moment-title" placeholder="写下这条动态想说的事" aria-invalid={!!errors.title} {...register("title")} />
-              <div className="flex justify-between text-xs"><span className="text-destructive">{errors.title?.message}</span><span className="font-utility text-muted-foreground">{Array.from(title).length}/40</span></div>
+              <Input id="moment-title" readOnly={pending} placeholder="写下这条动态想说的事" aria-invalid={!!errors.title} {...register("title")} />
+              <div className="flex justify-between text-xs"><span className="text-destructive">{errors.title?.message}</span><WritingCount value={title.trim()} limit={40} showCount /></div>
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
@@ -420,7 +441,7 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
                   />
                 )}
               />
-              <div className="flex justify-between text-xs"><span className="text-destructive">{errors.content?.message}</span><span className="font-utility text-muted-foreground">{Array.from(content).length}/1000</span></div>
+              <div className="flex justify-between text-xs"><span className="text-destructive">{errors.content?.message}</span><WritingCount value={content} limit={1000} showCount /></div>
             </div>
 
             <details onToggle={(event) => setPreviewOpen(event.currentTarget.open)} className="rounded-[var(--radius-control)] bg-muted/50 px-3 md:hidden"><summary className="cursor-pointer py-3 text-sm text-muted-foreground">封面预览</summary><div className="mx-auto w-36 pb-3 [&_p]:text-base [&_.moment-text-cover]:p-3">{previewOpen ? coverPreview : null}</div></details>
@@ -439,6 +460,7 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
                       <div className="flex"><Button type="button" variant="ghost" size="icon-compact" className="text-background hover:bg-background/15 hover:text-background disabled:bg-transparent" disabled={pending || index === 0} onClick={() => moveImage(index, -1)} aria-label="向前移动"><ArrowLeft className="size-3.5" /></Button><Button type="button" variant="ghost" size="icon-compact" className="text-background hover:bg-background/15 hover:text-background disabled:bg-transparent" disabled={pending || index === images.length - 1} onClick={() => moveImage(index, 1)} aria-label="向后移动"><ArrowRight className="size-3.5" /></Button></div>
                       <Button type="button" variant="ghost" size="icon-compact" className="text-background hover:bg-background/15 hover:text-background" disabled={pending} onClick={() => removeImage(image.id)} aria-label="删除图片"><Trash2 className="size-3.5" /></Button>
                     </div>
+                    {failedImages.includes(image.id) && <span className="absolute right-2 top-2 rounded-full bg-background px-2 py-0.5 text-xs text-destructive">上传失败</span>}
                     {coverFileId === image.id ? <span className="absolute left-2 top-2 rounded-full bg-brand-strong px-2 py-0.5 text-[0.6875rem] font-bold text-background">封面</span> : null}
                   </div>
                 ))}
@@ -462,12 +484,17 @@ export function MomentComposer({ open, userId, onClose }: MomentComposerProps) {
                 label={imageUploadProgress.stage === "processing"
                   ? `${activeImagePosition ?? "图片"}已上传，正在处理`
                   : `${activeImagePosition ?? "图片"}${imageUploadProgress.stage === "preparing" ? "正在准备" : "正在上传"}`}
-                className="mx-auto w-full max-w-sm"
+                className="mx-auto w-full max-w-sm max-sm:col-span-full max-sm:row-start-1"
                 compact
               />
+            ) : failedImages.length > 0 && !pending ? (
+              <span role="status" className="text-center text-xs text-destructive">{failedImages.length}/{images.length} 张失败</span>
             ) : <span />}
-            <Button type="submit" variant="ghost" disabled={pending} className="min-w-28 text-brand-strong">
-              {pending ? <><Loader2 className="animate-spin" />{uploadProgress ?? "发布中"}</> : "发布动态"}
+            <Button type="submit" variant="ghost" disabled={pending} className="col-start-3 min-w-24 text-brand-strong">
+              {pending ? <><Loader2 className="animate-spin" />
+                <span role="status" className={cn(activeImagePosition && !isPublishing && "sr-only")}>{uploadProgress ?? "发布中"}</span>
+                {activeImagePosition && !isPublishing && <span aria-hidden="true">{activeImagePosition}</span>}
+              </> : failedImages.length ? "重试失败项并发布" : "发布动态"}
             </Button>
           </footer>
         </form>

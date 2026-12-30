@@ -2,6 +2,7 @@
 
 "use client";
 
+import { WritingCount } from "@/components/shared/writing-count";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -163,7 +164,7 @@ export function ManagementPanel({
                 <div className="rounded-[var(--radius-panel)] border border-border bg-muted/20 p-4">
                   <div className="grid grid-cols-[minmax(0,1fr)_15rem] gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="management-subthread-title">子贴标题</Label>
+                      <div className="flex justify-between gap-2"><Label htmlFor="management-subthread-title">子贴标题</Label><WritingCount value={controller.title.trim()} limit={100} /></div>
                       <Input
                         id="management-subthread-title"
                         value={controller.title}

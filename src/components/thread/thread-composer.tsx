@@ -89,26 +89,36 @@ function ThreadComposer({ mentionIdentities, resizeEdge }: { mentionIdentities?:
   }, [session?.key]);
 
   const sessionKey = session?.key;
+  const isEdit = session?.type === "edit";
   const editorHandle = editor.editorRef;
   useLayoutEffect(() => () => {
     // 路由卸载前同步最后一个快照；旧目标的迟到回调不能覆盖已切换的编辑会话。
     if (!sessionKey || editorHandle.current?.isComposing?.()) return;
     const snapshot = editorHandle.current?.flush();
     if (snapshot !== null && snapshot !== undefined) {
-      setSessionContent(sessionKey, snapshot, localDraftRecovery);
+      setSessionContent(sessionKey, snapshot, localDraftRecovery, isEdit ? undefined : editorHandle.current?.getCursor?.());
       setSessionMediaDisplays(sessionKey, editorHandle.current?.getMediaDisplays?.(), localDraftRecovery);
       setSessionMediaAudios(sessionKey, editorHandle.current?.getMediaAudios?.(), localDraftRecovery);
     }
-  }, [editorHandle, sessionKey, localDraftRecovery, setSessionContent, setSessionMediaDisplays, setSessionMediaAudios]);
+  }, [editorHandle, sessionKey, isEdit, localDraftRecovery, setSessionContent, setSessionMediaDisplays, setSessionMediaAudios]);
 
   const canClose = editor.canClose;
   useEffect(() => registerCloseGuard(() => {
     if (createRequestRef.current) { toast.error("发表结果尚未确认，请先重试确认发表"); return false; }
     if (uploadImage.isPending) { toast.error("图片正在上传，请完成或取消上传后重试"); return false; }
     const allowed = canClose();
-    if (allowed && sessionKey) { setSessionMediaDisplays(sessionKey, editorHandle.current?.getMediaDisplays?.(), localDraftRecovery); setSessionMediaAudios(sessionKey, editorHandle.current?.getMediaAudios?.(), localDraftRecovery); }
+    if (allowed && sessionKey) {
+      const handle = editorHandle.current;
+      // 只有未发表的回复需要同步光标。原帖即时编码与原始语法可能不同，不能把规范化误判为修改。
+      if (!isEdit && handle?.getCursor) {
+        const snapshot = handle.flush();
+        if (snapshot !== null) setSessionContent(sessionKey, snapshot, localDraftRecovery, handle.getCursor());
+      }
+      setSessionMediaDisplays(sessionKey, handle?.getMediaDisplays?.(), localDraftRecovery);
+      setSessionMediaAudios(sessionKey, handle?.getMediaAudios?.(), localDraftRecovery);
+    }
     return allowed;
-  }), [canClose, editorHandle, registerCloseGuard, sessionKey, localDraftRecovery, setSessionMediaDisplays, setSessionMediaAudios, uploadImage.isPending]);
+  }), [canClose, editorHandle, registerCloseGuard, sessionKey, isEdit, localDraftRecovery, setSessionContent, setSessionMediaDisplays, setSessionMediaAudios, uploadImage.isPending]);
   useEffect(() => { setEditorValid(!editor.invalid); }, [editor.invalid, setEditorValid]);
 
   const dismiss = useCallback(() => close({ sessionKey }), [close, sessionKey]);
@@ -116,7 +126,6 @@ function ThreadComposer({ mentionIdentities, resizeEdge }: { mentionIdentities?:
 
   if (!session) return null;
 
-  const isEdit = session.type === "edit";
   const isReply = session.type === "reply";
   const submitLabel = uncertain ? "重试确认发表" : isEdit ? "保存修改" : isReply ? "回复" : "发布";
   const busy = pending || uploadImage.isPending;
@@ -234,9 +243,10 @@ function ThreadComposer({ mentionIdentities, resizeEdge }: { mentionIdentities?:
         onValidityChange={editor.onValidityChange}
         key={session.key}
         defaultValue={initialContent}
+        initialCursor={isEdit ? undefined : session.cursor}
         mediaDisplays={session.mediaDisplays}
         mediaAudios={session.mediaAudios}
-        onChange={(value) => { editor.onSynchronized(); setSessionContent(session.key, value, localDraftRecovery); setSessionMediaDisplays(session.key, editorHandle.current?.getMediaDisplays?.(), localDraftRecovery); setSessionMediaAudios(session.key, editorHandle.current?.getMediaAudios?.(), localDraftRecovery); }}
+        onChange={(value) => { editor.onSynchronized(); setSessionContent(session.key, value, localDraftRecovery, isEdit ? undefined : editorHandle.current?.getCursor?.(value)); setSessionMediaDisplays(session.key, editorHandle.current?.getMediaDisplays?.(), localDraftRecovery); setSessionMediaAudios(session.key, editorHandle.current?.getMediaAudios?.(), localDraftRecovery); }}
         onDocumentChange={() => { editor.onDocumentChange(); onDocumentChange(localDraftRecovery); }}
         onUploadImage={handleUploadImage}
         placeholder={isReply ? "输入回复内容…" : isEdit ? "编辑正文内容…" : "输入正文内容…"}
