@@ -73,9 +73,17 @@ describe("GuestOnly", () => {
     },
   );
 
-  test("非登录访客页忽略 next 并回首页", async () => {
+  test("切换到注册仍保留原始站内目标", async () => {
     mockUseAuth.mockReturnValue({ user: { id: "u1" }, isInitialized: true });
     mockUsePathname.mockReturnValue("/register");
+    mockGetNext.mockReturnValue("/notifications?type=reply#inbox");
+    render(<GuestOnly><div>访客内容</div></GuestOnly>);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/notifications?type=reply#inbox"));
+  });
+
+  test("找回密码页忽略 next 并回首页", async () => {
+    mockUseAuth.mockReturnValue({ user: { id: "u1" }, isInitialized: true });
+    mockUsePathname.mockReturnValue("/forgot-password");
     mockGetNext.mockReturnValue("/threads/t1");
     render(<GuestOnly><div>访客内容</div></GuestOnly>);
 

@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { useLoginRedirect } from "@/hooks/use-login-redirect";
-import { buildLoginHref, safeLoginNextPath } from "@/lib/login-redirect";
+import { buildAuthHref, buildLoginHref, safeLoginNextPath } from "@/lib/login-redirect";
 
 describe("登录跳转", () => {
   beforeEach(() => {
@@ -26,11 +26,12 @@ describe("登录跳转", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  test.each(["https://evil.example", "//evil.example", "/\\evil.example", ""])(
+  test.each(["https://evil.example", "//evil.example", "/\\evil.example", "/\t/invalid.example", "/\n/invalid.example", ""])(
     "拒绝不安全返回路径 %s",
     (next) => {
       expect(safeLoginNextPath(next)).toBe("/");
       expect(buildLoginHref(next)).toBe("/login?next=%2F");
+      expect(buildAuthHref("/register", next)).toBe("/register");
     },
   );
 

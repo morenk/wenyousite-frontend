@@ -57,8 +57,14 @@ test("软键盘与视口平移更新浮动输入边界；失焦恢复主导航",
 test("不支持浏览器安装事件时由用户展开简短手动操作，安装后隐藏", () => {
   render(<PwaInstall />);
   expect(screen.queryByRole("status")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "添加到主屏幕" }));
+  const button = screen.getByRole("button", { name: "添加到主屏幕" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("status")).toHaveTextContent("Safari");
+  fireEvent.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("status")).toBeNull();
   act(() => { window.dispatchEvent(new Event("appinstalled")); });
   expect(screen.queryByRole("button")).toBeNull();
 });

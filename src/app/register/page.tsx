@@ -4,7 +4,8 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { AuthSwitch, authActionClass, authCompactClass } from "@/components/auth/auth-actions";
+import { useAuthNext } from "@/components/auth/guest-only";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -31,6 +32,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const next = useAuthNext();
   const { setAuth } = useAuth();
   const [step, setStep] = useState<"email" | "register">("email");
   const [email, setEmail] = useState("");
@@ -48,6 +50,7 @@ export default function RegisterPage() {
   });
 
   const handleSendCode = async () => {
+    if (sending || countdown > 0 || registerMutation.isPending) return;
     const inputEmail = emailRef.current?.value || email;
     if (!inputEmail) {
       toast.error("请先输入邮箱");
@@ -107,7 +110,7 @@ export default function RegisterPage() {
       if (result.code === 0) {
         setAuth(result.data.user, result.data.accessToken);
         toast.success("注册成功");
-        router.replace("/");
+        router.replace(next);
       }
     } catch (error: unknown) {
       const err = getApiError(error);
@@ -124,17 +127,7 @@ export default function RegisterPage() {
   return (
     <AuthPageShell
       title="注册温油站"
-      footer={(
-        <p className="text-sm text-muted-foreground">
-          已有账号？{" "}
-          <Link
-            href="/login"
-            className="font-medium text-brand-strong hover:underline underline-offset-2"
-          >
-            去登录
-          </Link>
-        </p>
-      )}
+      footer={<AuthSwitch next={next} />}
     >
       {step === "email" ? (
         <div className="flex flex-col gap-4">
@@ -144,10 +137,11 @@ export default function RegisterPage() {
                     {...controlProps}
                     ref={emailRef}
                     type="email"
-                    placeholder="your@email.com"
+                    placeholder="输入邮箱"
                     autoComplete="email"
+                    readOnly={sending}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") handleSendCode();
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) void handleSendCode();
                     }}
                   />
             )}
@@ -161,7 +155,7 @@ export default function RegisterPage() {
             initialLabel="获取验证码"
             variant="default"
             size="lg"
-            className="w-full"
+            className={authActionClass}
           />
         </div>
           ) : (
@@ -173,15 +167,15 @@ export default function RegisterPage() {
                   <span className="text-sm font-medium">邮箱</span>
                   <Button
                     type="button"
-                    variant="link"
-                    size="xs"
+                    variant="outline"
                     onClick={handleChangeEmail}
-                    className="h-auto p-0"
+                    disabled={registerMutation.isPending || sending}
+                    className={authCompactClass}
                   >
                     换个邮箱
                   </Button>
                 </div>
-                <p className="text-sm text-muted-foreground">{email}</p>
+                <p className="-mt-2 text-sm break-all text-muted-foreground">{email}</p>
 
                 <FormField
                   id="code"
@@ -192,9 +186,8 @@ export default function RegisterPage() {
                       sending={sending}
                       sent
                       onSend={handleSendCode}
-                      variant="link"
-                      size="xs"
-                      className="h-auto p-0 align-baseline"
+                      disabled={registerMutation.isPending}
+                      className={authCompactClass}
                     />
                   )}
                   error={errors.code?.message}
@@ -247,7 +240,7 @@ export default function RegisterPage() {
                 <Button
                   type="submit"
                   size="lg"
-                  className="w-full"
+                  className={authActionClass}
                   pending={registerMutation.isPending}
                   pendingLabel="注册中..."
                 >

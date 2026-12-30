@@ -15,12 +15,13 @@ const unavailableMessages = {
 };
 
 export function AppDownloadEntry({ variant = "menu", onAction }: {
-  variant?: "menu" | "dialog";
+  variant?: "menu" | "dialog" | "preferences";
   onAction?: () => void;
 }) {
   const { query, phase, attempted, pending, waiting, fileError, handedOff, download, retry } = useAppDownloadContext();
   const statusId = useId();
   const isDialog = variant === "dialog";
+  const inPreferences = variant === "preferences";
   const retryInDialog = isDialog && attempted;
   const error = fileError || query.error;
   const dailyLimit = error instanceof AppDownloadError && error.status === 429
@@ -43,8 +44,8 @@ export function AppDownloadEntry({ variant = "menu", onAction }: {
     if (waiting && !dailyLimit) message = `${message ?? "暂时无法下载。"}等待结束后可重试。`;
   }
   // 全局控件使用 font: inherit；菜单和对话框分别从局部容器继承文字层级。
-  return <div data-slot="app-download-entry" className={cn("text-sm", isDialog ? "font-bold" : "mt-2 border-t border-border pt-1 font-normal")}>
-    <Button type="button" variant={isDialog ? "default" : "ghost"}
+  return <div data-slot="app-download-entry" className={cn("text-sm", isDialog && "font-bold", variant === "menu" && "mt-2 border-t border-border pt-1 font-normal")}>
+    <Button type="button" variant={isDialog ? "default" : inPreferences ? "outline" : "ghost"}
       onClick={(event) => {
         // 原位切换为重试后，双击的后续 click 不代表再次传输的意图。
         if (isDialog && event.detail > 1) return;
@@ -56,12 +57,17 @@ export function AppDownloadEntry({ variant = "menu", onAction }: {
       }} pending={pending}
       pendingLabel={phase === "preflight" ? "正在确认下载…" : "正在获取版本…"}
       disabled={waiting || (!isDialog && attempted)} aria-describedby={message ? statusId : undefined}
-      className={cn("w-full", !isDialog && "justify-start gap-3 px-2.5 font-normal text-muted-foreground")}>
-      <WenyouIcon id="action.download" className="size-4.5" />{retryInDialog ? "重试下载" : "下载 APP"}
+      className={cn("w-full",
+        variant === "menu" && "justify-start gap-3 px-2.5 font-normal text-muted-foreground",
+        inPreferences && "h-auto min-h-12 justify-start gap-3 px-3 py-2 text-left whitespace-normal active:bg-accent/70",
+      )}>
+      <WenyouIcon id="action.download" className={inPreferences ? "size-5" : "size-4.5"} />
+      {retryInDialog ? "重试下载" : "下载 APP"}
+      {inPreferences && !waiting && !attempted && <WenyouIcon id="navigation.next" className="ml-auto size-4 text-muted-foreground" />}
     </Button>
     {message && <div className={cn("space-y-1 text-xs font-normal", isDialog ? "pt-3" : "px-2.5 pb-1 pt-2")}>
       <p id={statusId} role="status" aria-live="polite" className="text-xs leading-relaxed text-muted-foreground">{message}</p>
-      {!isDialog && <Button type="button" variant="link" size="compact" onClick={() => { onAction?.(); void retry(); }} disabled={pending || waiting} className="h-auto min-h-8 px-0 text-xs">重试下载</Button>}
+      {!isDialog && <Button type="button" variant={inPreferences ? "outline" : "link"} size="compact" onClick={() => { onAction?.(); void retry(); }} disabled={pending || waiting} className={inPreferences ? "min-h-11" : "h-auto min-h-8 px-0 text-xs"}>重试下载</Button>}
     </div>}
   </div>;
 }

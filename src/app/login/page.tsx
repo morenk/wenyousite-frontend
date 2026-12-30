@@ -6,30 +6,29 @@ import { useState } from "react";
 import { RestrictedAppeals } from "@/components/user/restricted-appeals";
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
 import { useRouter } from "next/navigation";
+import { AuthSwitch, authActionClass, authCompactClass } from "@/components/auth/auth-actions";
+import { useAuthNext } from "@/components/auth/guest-only";
 import Link from "next/link";
+import { WenyouIcon } from "@/components/ui/wenyou-icon";
+import { cn } from "@/lib/utils";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 
 import { useAuth } from "@/lib/auth";
-import { safeLoginNextPath } from "@/lib/login-redirect";
+import { buildAuthHref } from "@/lib/login-redirect";
 import { loginSchema, type LoginFormData } from "@/lib/validations/auth";
 import { useLogin } from "@/api/hooks/use-login";
 import { API_ERROR_CODE, getApiError } from "@/api/errors";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { AuthPageShell } from "@/components/auth/auth-page-shell";
 
-function getNextPath() {
-  if (typeof window === "undefined") return "/";
-  const next = new URLSearchParams(window.location.search).get("next");
-  return safeLoginNextPath(next);
-}
-
 export default function LoginPage() {
   const router = useRouter();
+  const next = useAuthNext();
   const { setAuth } = useAuth();
   const loginMutation = useLogin();
   const submission = useSubmissionLock();
@@ -56,7 +55,7 @@ export default function LoginPage() {
       if (result.code === 0) {
         setAuth(result.data.user, result.data.accessToken);
         toast.success("登录成功");
-        router.replace(getNextPath());
+        router.replace(next);
       }
     } catch (error: unknown) {
       const err = getApiError(error);
@@ -85,17 +84,7 @@ export default function LoginPage() {
   return (
     <AuthPageShell
       title="登录温油站"
-      footer={(
-        <p className="text-sm text-muted-foreground">
-          还没有账号？{" "}
-          <Link
-            href="/register"
-            className="font-medium text-brand-strong hover:underline underline-offset-2"
-          >
-            立即注册
-          </Link>
-        </p>
-      )}
+      footer={<AuthSwitch register next={next} />}
     >
       <form onSubmit={handleSubmit(submission.guard(onSubmit))} className="flex flex-col gap-4">
         <FormField id="account" label="邮箱或用户名" error={errors.account?.message}>
@@ -103,7 +92,7 @@ export default function LoginPage() {
               <Input
                   {...controlProps}
                   type="text"
-                  placeholder="your@email.com 或用户名"
+                  placeholder="输入账号"
                   autoComplete="username"
                   readOnly={submission.pending}
                   {...register("account", { onChange: () => setRestriction(undefined) })}
@@ -116,10 +105,10 @@ export default function LoginPage() {
           label="密码"
           labelAction={(
             <Link
-              href="/forgot-password"
-              className="text-xs text-muted-foreground underline-offset-2 hover:text-brand-strong hover:underline"
+              href={buildAuthHref("/forgot-password", next)}
+              className={cn(buttonVariants({ variant: "outline", size: "compact" }), authCompactClass)}
             >
-              忘记密码？
+              <WenyouIcon id="action.reset-password" />找回密码
             </Link>
           )}
           error={errors.password?.message}
@@ -138,13 +127,13 @@ export default function LoginPage() {
         {restriction ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-destructive">{restriction.reason}</span>
-            <Button type="button" size="compact" variant="link" onClick={() => setAppealing(true)}>查看决定与申诉</Button>
+            <Button type="button" variant="outline" className={authCompactClass} onClick={() => setAppealing(true)}>查看决定与申诉</Button>
           </div>
         ) : null}
         <Button
           type="submit"
           size="lg"
-          className="w-full"
+          className={authActionClass}
           pending={submission.pending || loginMutation.isPending}
           pendingLabel="登录中..."
         >

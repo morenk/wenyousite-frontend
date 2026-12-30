@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Download } from "lucide-react";
+import { Smartphone } from "lucide-react";
+import { WenyouIcon } from "@/components/ui/wenyou-icon";
 import { Button } from "@/components/ui/button";
 
 import { getInstallPrompt, getServerInstallPrompt, setInstallPrompt, subscribeInstallPrompt } from "@/lib/pwa-install";
@@ -22,13 +23,24 @@ export function PwaInstall() {
   }, []);
   if (installed) return null;
   return <div>
-    <Button variant="ghost" className="min-h-11 w-full justify-start" disabled={pending} onClick={async () => {
+    <Button variant="outline"
+      className="h-auto min-h-12 w-full justify-start gap-3 px-3 py-2 text-left whitespace-normal active:bg-accent/70"
+      aria-expanded={!prompt ? help : undefined}
+      pending={pending}
+      pendingLabel="正在打开安装窗口…"
+      disabled={pending} onClick={async () => {
       if (!prompt) { setHelp((value) => !value); return; }
       setPending(true);
       try { await prompt.prompt(); await prompt.userChoice; }
       catch { setHelp(true); }
       finally { setInstallPrompt(null); setPending(false); }
-    }}><Download className="size-4" />添加到主屏幕</Button>
+    }}>
+      <Smartphone className="size-5" aria-hidden />
+      <span className="flex-1">添加到主屏幕</span>
+      {prompt ? <WenyouIcon id="navigation.next" className="size-4 text-muted-foreground" /> : (
+        <WenyouIcon id={help ? "navigation.collapse" : "navigation.expand"} className="size-4 text-muted-foreground" />
+      )}
+    </Button>
     {help ? <p className="px-3 pb-3 text-sm text-muted-foreground" role="status">在浏览器菜单中选择“安装应用”或“添加到主屏幕”。iPhone 请在 Safari 的分享菜单中添加。</p> : null}
   </div>;
 }
