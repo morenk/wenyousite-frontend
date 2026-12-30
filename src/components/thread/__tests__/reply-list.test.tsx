@@ -36,12 +36,12 @@ vi.mock("@/api/hooks/use-replies", () => ({
   },
 }));
 
-const windowMocks = vi.hoisted(() => ({ virtual: vi.fn(), protected: vi.fn(), prepareFirstPage: vi.fn() }));
+const windowMocks = vi.hoisted(() => ({ virtual: vi.fn(), locate: vi.fn(), protected: vi.fn(), prepareFirstPage: vi.fn() }));
 vi.mock("@/api/hooks/use-discussion-window", () => ({
   useReplyWindow: (id: string | undefined, filters: object, _target?: string, protectedIds?: string[]) => {
     windowMocks.protected(protectedIds);
     if (id) mockUseRepliesCall(id, filters);
-    return { total: 2, ...mockUseReplies(), locate: vi.fn(), prepareFirstPage: windowMocks.prepareFirstPage, viewerScope: "u1", maxNumber: 8, pinnedItems: [], hasPreviousPage: false, isFetchingPreviousPage: false, fetchPreviousPage: vi.fn() };
+    return { total: 2, ...mockUseReplies(), locate: windowMocks.locate, prepareFirstPage: windowMocks.prepareFirstPage, viewerScope: "u1", maxNumber: 8, pinnedItems: [], hasPreviousPage: false, isFetchingPreviousPage: false, fetchPreviousPage: vi.fn() };
   },
 }));
 vi.mock("@/components/shared/discussion-virtual-list", () => ({
@@ -210,7 +210,7 @@ describe("ReplyList", () => {
     expect(screen.getByText("楼中楼回复内容")).toBeVisible();
     expect(screen.queryByRole("button", { name: "回复排序" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "跳转到回复" })).not.toBeInTheDocument();
-    expect(mockUseReplyAuthors).not.toHaveBeenCalledWith("post-1", undefined);
+    expect(mockUseReplyAuthors).not.toHaveBeenCalledWith("post-1", undefined, true);
   });
 
   test("渲染回复内容与作者", () => {
@@ -305,7 +305,7 @@ describe("ReplyList", () => {
       wrapper: createWrapper(),
     });
     expect(screen.getByText("#1")).toBeInTheDocument();
-    expect(mockUseReplyAuthors).not.toHaveBeenCalledWith("post-1", undefined);
+    expect(mockUseReplyAuthors).not.toHaveBeenCalledWith("post-1", undefined, true);
     await user.click(screen.getByRole("combobox", { name: "只看某人的回复" }));
 
     expect(screen.getByText("楼主甲")).toBeInTheDocument();
@@ -317,7 +317,7 @@ describe("ReplyList", () => {
       order: "OLDEST",
       authorId: "player",
     });
-    expect(mockUseReplyAuthors).toHaveBeenCalledWith("post-1", undefined);
+    expect(mockUseReplyAuthors).toHaveBeenCalledWith("post-1", undefined, true);
     await user.click(screen.getByRole("button", { name: "回复排序" }));
     expect(mockUseRepliesCall).toHaveBeenLastCalledWith("post-1", { order: "NEWEST", authorId: "player" });
     await user.click(screen.getByRole("button", { name: "清除发言者筛选" }));
@@ -422,7 +422,7 @@ describe("ReplyList", () => {
     );
     await user.click(replyButton);
     expect(screen.getAllByTestId("milkdown-editor")).toHaveLength(1);
-    expect(screen.getByText("回复 @小明")).toBeInTheDocument();
+    expect(screen.getByText("回复 #1 @小明")).toBeInTheDocument();
 
     await user.type(screen.getByTestId("milkdown-editor"), "回复小明");
     await user.click(screen.getAllByRole("button", { name: "回复" }).at(-1)!);
@@ -451,6 +451,18 @@ describe("ReplyList", () => {
     expect(screen.queryByTestId("milkdown-editor")).not.toBeInTheDocument();
   });
 
+  test("独立讨论按原回复 ID 定位并保留跳回入口，不使用账号主页", async () => {
+    const reply = baseReply({ id: "r9", replyNumber: 9, replyToPostId: "r2", replyToPost: {
+      id: "r2", authorId: "u2", author: { id: "u2", username: "replier", avatar: null, level: 1 },
+    } });
+    windowMocks.locate.mockResolvedValue({ target: { id: "r2", number: 2 } });
+    mockUseReplies.mockReturnValue(dataWithReplies([baseReply({ id: "r2", replyNumber: 2 }), reply]));
+    render(<ReplyList postId="post-1" parentFloorNumber={45} variant="discussion" />, { wrapper: createWrapper() });
+    await userEvent.click(screen.getByRole("link", { name: "@replier" }));
+    expect(windowMocks.locate).toHaveBeenCalledWith({ postId: "r2" }, undefined, expect.any(AbortSignal));
+    expect(await screen.findByRole("button", { name: "回到刚才" })).toBeInTheDocument();
+  });
+
   test("回复串内回复显示「回复 @被回复者」上下文", () => {
     mockUseAuth.mockReturnValue({ user: { id: "u1" } });
     const reply = baseReply({
@@ -466,7 +478,7 @@ describe("ReplyList", () => {
 
     render(<ReplyList postId="post-1" />, { wrapper: createWrapper() });
     const contextLink = screen.getByRole("link", { name: "@replier" });
-    expect(contextLink).toHaveAttribute("href", "/users/u2");
+    expect(contextLink).toHaveAttribute("href", "/threads/t1/posts/post-1/replies?post=reply-1");
     expect(screen.getByText("楼中楼回复内容")).toBeInTheDocument();
   });
 

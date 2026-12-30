@@ -32,6 +32,9 @@ import { ThreadDetailHeader } from "@/components/thread/thread-detail-header";
 import { ThreadReadingBar } from "@/components/thread/thread-reading-bar";
 import { ThreadPostSearch } from "@/components/thread/thread-post-search";
 import { SubthreadBody } from "@/components/thread/subthread-body";
+import { checkAuthor } from "@/components/thread/author-shortcut";
+import { ContinueReading } from "@/components/thread/continue-reading";
+import { firstNewFloor, useFloorProgress } from "@/components/thread/use-floor-progress";
 import { FloorList } from "@/components/thread/floor-list";
 import { FloorListControls } from "@/components/thread/floor-list-controls";
 import { DiscussionTargetRouteFallback } from "@/components/thread/discussion-target-mask";
@@ -211,7 +214,7 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
   // 先读取当前窗口，用户打开筛选或恢复既有选择时才加载发言者。
   const [authorScope, setAuthorScope] = useState<string>();
   const wantAuthors = Boolean(requestedFloorAuthorId || (authorScope && authorScope === floorListSubthreadId));
-  const floorAuthorsQuery = useFloorAuthors(wantAuthors ? floorListSubthreadId : undefined, user?.id);
+  const floorAuthorsQuery = useFloorAuthors(floorListSubthreadId, user?.id, wantAuthors);
   const floorAuthorId = requestedFloorAuthorId && (
     !floorAuthorsQuery.isSuccess ||
     floorAuthorsQuery.data.some((author) => author.id === requestedFloorAuthorId)
@@ -247,13 +250,27 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     },
   });
 
+  const progress = useFloorProgress({
+    accountId: user?.id, threadId, subthreadId: effectiveSubthreadId,
+    enabled: directoryReady && viewerScope === user?.id && !!floorListSubthreadId && !floorAuthorId &&
+      !!floorsData && !floorsError && !isFloorsLoading && !targetUnavailable,
+    paused: Boolean(composerSession) || isSearching,
+    revoked: threadUnavailable,
+    latest: Math.max(floorMaxNumber, ...(floorsData?.pages.map((page) => page.window?.maxNumber ?? 0) ?? [])),
+    targeted: Boolean(reading.targetId),
+  });
+  const recordProgress = progress.record;
   const onReadingPosition = reading.onPosition;
   const handleFloorPosition = useCallback((position: DiscussionPosition) => {
     setVisibleFloorId((old) => old === position.id ? old : position.id);
     onReadingPosition(position);
-  }, [onReadingPosition]);
+    recordProgress(position);
+  }, [onReadingPosition, recordProgress]);
 
   const floors = floorsData?.pages.flatMap((page) => page?.data ?? []) ?? [];
+  const hasLowerFloors = floorOrder === "NEWEST"
+    ? floorsData?.pages.at(-1)?.window?.hasAfter
+    : floorsData?.pages[0]?.window?.hasBefore;
 
   // 兼容历史通知/动态链接，等待目标和父楼的新鲜校验全部通过。
   const canRedirectReply = targetPostValidated && targetFloorQuery.isFetchedAfterMount &&
@@ -410,11 +427,15 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
     );
   };
 
-  const handleFloorFiltersChange = async (next: FloorFilters) => {
+  const handleFloorFiltersChange = async (next: FloorFilters, quick = false) => {
     const sorting = next.order !== floorOrder;
     if (!sorting && next.authorId === floorAuthorId) return;
     const request = reading.beginNavigation();
     if (!(await closeComposer()) || !request.live()) return;
+    if (quick) {
+      if (next.authorId && !await checkAuthor(next.authorId, () => floorAuthorsQuery.refetch(), request.live)) return;
+      document.getElementById("thread-floor-list-start")?.scrollIntoView({ behavior: "instant" });
+    }
     prepareFirstPage(next);
     setFloorAuthorSelection(
       next.authorId && effectiveSubthreadId
@@ -536,6 +557,9 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
             : undefined
         }
       >
+        {!targetPostId && !reading.targetId && floorTotal > 1 && progress.previous && progress.previous.number <= floorMaxNumber ? (
+          <ContinueReading position={progress.previous} onResume={reading.jumpToPost} onUnavailable={progress.forget} />
+        ) : null}
         {selectedSubthread ? (
           <SubthreadBody
             ref={focusBody}
@@ -615,6 +639,10 @@ function ThreadDetailPageContent({ threadId, coordinates, pendingBodyRef }: {
               onLoadPrevious={fetchPreviousPage} onPosition={handleFloorPosition} onProtectedIdsChange={setSelectedFloorIds}
               preserveId={preserveFloorId} restoreOffset={reading.restoreOffset}
               floors={floors}
+              selectedAuthorId={floorAuthorId}
+              onOnlyAuthor={(authorId) => void handleFloorFiltersChange({ order: floorOrder, authorId }, true)}
+              firstNewId={firstNewFloor(floors, progress.boundary, Boolean(hasLowerFloors))}
+              newestFirst={floorOrder === "NEWEST"}
               hasNextPage={!!hasNextPage}
               isFetchingNextPage={isFetchingNextPage}
               isLoading={isFloorsLoading}

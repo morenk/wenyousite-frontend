@@ -54,6 +54,12 @@ afterEach(() => {
 });
 
 describe("讨论目标几何", () => {
+  test.each([[-550, 1176], [-40, 1216]])("跨次续读偏移 %s 仅在目标仍足够长时恢复", (offset, expected) => {
+    target(160);
+    sessions.push(startDiscussionTargetReveal("target", { offset }));
+    tick();
+    expect(y).toBe(expected);
+  });
   test.each([0.25, 0.75])("小数高度 %s 下浏览器取整后仍以目标为阅读点", (fraction) => {
     absoluteTop += fraction;
     vi.mocked(window.scrollTo).mockImplementation((options: ScrollToOptions | number) => {

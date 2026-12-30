@@ -165,11 +165,13 @@ export function ReplyDiscussion({
       </section>
 
       <section
-        className="mt-2"
+        id="thread-reply-list-start"
+        className="mt-2 scroll-mt-6"
         aria-label={`楼层回复，共 ${rootPost._count.replies} 条`}
       >
         <ReplyList
           postId={rootPost.id}
+          parentFloorNumber={rootPost.floorNumber}
           variant="discussion"
           initialReplyCount={rootPost._count.replies}
           targetReplyId={targetReplyId}

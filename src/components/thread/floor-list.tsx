@@ -15,7 +15,11 @@ import { DiscussionVirtualList, type DiscussionPosition } from "@/components/sha
 import { DiscussionTargetMask } from "@/components/thread/discussion-target-mask";
 
 interface FloorListProps {
+  selectedAuthorId?: string;
+  onOnlyAuthor?: (id?: string) => void;
   floors: PostData[];
+  firstNewId?: string;
+  newestFirst?: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   isLoading: boolean;
@@ -54,7 +58,11 @@ function visiblePinnedFloor(pins?: PostData[], position?: DiscussionPosition): D
 }
 
 export function FloorList({
+  selectedAuthorId,
+  onOnlyAuthor,
   floors,
+  firstNewId,
+  newestFirst,
   hasNextPage,
   isFetchingNextPage,
   isLoading,
@@ -129,6 +137,9 @@ export function FloorList({
       <FloorCard
         key={floor.id}
         floor={floor}
+        selectedAuthorId={selectedAuthorId}
+        onOnlyAuthor={onOnlyAuthor}
+        newBoundary={firstNewId === floor.id ? (newestFirst ? "after" : "before") : undefined}
         focused={floor.id === targetFloorId}
         focusActivationKey={targetActivationKey}
       />
