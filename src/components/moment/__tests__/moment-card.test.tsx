@@ -93,6 +93,15 @@ describe("MomentCard", () => {
   });
   afterEach(cleanup);
 
+  test("搜索展示命中的动态摘要，常规列表不重复正文", () => {
+    const data = { ...moment, contentExcerpt: "正文".repeat(60) + "灯塔下的信" };
+    const view = render(<MomentCard moment={data as never} searchKeyword="灯塔" />);
+    expect(screen.getByText("灯塔", { selector: "mark" })).toBeVisible();
+    expect(screen.getByRole("link", { name: /动态标题/ })).toHaveTextContent("…文正文灯塔下的信");
+    view.rerender(<MomentCard moment={data as never} />);
+    expect(screen.queryByText(/灯塔/)).toBeNull();
+  });
+
   test("列表展示封面、标题、作者、回复数和点赞", async () => {
     const { container } = render(<MomentCard moment={moment as never} />);
 

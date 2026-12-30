@@ -17,6 +17,7 @@ import { ListRefreshIndicator } from "@/components/shared/list-refresh-indicator
 
 interface ThreadListProps {
   threads: ThreadCardViewData[];
+  searchKeyword?: string;
   prioritizeFirstCover?: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
@@ -31,6 +32,7 @@ interface ThreadListProps {
 
 export function ThreadList({
   threads,
+  searchKeyword,
   prioritizeFirstCover = false,
   hasNextPage,
   isFetchingNextPage,
@@ -52,9 +54,9 @@ export function ThreadList({
   const cards = useMemo(() => {
     const unique = new Map(threads.map((thread) => [thread.id, thread]));
     return Array.from(unique.values(), (thread, index) => (
-      <ThreadCard key={thread.id} thread={thread} prioritizeCover={prioritizeFirstCover && index === 0} />
+      <ThreadCard key={thread.id} thread={thread} searchKeyword={searchKeyword} prioritizeCover={prioritizeFirstCover && index === 0} />
     ));
-  }, [threads, prioritizeFirstCover]);
+  }, [threads, prioritizeFirstCover, searchKeyword]);
 
   if (isLoading) {
     return (

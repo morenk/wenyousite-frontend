@@ -18,6 +18,7 @@ import { requestGuardedAction } from "@/lib/navigation-history";
 import { getAuthSnapshot } from "@/lib/auth-store";
 import { getAuthSessionSignal, isAuthSessionCurrent } from "@/lib/auth-session-signal";
 import { useSubmissionLock } from "@/hooks/use-submission-lock";
+import { searchHref } from "@/lib/url-state";
 import { cn } from "@/lib/utils";
 import { BrandTitleMark } from "@/components/ui/brand-title-mark";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -48,7 +49,7 @@ export function NavBar({
   const items: NavItem[] = [
     { href: "/", label: NAVIGATION_LABELS.discover, icon: NAVIGATION_ICONS.discover, match: (path) => path === "/" || path.startsWith("/tags/") },
     { href: "/moments", label: NAVIGATION_LABELS.moments, icon: NAVIGATION_ICONS.moments, match: (path) => path.startsWith("/moments") },
-    { href: "/search", label: NAVIGATION_LABELS.search, icon: NAVIGATION_ICONS.search, match: (path) => path.startsWith("/search") },
+    { href: searchHref(pathname), label: NAVIGATION_LABELS.search, icon: NAVIGATION_ICONS.search, match: (path) => path.startsWith("/search") },
   ];
 
   const handleLogout = guard(async (session: AbortSignal) => {

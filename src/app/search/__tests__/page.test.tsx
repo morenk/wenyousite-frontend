@@ -7,7 +7,7 @@ vi.mock("@/components/layout/page-shell", () => ({
   PageShell: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
 }));
 vi.mock("@/components/search/search-results", () => ({
-  SearchResults: ({ keyword }: { keyword: string }) => <div>结果:{keyword}</div>,
+  SearchResults: ({ keyword }: { keyword: string }) => keyword ? <div>结果:{keyword}</div> : null,
 }));
 
 import SearchPage from "@/app/search/page";
@@ -48,11 +48,21 @@ describe("搜索页", () => {
     expect(screen.getByText("结果:测试 主题")).toBeInTheDocument();
   });
 
+  test("正文及楼层入口对视觉和读屏均明确搜索范围，换词保留分类", async () => {
+    const onUrlUpdate = vi.fn();
+    renderPage({ searchParams: "?tab=posts", onUrlUpdate });
+    const input = screen.getByRole("textbox", { name: "搜索正文及楼层" });
+    expect(input).toHaveAttribute("placeholder", "搜索正文及楼层");
+    await userEvent.type(input, "山海{Enter}");
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("tab")).toBe("posts");
+    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("q")).toBe("山海");
+  });
+
   test("提交时裁剪并编码关键词", async () => {
     const user = userEvent.setup();
     const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
     renderPage({ onUrlUpdate });
-    const input = screen.getByPlaceholderText("搜索动态、用户、主题帖或楼层内容…");
+    const input = screen.getByPlaceholderText("搜索主题");
 
     await user.type(input, "  剧情 推理  ");
     await user.click(screen.getByRole("button", { name: "搜索" }));

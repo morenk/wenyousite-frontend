@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { SearchResults } from "@/components/search/search-results";
 import { ThreadPostSearch } from "@/components/thread/thread-post-search";
 
@@ -8,7 +9,7 @@ const { mockGET } = vi.hoisted(() => ({ mockGET: vi.fn() }));
 
 vi.mock("@/api/client", () => ({
   apiClient: {
-    GET: (path: string, params: unknown) => path.endsWith("/moments")
+    GET: (path: string, params: unknown) => !path.endsWith("/search/posts")
       ? Promise.resolve({ data: { data: [], meta: { hasMore: false } } })
       : mockGET(path, params),
   },
@@ -47,12 +48,12 @@ function search(scope: "全站" | "帖内") {
   render(
     <QueryClientProvider client={client}>
       {scope === "全站"
-        ? <SearchResults keyword="测试" />
+        ? <NuqsTestingAdapter hasMemory><SearchResults keyword="测试" /></NuqsTestingAdapter>
         : <ThreadPostSearch threadId="t1" onClose={vi.fn()} />}
     </QueryClientProvider>,
   );
   if (scope === "全站") {
-    fireEvent.click(screen.getByRole("tab", { name: "楼层内容" }));
+    fireEvent.click(screen.getByRole("tab", { name: "楼层，搜索正文及楼层" }));
   } else {
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "测试" } });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));

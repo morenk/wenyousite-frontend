@@ -1,5 +1,8 @@
 "use client";
 
+import { SearchText } from "@/components/search/search-text";
+import { keywordPattern } from "@/lib/search-text";
+import { rememberSearchMatch } from "@/hooks/use-search-match";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
@@ -17,9 +20,10 @@ import { useAuth } from "@/lib/auth";
 import { markMomentFeedReturn } from "@/lib/moment-navigation";
 import { useLoginRedirect } from "@/hooks/use-login-redirect";
 
-export function MomentCard({ moment, priority = false, compactTextCover = false, children }: {
+export function MomentCard({ moment, priority = false, compactTextCover = false, searchKeyword, children }: {
   moment: MomentCardData;
   priority?: boolean;
+  searchKeyword?: string;
   compactTextCover?: boolean;
   children?: ReactNode;
 }) {
@@ -54,7 +58,10 @@ export function MomentCard({ moment, priority = false, compactTextCover = false,
     >
       <Link
         href={`/moments/${moment.id}`}
-        onNavigate={() => markMomentFeedReturn(moment.id, pathname)}
+        onNavigate={() => {
+          markMomentFeedReturn(moment.id, pathname);
+          if (searchKeyword) rememberSearchMatch("moment", moment.id, searchKeyword);
+        }}
         className="block rounded-[var(--radius-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
       >
         {compactTextCover && moment.coverType === "TEXT" ? (
@@ -69,10 +76,15 @@ export function MomentCard({ moment, priority = false, compactTextCover = false,
             <MomentCover moment={moment} priority={priority} />
             <div className="px-0.5 pt-2">
               <h2 className="line-clamp-2 text-[0.9375rem] font-semibold leading-[1.45] text-foreground">
-                {moment.title}
+                <SearchText text={moment.title} keyword={searchKeyword} context={3} />
               </h2>
             </div>
           </>
+        )}
+        {searchKeyword && keywordPattern(searchKeyword)?.test(moment.contentExcerpt) && (
+          <p className="mt-1 line-clamp-2 break-words px-0.5 text-sm text-muted-foreground">
+            <SearchText text={moment.contentExcerpt} keyword={searchKeyword} context={3} />
+          </p>
         )}
       </Link>
 

@@ -667,6 +667,12 @@ html[data-motion-paused] *::after {
   content: none;
 }
 
+::highlight(search-match) {
+  background-color: var(--warning-soft);
+  color: var(--foreground);
+  text-decoration: underline var(--warning);
+}
+
 .wenyou-prose .markdown-inline-boundary-space {
   white-space: pre-wrap;
 }

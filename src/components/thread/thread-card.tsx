@@ -2,6 +2,8 @@
 
 "use client";
 
+import { SearchText } from "@/components/search/search-text";
+import { rememberSearchMatch } from "@/hooks/use-search-match";
 import { memo } from "react";
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
@@ -27,10 +29,11 @@ export type ThreadCardViewData = ThreadCardData;
 
 interface ThreadCardProps {
   thread: ThreadCardViewData;
+  searchKeyword?: string;
   prioritizeCover?: boolean;
 }
 
-export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover }: ThreadCardProps) {
+export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover, searchKeyword }: ThreadCardProps) {
   const prefetchIntent = useThreadPrefetchIntent(thread.defaultSubthread?.id);
   const coverImage = thread.coverImages[0] ?? null;
   const formattedPreview = formatMarkdownPreview(thread.preview);
@@ -97,9 +100,10 @@ export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover }: 
               href={`/threads/${thread.id}`}
               aria-label={`查看主题帖：${thread.title}`}
               {...prefetchIntent}
+              onNavigate={searchKeyword ? () => rememberSearchMatch("thread", thread.id, searchKeyword) : undefined}
               className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/40"
             >
-              {thread.title}
+              <SearchText text={thread.title} keyword={searchKeyword} context={7} />
             </Link>
           </h3>
 
@@ -109,7 +113,7 @@ export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover }: 
 
           {preview && (
             <p className="mt-3 text-sm leading-6 text-muted-foreground line-clamp-2">
-              {preview}
+              <SearchText text={preview} keyword={searchKeyword} context={7} />
             </p>
           )}
 
