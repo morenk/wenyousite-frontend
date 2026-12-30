@@ -42,7 +42,11 @@ test("游客保留登录回跳、注册及应用设置，不请求私有资料",
   const login = new URL(screen.getByRole("link", { name: "登录" }).getAttribute("href")!, location.origin);
   expect(login.pathname).toBe("/login");
   expect(login.searchParams.get("next")).toBe("/account");
-  expect(screen.getByRole("link", { name: "注册" })).toHaveAttribute("href", "/register");
+  const signup = new URL(screen.getByRole("link", { name: "注册账号" }).getAttribute("href")!, location.origin);
+  expect(signup.pathname).toBe("/register");
+  expect(signup.searchParams.get("next")).toBe("/account");
+  expect(screen.queryByText("游客")).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "我的工具" })).toBeNull();
   expect(screen.getByText("应用设置入口")).toBeVisible();
   expect(state.meHook).not.toHaveBeenCalled();
 });
@@ -51,6 +55,7 @@ test("认证恢复期间不闪现登录表单，也不请求私有资料", () =>
   state.initialized = false;
   render(<AccountPage />);
   expect(screen.queryByRole("link", { name: "登录" })).toBeNull();
+  expect(screen.queryByText("应用设置入口")).toBeNull();
   expect(state.meHook).not.toHaveBeenCalled();
 });
 
@@ -80,4 +85,17 @@ test("资料和钱包出错仍保留工具与独立重试，不挡住设置入�
   await userEvent.click(screen.getByRole("button", { name: "温油加载失败，重试" }));
   expect(state.refetch).toHaveBeenCalledOnce();
   expect(state.walletRefetch).toHaveBeenCalledOnce();
+});
+
+test("退出后卸载个人内容和工具，恢复访客入口", () => {
+  state.user = { id: "me" };
+  const view = render(<AccountPage />);
+  expect(screen.getByText("测试读者")).toBeVisible();
+  state.user = null;
+  view.rerender(<AccountPage />);
+  expect(screen.queryByText("测试读者")).toBeNull();
+  expect(screen.queryByText("主题列表")).toBeNull();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.queryByRole("link", { name: "设置" })).toBeNull();
+  expect(screen.getByRole("link", { name: "注册账号" })).toBeVisible();
 });

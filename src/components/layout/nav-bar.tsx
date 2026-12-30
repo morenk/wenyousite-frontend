@@ -11,6 +11,7 @@ import { NAVIGATION_ICONS, NAVIGATION_LABELS } from "@wenyousite/foundation/navi
 import { useLogout } from "@/api/hooks/use-auth-actions";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { WenyouIcon, type WenyouIconId } from "@/components/ui/wenyou-icon";
+import { hasGuestEntry } from "@/components/auth/guest-entry";
 import { PublishMenu } from "@/components/layout/publish-menu";
 import { useAuth } from "@/lib/auth";
 import { requestGuardedAction } from "@/lib/navigation-history";
@@ -39,7 +40,8 @@ export function NavBar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user: viewer, logout, isInitialized } = useAuth();
+  const user = isInitialized === false ? null : viewer;
   const logoutRequest = useLogout();
   const { guard, pending } = useSubmissionLock();
 
@@ -108,6 +110,7 @@ export function NavBar({
           "grid gap-2",
           !user && !compact && "xl:hidden",
           !user && compact && "max-lg:group-has-[[data-slot=guest-shortcuts]]/chrome:hidden",
+          !user && (hasGuestEntry(pathname) || isInitialized === false) && "hidden",
         )}>
           {user ? (
             <>

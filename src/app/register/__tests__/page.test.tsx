@@ -52,6 +52,9 @@ describe("RegisterPage", () => {
   test("发送验证码后进入第二步，可换邮箱返回第一步", async () => {
     render(<RegisterPage />);
 
+    expect(screen.getByRole("link", { name: "返回登录" })).toHaveAttribute("href", "/login");
+    expect(screen.queryByText(/已有账号/)).toBeNull();
+
     // 第一步：输入邮箱发送验证码
     fireEvent.change(document.getElementById("email")!, { target: { value: "a@b.com" } });
     fireEvent.click(screen.getByRole("button", { name: "获取验证码" }));
@@ -107,4 +110,14 @@ describe("RegisterPage", () => {
     });
     expect(screen.getByRole("button", { name: /秒后重发/ })).toBeDisabled();
   });
+});
+
+test("验证码冷却时键盘提交也不会绕过禁用按钮", async () => {
+  sessionStorage.setItem("wenyousite:email-code-cooldown-until", String(Date.now() + 60_000));
+  render(<RegisterPage />);
+  const field = screen.getByLabelText("邮箱");
+  fireEvent.change(field, { target: { value: "locked@example.com" } });
+  expect(await screen.findByRole("button", { name: /秒后重发/ })).toBeDisabled();
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(mockSendCode.mutateAsync).not.toHaveBeenCalled();
 });

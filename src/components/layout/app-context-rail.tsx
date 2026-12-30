@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { NAVIGATION_ICONS, NAVIGATION_LABELS } from "@wenyousite/foundation/navigation";
 import { ChevronRight, Wallet } from "lucide-react";
 
+import { hasGuestEntry } from "@/components/auth/guest-entry";
 import { useWallet } from "@/api/hooks/use-economy";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { buttonVariants } from "@/components/ui/button";
@@ -21,10 +22,12 @@ const focusStyle = "focus-visible:outline-none focus-visible:ring-2 focus-visibl
 
 export function AppContextRail() {
   const pathname = usePathname();
-  const { user } = useAuth();
-  const { data: wallet } = useWallet(user?.id);
+  const { user, isInitialized } = useAuth();
+  const { data: wallet } = useWallet(isInitialized === false ? undefined : user?.id);
   const { notificationCount, directMessageCount } = useUnreadCounts();
   const balance = wallet ? `${formatWenyou(wallet.balance)} 升` : "—";
+
+  if (isInitialized === false || (!user && hasGuestEntry(pathname))) return null;
 
   return (
     <aside aria-label="快捷信息" className="sticky top-0 hidden h-screen overflow-y-auto py-8 md:block">
