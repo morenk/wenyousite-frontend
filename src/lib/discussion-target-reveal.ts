@@ -84,6 +84,7 @@ export function startDiscussionTargetReveal(
       }
     }
     // 分页保留真实屏幕坐标，无需重新测量吸顶栏。显式跳转在一次测量中同时注册观察。
+    const rect = target.getBoundingClientRect();
     let top = viewportTop;
     if (top === undefined) {
       const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
@@ -93,10 +94,10 @@ export function startDiscussionTargetReveal(
         watch(dock);
         readingTop = Math.max(readingTop, (Number.parseFloat(getComputedStyle(dock).top) || 0) + dock.offsetHeight + margin);
       }
-      top = readingTop + offset;
+      // 跨次续读时，正文可能被编辑或因视口变宽大幅缩短。旧偏移越界时从该条开头读起。
+      top = readingTop + (offset < 0 && -offset >= rect.height ? 0 : offset);
     }
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    const rect = target.getBoundingClientRect();
     // 部分浏览器保留当前滚动位置的小数部分。只向上取整相对位移，避免上一条越过阅读线。
     const destination = Math.max(0, Math.min(maxScroll, window.scrollY + Math.ceil(rect.top - top)));
     const changed = !geometry || Math.abs(geometry.destination - destination) > 0.5

@@ -13,25 +13,31 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { LoadError } from "@/components/shared/load-error";
 import { PageShell } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { buttonVariants } from "@/components/ui/button";
+import { GuestEntry } from "@/components/auth/guest-entry";
 import { UserCreatedThreads } from "@/components/user/user-created-threads";
 import { UserPlayedThreads } from "@/components/user/user-played-threads";
 import { UserRecentReplies } from "@/components/user/user-recent-replies";
 import { UserMomentsSection } from "@/components/moment/user-moments-section";
 import { formatWenyou } from "@/lib/wenyou";
 import { AppPreferences } from "@/components/user/app-preferences";
-import { buildLoginHref } from "@/lib/login-redirect";
 
 export default function AccountPage() {
   const { user, isInitialized } = useAuth();
-  return <PageShell width="feed" className="space-y-4">
-    <h1 className="sr-only">我的</h1>
-    {!isInitialized ? <LoadingState /> : user ? <AccountContent key={user.id} userId={user.id} /> : <section className="rounded-[var(--radius-card)] bg-card p-5">
-      <div className="mb-5 flex items-center gap-4"><UserAvatar name="游客" src={null} className="size-16" /><span className="text-xl font-semibold">游客</span></div>
-      <div className="flex gap-3"><Link href={buildLoginHref("/account")} className={buttonVariants()}>登录</Link><Link href="/register" className={buttonVariants({ variant: "outline" })}>注册</Link></div>
-    </section>}
-    {!user ? <AppPreferences /> : null}
-  </PageShell>;
+  return (
+    <PageShell width="feed" className="space-y-4">
+      {!isInitialized ? <LoadingState /> : user ? (
+        <>
+          <h1 className="sr-only">我的</h1>
+          <AccountContent key={user.id} userId={user.id} />
+        </>
+      ) : (
+        <>
+          <GuestEntry path="/account" />
+          <AppPreferences />
+        </>
+      )}
+    </PageShell>
+  );
 }
 
 function AccountContent({ userId }: { userId: string }) {

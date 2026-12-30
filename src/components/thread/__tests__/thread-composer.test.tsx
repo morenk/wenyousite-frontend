@@ -16,6 +16,7 @@ import { ThreadComposerOutlet } from "@/components/thread/thread-composer";
 
 const mocks = vi.hoisted(() => ({
   rp: false,
+  source: vi.fn(),
   readIdentities: vi.fn(),
   identityEnabled: true,
   identityEligible: true,
@@ -30,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
 }));
 
+vi.mock("@/api/hooks/use-post", () => ({ usePost: (id: string) => mocks.source(id) }));
 vi.mock("@/api/hooks/use-rp-identities", () => ({ readRpIdentities: mocks.readIdentities }));
 
 vi.mock("@/components/thread/thread-permissions-context", () => ({
@@ -150,6 +152,46 @@ function renderHarness(persistent = false) {
 }
 
 describe("ThreadComposer", () => {
+  test("临时查看当前目标的原文，关闭后焦点和未发表内容仍在同一个编辑器", async () => {
+    mocks.source.mockReturnValue({ isFetchedAfterMount: true, data: {
+      id: "reply-2", thread: { id: "thread-1" }, subthreadId: "s1", parentPostId: "post-1",
+      kind: "FLOOR", content: "原文**第二行**",
+    } });
+    renderHarness();
+    await userEvent.click(screen.getByRole("button", { name: "回复入口" }));
+    const editor = screen.getByTestId("milkdown-editor");
+    await userEvent.type(editor, "没写完");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /查看原文/ }));
+    expect(mocks.source).toHaveBeenCalledWith("reply-2");
+    expect(screen.getByRole("dialog")).toHaveTextContent("原文第二行");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(screen.getByTestId("milkdown-editor")).toBe(editor);
+    expect(editor).toHaveValue("没写完");
+  });
+  test("原文重新授权前不显示缓存，加载失败可重试，归属错误或撤权不泄露正文", async () => {
+    const refetch = vi.fn();
+    const stale = { id: "reply-2", thread: { id: "thread-1" }, subthreadId: "s1", parentPostId: "another",
+      kind: "FLOOR", content: "旧缓存" };
+    mocks.source.mockReturnValue({ isFetchedAfterMount: false, data: stale });
+    renderHarness();
+    await userEvent.click(screen.getByRole("button", { name: "回复入口" }));
+    const toggle = screen.getByRole("button", { name: /查看原文/ });
+    await userEvent.click(toggle);
+    expect(screen.getByText("正在加载原文…")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    for (const error of [{ status: 503 }, { status: 404 }, undefined]) {
+      mocks.source.mockReturnValue({ data: stale, isFetchedAfterMount: true, error, refetch });
+      await userEvent.click(toggle);
+      expect(screen.queryByText("旧缓存")).not.toBeInTheDocument();
+      if (error?.status === 503) {
+        await userEvent.click(screen.getByRole("button", { name: "重试" }));
+        expect(refetch).toHaveBeenCalledOnce();
+      } else expect(screen.getByRole("alert")).toHaveTextContent("原文已不可用");
+      await userEvent.click(screen.getByRole("button", { name: "关闭原文" }));
+    }
+  });
 test.each(["发表入口", "回复入口"])("%s的身份行与编辑器共用不透明背景", async (entry) => {
   mocks.rp = true;
   renderHarness();

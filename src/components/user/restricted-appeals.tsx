@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useRestrictedAppeals } from "@/api/hooks/use-restricted-appeals";
+import { authSecondaryClass } from "@/components/auth/auth-actions";
 import { AuthPageShell } from "@/components/auth/auth-page-shell";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -20,7 +21,7 @@ export function RestrictedAppeals({ account, close }: { account: string; close: 
   const pending = appeal.phase === "checking" || form.formState.isSubmitting;
   if (appeal.phase === "verify" || appeal.phase === "checking") {
     return (
-      <AuthPageShell title="申诉核验" footer={<Button variant="link" type="button" onClick={exit}>返回登录</Button>}>
+      <AuthPageShell title="申诉核验" footer={<Button variant="outline" className={authSecondaryClass} type="button" onClick={exit}>返回登录</Button>}>
         <form className="space-y-4" onSubmit={form.handleSubmit(async ({ password }) => {
           form.resetField("password", { defaultValue: "" });
           await appeal.verify({ account, password });

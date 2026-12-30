@@ -929,9 +929,21 @@ img.sticker-display {
 .account-progress::-webkit-progress-value { background: var(--brand-strong); }
 .account-progress::-moz-progress-bar { background: var(--brand-strong); }
 
+/* 共享表单会继承卡片字号，主操作与换页入口需保持同样的字重和尺寸。 */
+[data-slot="auth-page"] button[data-control-role="primary"] {
+  font-size: 1rem;
+  font-weight: 700;
+}
+[data-slot="auth-page"] button[data-control-role="secondary"] {
+  font-weight: 600;
+}
 @media (max-width: 767px) {
-  [data-mobile-app] [data-slot="auth-page"] { min-height: calc(100svh - 2.75rem); padding: 1.5rem 1rem; align-items: start; }
-  [data-mobile-app] [data-slot="auth-page"] > div { padding-top: 1.5rem; }
+  [data-mobile-app] [data-slot="auth-page"] {
+    padding-top: clamp(1rem, 6svh, 4rem);
+  }
+  html[data-keyboard="true"] [data-slot="auth-page"] { padding-top: 1rem; }
+  [data-slot="auth-page"] [data-slot="form-field"] > div:has(> label) { flex-wrap: wrap; }
+  [data-slot="auth-page"] [data-slot="form-field"] button[aria-pressed] { width: 2.75rem; height: 2.75rem; right: 0; }
 }
 @media (max-width: 767px) {
   body:has([data-mobile-app]) [data-slot="moment-composer-shell"] { height: calc(var(--app-viewport-height, 100dvh) - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); max-height: none; }
