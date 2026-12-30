@@ -6,6 +6,9 @@ import { useMemo } from "react";
 import { useQueryStates } from "nuqs";
 import { useThreads } from "@/api/hooks/use-threads";
 import type { ThreadSort, ThreadStatusFilter } from "@/api/hooks/use-threads";
+import { HomeRelationships } from "@/components/thread/thread-card";
+import { useViewerScope } from "@/api/use-viewer-scope";
+import { useReadingViewer } from "@/components/layout/reading-viewer";
 import { ThreadList } from "@/components/thread/thread-list";
 import { CategoryTabs } from "@/components/thread/category-tabs";
 import { ThreadFilters } from "@/components/thread/thread-filters";
@@ -15,6 +18,8 @@ import { homeFilterParsers } from "@/lib/url-state";
 import { MobileHomeHeader } from "@/components/layout/mobile-navigation";
 
 export default function HomePage() {
+  const viewer = useReadingViewer();
+  const scope = useViewerScope();
   const [{ category, sort, status }, setFilters] = useQueryStates(
     homeFilterParsers,
     { history: "push", shallow: true },
@@ -68,7 +73,7 @@ export default function HomePage() {
           }
         />
 
-        <div>
+        <HomeRelationships.Provider value={!!viewer && viewer === scope}>
           <ThreadList
             prioritizeFirstCover
             threads={threads}
@@ -80,7 +85,7 @@ export default function HomePage() {
             onLoadMore={() => fetchNextPage()}
             onRetry={() => refetch()}
           />
-        </div>
+        </HomeRelationships.Provider>
       </main>
     </PageShell>
   );

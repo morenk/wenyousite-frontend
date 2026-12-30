@@ -2,6 +2,8 @@
 
 "use client";
 
+import { useReadingViewer } from "@/components/layout/reading-viewer";
+import { PostBookmarkItem } from "@/components/user/post-bookmark-item";
 import { Menu } from "@/components/ui/menu";
 import type { AuthorShortcut } from "./author-shortcut";
 import { ListFilter, Copy, Ellipsis, Link2, Pencil, ShieldAlert, Trash2 } from "lucide-react";
@@ -21,6 +23,7 @@ import {
 import { WenyouIcon } from "@/components/ui/wenyou-icon";
 
 interface PostActionsMenuProps {
+  postId?: string;
   triggerLabel: string;
   menuLabel: string;
   copyText: () => string;
@@ -72,6 +75,7 @@ export function getVisibleContentText(elementId: string, fallback: string) {
 }
 
 export function PostActionsMenu({
+  postId,
   triggerLabel,
   menuLabel,
   copyText,
@@ -88,6 +92,8 @@ export function PostActionsMenu({
   onModerated,
 }: PostActionsMenuProps) {
   const { user } = useAuth();
+  const viewer = useReadingViewer();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [moderationOpen, setModerationOpen] = useState(false);
   const canModerate = Boolean(
     moderationTarget && (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"),
@@ -95,7 +101,7 @@ export function PostActionsMenu({
 
   return (
     <>
-      <Menu.Root>
+      <Menu.Root onOpenChange={setMenuOpen}>
         <Menu.Trigger tooltip={triggerLabel}
           render={
             <Button
@@ -113,6 +119,9 @@ export function PostActionsMenu({
               aria-label={menuLabel}
               className="w-52"
             >
+            {menuOpen && postId && viewer && viewer === user?.id && (
+              <PostBookmarkItem key={viewer + ":" + postId} postId={postId} viewer={viewer} />
+            )}
             <Menu.Item
               onClick={() => void copyContentToClipboard(copyContentId, copyText())}
             >

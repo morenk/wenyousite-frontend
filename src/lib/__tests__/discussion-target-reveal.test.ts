@@ -254,7 +254,9 @@ describe("讨论目标几何", () => {
     sessions.push(session); tick();
     absoluteTop += 303; session.refresh(); tick();
     expect(element.getBoundingClientRect().top).toBe(80);
+    expect(session.active).toBe(true);
     window.dispatchEvent(new Event("wheel"));
+    expect(session.active).toBe(false);
     absoluteTop += 100; session.refresh(); tick();
     expect(element.getBoundingClientRect().top).toBe(180);
   });

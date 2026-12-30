@@ -8,9 +8,9 @@ import { AppContextRail } from "@/components/layout/app-context-rail";
 import { useDirectUnreadCount } from "@/api/hooks/use-direct-conversations";
 import { useUnreadCount } from "@/api/hooks/use-unread-count";
 import { UnreadCountsProvider } from "@/components/layout/unread-counts-context";
-import { useAuth } from "@/lib/auth";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { MobileBackBar, MobileNavigation, isMobileMainPage } from "@/components/layout/mobile-navigation";
+import { ReadingViewer, useReadingAccess } from "./reading-viewer";
 import { PwaStatus } from "@/components/layout/pwa-status";
 
 export type AppChromeMode = "community" | "workspace" | "auth";
@@ -71,14 +71,15 @@ function AppChromeFrame({
   mode: Exclude<AppChromeMode, "auth">;
   children: React.ReactNode;
 }) {
-  const { user, isInitialized } = useAuth();
-  const viewerId = isInitialized ? user?.id : undefined;
+  const { viewer: viewerId, enabled } = useReadingAccess();
   const pathname = usePathname();
   const { data: unreadCount } = useUnreadCount(viewerId);
   const { data: directUnread } = useDirectUnreadCount(viewerId);
 
   return (
     <UnreadCountsProvider
+      pendingRequestCount={viewerId ? directUnread?.pendingRequestCount ?? 0 : 0}
+      countsReady={!!viewerId && unreadCount !== undefined && directUnread !== undefined}
       notificationCount={viewerId ? unreadCount ?? 0 : 0}
       directMessageCount={viewerId ? directUnread?.total ?? 0 : 0}
     >
@@ -93,7 +94,7 @@ function AppChromeFrame({
       <NavBar compact />
       <main className="min-w-0">
         {mode === "community" ? <MaintenanceNotice /> : null}
-        {children}
+        <ReadingViewer.Provider value={enabled ? viewerId : undefined}>{children}</ReadingViewer.Provider>
       </main>
       <AppContextRail />
       </div>

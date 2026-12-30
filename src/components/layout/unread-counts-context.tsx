@@ -5,6 +5,8 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 interface UnreadCountsValue {
   notificationCount: number;
   directMessageCount: number;
+  pendingRequestCount?: number;
+  countsReady?: boolean;
 }
 
 const UnreadCountsContext = createContext<UnreadCountsValue>({
@@ -15,11 +17,13 @@ const UnreadCountsContext = createContext<UnreadCountsValue>({
 export function UnreadCountsProvider({
   notificationCount,
   directMessageCount,
+  pendingRequestCount = 0,
+  countsReady = true,
   children,
 }: UnreadCountsValue & { children: ReactNode }) {
   const value = useMemo(
-    () => ({ notificationCount, directMessageCount }),
-    [directMessageCount, notificationCount],
+    () => ({ notificationCount, directMessageCount, pendingRequestCount, countsReady }),
+    [directMessageCount, notificationCount, pendingRequestCount, countsReady],
   );
 
   return (

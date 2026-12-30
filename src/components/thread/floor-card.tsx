@@ -158,6 +158,7 @@ export function FloorCard({
         </div>
         {!isEditing ? (
           <PostActionsMenu
+            postId={floor.id}
             shortcut={shortcut}
             triggerLabel="更多楼层操作"
             menuLabel="楼层操作"

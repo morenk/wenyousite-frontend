@@ -786,6 +786,42 @@ export interface paths {
         patch: operations["bookmarksMove"];
         trace?: never;
     };
+    "/api/v1/post-bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 我的私有楼层收藏，仅含当前可见的楼层及楼中楼 */
+        get: operations["postBookmarksFindAll"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/post-bookmarks/{postId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人对指定楼层的收藏状态 */
+        get: operations["postBookmarksStatus"];
+        /** 收藏楼层或楼中楼，重复请求不改变收藏时间 */
+        put: operations["postBookmarksSave"];
+        post?: never;
+        /** 取消本人的楼层收藏，目标失效或已取消时同样成功 */
+        delete: operations["postBookmarksRemove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/threads/draft": {
         parameters: {
             query?: never;
@@ -4653,6 +4689,30 @@ export interface components {
             /** @description 要移入的收藏夹 ID */
             folderId: string;
         };
+        PostBookmarkResponseDto: {
+            postId: string;
+            threadId: string;
+            subthreadId: string;
+            threadTitle: string;
+            subthreadTitle: string;
+            /** @description 楼中楼的主楼层 ID */
+            parentPostId: string | null;
+            /** @description 主楼层编号；楼中楼返回其父层编号 */
+            floorNumber: number | null;
+            /** @description 楼中楼编号；主楼层为 null */
+            replyNumber: number | null;
+            /** @description 当前可见正文的纯文本摘要 */
+            preview: string;
+            /**
+             * Format: date-time
+             * @description 收藏时间
+             */
+            createdAt: string;
+        };
+        PostBookmarkStateResponseDto: {
+            postId: string;
+            isBookmarked: boolean;
+        };
         DraftDefaultSubthreadResponseDto: {
             id: string;
             title: string;
@@ -4720,6 +4780,10 @@ export interface components {
             coverImages: string[];
             /** @description 第一张普通正文图片的封面读模型；无图时返回 null。旧服务可能省略，消费者须兼容缺字段 */
             coverMedia: components["schemas"]["ThreadCoverMediaResponseDto"] | null;
+            /** @description 本人具有该主题的玩家身份，游客省略 */
+            isParticipating?: boolean;
+            /** @description 本人已订阅整帖，游客省略 */
+            isSubscribed?: boolean;
         };
         CreateThreadDto: {
             /**
@@ -7677,6 +7741,8 @@ export interface components {
             createdAt: string;
         };
         DirectConversationResponseDto: {
+            /** @description 仅会话详情提供本人最早未读消息 ID，无未读或请求态为 null */
+            firstUnreadMessageId?: string | null;
             id: string;
             /** @enum {string} */
             status: "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELED";
@@ -7722,6 +7788,13 @@ export interface components {
             /** @description 接收用户 ID */
             recipientId: string;
         };
+        DirectMessageQuoteResponseDto: {
+            id: string;
+            senderId: string;
+            /** @description 脱敏纯文本摘要，原消息撤回后为 null */
+            contentPreview: string | null;
+            isRecalled: boolean;
+        };
         DirectMessageMediaResponseDto: {
             /** @description 完整 WebP 展示资源；缺少或为空时为兼容历史媒体 */
             display?: components["schemas"]["MediaDisplayResponseDto"] | null;
@@ -7749,6 +7822,8 @@ export interface components {
             durationMs: number;
         };
         DirectMessageResponseDto: {
+            /** @description 原消息的一层实时引用，不包含附件地址 */
+            replyTo?: components["schemas"]["DirectMessageQuoteResponseDto"] | null;
             id: string;
             conversationId: string;
             senderId: string;
@@ -7766,6 +7841,8 @@ export interface components {
             message: components["schemas"]["DirectMessageResponseDto"];
         };
         CreateDirectMessageDto: {
+            /** @description 当前已接受会话中未撤回的原消息 ID；不计为消息正文 */
+            replyToMessageId?: string;
             /** @description 纯文字正文，保留换行；与 mediaId 至少提供一项；不能和 stickerAssetId 同时提供 */
             content?: string;
             /** @description 已完成处理且属于发送者的图片 ID；每条最多一张 */
@@ -8396,6 +8473,18 @@ export interface components {
         };
         BookmarksMove200Response: components["schemas"]["ApiSuccessEnvelope"] & {
             data: components["schemas"]["BookmarkResponseDto"];
+        };
+        PostBookmarksFindAll200Response: components["schemas"]["ApiPaginatedSuccessEnvelope"] & {
+            data: components["schemas"]["PostBookmarkResponseDto"][];
+        };
+        PostBookmarksStatus200Response: components["schemas"]["ApiSuccessEnvelope"] & {
+            data: components["schemas"]["PostBookmarkStateResponseDto"];
+        };
+        PostBookmarksSave200Response: components["schemas"]["ApiSuccessEnvelope"] & {
+            data: components["schemas"]["PostBookmarkStateResponseDto"];
+        };
+        PostBookmarksRemove200Response: components["schemas"]["ApiSuccessEnvelope"] & {
+            data: components["schemas"]["PostBookmarkStateResponseDto"];
         };
         ThreadsFindDrafts200Response: components["schemas"]["ApiSuccessEnvelope"] & {
             data: components["schemas"]["DraftThreadResponseDto"][];
@@ -11848,10 +11937,12 @@ export interface operations {
     notificationsFindAll: {
         parameters: {
             query?: {
-                /** @description 分页游标（上一页最后一条通知 ID） */
+                /** @description 原样回传上一页游标，变更筛选后重置。仅未读模式使用不透明游标 */
                 cursor?: string;
                 /** @description 按类型过滤，逗号分隔，如 type=mention,reply */
                 type?: string;
+                /** @description 只返回有效未读，默认 false，可与类型筛选叠加 */
+                unreadOnly?: boolean;
             };
             header?: {
                 /** @description 声明 6 以读取原始角色提及源和稳定目标投影；省略/低版本安全降级响应副本，不能回写 v6 正文。服务端全局 Markdown 仍为 5 */
@@ -12802,6 +12893,216 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description 未在此操作中单独列出的错误响应 */
+            default: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postBookmarksFindAll: {
+        parameters: {
+            query?: {
+                /** @description 服务端返回的不透明分页游标；首次请求不传，后续必须原样回传 */
+                cursor?: string;
+                /** @description 每页条数（默认 20，最大 50） */
+                limit?: number;
+            };
+            header?: {
+                /** @description 声明 6 以读取原始角色提及源和稳定目标投影；省略/低版本安全降级响应副本，不能回写 v6 正文。服务端全局 Markdown 仍为 5 */
+                "X-Markdown-Contract-Version"?: 6;
+                /** @description 声明 1 读取文本颜色原始源码；缺失只返回安全去色副本，不能覆盖彩色原文。 */
+                "X-Text-Color-Version"?: 1;
+                /** @description 声明 2 读取 v1/v2 混合字体源；1 仅保留 v1，缺失去除两版字体。降级副本不能覆盖未支持字体的原文。颜色能力单独协商。 */
+                "X-Text-Font-Version"?: 1 | 2;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按收藏时间倒序 */
+            200: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostBookmarksFindAll200Response"];
+                };
+            };
+            /** @description 未在此操作中单独列出的错误响应 */
+            default: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postBookmarksStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 声明 6 以读取原始角色提及源和稳定目标投影；省略/低版本安全降级响应副本，不能回写 v6 正文。服务端全局 Markdown 仍为 5 */
+                "X-Markdown-Contract-Version"?: 6;
+                /** @description 声明 1 读取文本颜色原始源码；缺失只返回安全去色副本，不能覆盖彩色原文。 */
+                "X-Text-Color-Version"?: 1;
+                /** @description 声明 2 读取 v1/v2 混合字体源；1 仅保留 v1，缺失去除两版字体。降级副本不能覆盖未支持字体的原文。颜色能力单独协商。 */
+                "X-Text-Font-Version"?: 1 | 2;
+            };
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostBookmarksStatus200Response"];
+                };
+            };
+            /** @description 楼层不存在或不可见 */
+            404: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description 未在此操作中单独列出的错误响应 */
+            default: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postBookmarksSave: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 声明 6 以读取原始角色提及源和稳定目标投影；省略/低版本安全降级响应副本，不能回写 v6 正文。服务端全局 Markdown 仍为 5 */
+                "X-Markdown-Contract-Version"?: 6;
+                /** @description 声明 1 读取文本颜色原始源码；缺失只返回安全去色副本，不能覆盖彩色原文。 */
+                "X-Text-Color-Version"?: 1;
+                /** @description 声明 2 读取 v1/v2 混合字体源；1 仅保留 v1，缺失去除两版字体。降级副本不能覆盖未支持字体的原文。颜色能力单独协商。 */
+                "X-Text-Font-Version"?: 1 | 2;
+            };
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostBookmarksSave200Response"];
+                };
+            };
+            /** @description 楼层不存在或不可见 */
+            404: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description 未在此操作中单独列出的错误响应 */
+            default: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postBookmarksRemove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 声明 6 以读取原始角色提及源和稳定目标投影；省略/低版本安全降级响应副本，不能回写 v6 正文。服务端全局 Markdown 仍为 5 */
+                "X-Markdown-Contract-Version"?: 6;
+                /** @description 声明 1 读取文本颜色原始源码；缺失只返回安全去色副本，不能覆盖彩色原文。 */
+                "X-Text-Color-Version"?: 1;
+                /** @description 声明 2 读取 v1/v2 混合字体源；1 仅保留 v1，缺失去除两版字体。降级副本不能覆盖未支持字体的原文。颜色能力单独协商。 */
+                "X-Text-Font-Version"?: 1 | 2;
+            };
+            path: {
+                postId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description 追加 X-Markdown-Contract-Version 、X-Text-Color-Version 与 X-Text-Font-Version，保留已有 Origin/Accept 等；缓存不得混用能力响应或会话 */
+                    Vary?: string;
+                    "X-Request-ID": components["headers"]["XRequestId"];
+                    "X-API-Contract-Version": components["headers"]["XApiContractVersion"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostBookmarksRemove200Response"];
                 };
             };
             /** @description 未在此操作中单独列出的错误响应 */
@@ -23673,6 +23974,8 @@ export interface operations {
     directConversationsMessages: {
         parameters: {
             query?: {
+                /** @description 从指定消息开始正向取一页，包含锚点。与 cursor、after 互斥 */
+                fromMessageId?: string;
                 /** @description 加载此消息之前的历史消息；不能与 after 同时使用 */
                 cursor?: string;
                 /** @description 增量加载此消息之后的新消息；不能与 cursor 同时使用 */

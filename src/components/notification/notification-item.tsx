@@ -4,7 +4,8 @@
 
 import { memo, useRef } from "react";
 import Link from "next/link";
-import { MarkSystemMessageRead, messagePreview, readNotification, SystemMessage } from "./system-message";
+import { messagePreview } from "@/lib/message-preview";
+import { MarkSystemMessageRead, readNotification, SystemMessage } from "./system-message";
 import {
   MessageSquare,
   AtSign,

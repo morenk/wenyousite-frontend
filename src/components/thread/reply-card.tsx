@@ -178,6 +178,7 @@ export function ReplyCard({
         </div>
         {!isEditing ? (
           <PostActionsMenu
+            postId={reply.id}
             shortcut={shortcut}
             triggerLabel="更多回复操作"
             menuLabel="回复操作"

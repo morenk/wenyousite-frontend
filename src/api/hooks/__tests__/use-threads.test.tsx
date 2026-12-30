@@ -1,7 +1,7 @@
 /** useThreads hook 测试 */
 
-import { describe, test, expect, vi } from "vitest";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, test, expect, vi } from "vitest";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useThreads } from "@/api/hooks/use-threads";
 
@@ -12,6 +12,8 @@ const { mockGET } = vi.hoisted(() => ({
 vi.mock("@/api/client", () => ({
   apiClient: { GET: mockGET },
 }));
+
+afterEach(cleanup);
 
 function createWrapper() {
   const qc = new QueryClient({
@@ -179,4 +181,25 @@ describe("useThreads", () => {
     await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
     expect(result.current.data?.pages[0]?.data[0]?.title).toBe("活跃排序结果");
   });
+});
+
+test("账号切换或退出时不使用上一账号的关系标记作占位", async () => {
+  const { setAuthSession, clearAuthSession } = await import("@/lib/auth-store");
+  const actor = { id: "u1", username: "甲", email: "tester@example.test", role: "USER", avatar: null };
+  setAuthSession(actor, "synthetic");
+  mockGET.mockReset().mockResolvedValueOnce({ data: {
+    ...sampleResponse, data: [{ ...sampleResponse.data[0], isSubscribed: true, isParticipating: true }],
+  } }).mockReturnValue(new Promise(() => {}));
+  const view = renderHook(() => useThreads(), { wrapper: createWrapper() });
+  try {
+    await waitFor(() => expect(view.result.current.data?.pages[0].data[0].isSubscribed).toBe(true));
+    act(() => setAuthSession({ ...actor, id: "u2" }, "synthetic-other"));
+    expect(view.result.current.data).toBeUndefined();
+    act(() => clearAuthSession());
+    expect(view.result.current.data).toBeUndefined();
+    expect(mockGET).toHaveBeenCalledTimes(3);
+  } finally {
+    view.unmount();
+    clearAuthSession();
+  }
 });

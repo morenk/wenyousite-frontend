@@ -411,3 +411,25 @@ describe("DirectMessageComposer", () => {
     expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
   });
 });
+
+test("同一引用失败重试复用幂等键，换引用保留输入但分配新键", async () => {
+  const send = vi.fn().mockRejectedValue(new Error("临时失败"));
+  const composer = (id: string, preview: string | null) =>
+    <DirectMessageComposer onSend={send} reply={{ id, preview, cancel: vi.fn() }} />;
+  const view = render(composer("m1", "第一条"));
+  const input = screen.getByRole("textbox", { name: "消息内容" });
+  fireEvent.change(input, { target: { value: "我的回应" } });
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) view.rerender(composer("m2", "第二条"));
+    await userEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(input).toHaveValue("我的回应"));
+  }
+  const sent = send.mock.calls.map(([value]) => value);
+  expect(sent[0]).toMatchObject({ content: "我的回应", replyToMessageId: "m1" });
+  expect(sent[1].clientRequestId).toBe(sent[0].clientRequestId);
+  expect(sent[2].replyToMessageId).toBe("m2");
+  expect(sent[2].clientRequestId).not.toBe(sent[0].clientRequestId);
+  view.rerender(composer("m2", null));
+  expect(screen.getByText("引用已失效")).toBeVisible();
+  expect(screen.getByRole("button", { name: "发送" })).toBeDisabled();
+});

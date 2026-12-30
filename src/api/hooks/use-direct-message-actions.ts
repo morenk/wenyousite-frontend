@@ -1,8 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { getAuthSnapshot } from "@/lib/auth-store";
+import { isRecalled } from "@/lib/direct-message";
+import { type InfiniteData, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { queryKeys } from "@/api/query-keys";
 import {
   appendDirectMessageToCache,
+  redactDirectMessage,
   removeDirectMessageFromCache,
   replaceDirectMessageInCache,
 } from "@/api/hooks/use-direct-messages";
@@ -87,17 +90,36 @@ export function useDirectMessageActions(
     );
   };
 
+  const validateReply = (input: DirectMessageSendInput) => {
+    if (!input.replyToMessageId) return;
+    const key = queryKeys.directMessages.messages(userId, conversationId);
+    const current = queryClient.getQueryState<InfiniteData<{ data: DirectMessage[] }>>(key);
+    if (!userId || getAuthSnapshot().user?.id !== userId || !navigator.onLine ||
+      !current?.data?.pages.some(page => page.data.some(item => item.id === input.replyToMessageId
+        && item.conversationId === conversationId && !item.deliveryState && !isRecalled(item)))) {
+      throw new Error("引用不可用，请重新选择");
+    }
+  };
+
   const send = useMutation({
     mutationFn: async (input: DirectMessageSendInput) => {
+      validateReply(input);
       const { data, error } = await apiClient.POST(
         "/api/v1/direct-conversations/{id}/messages",
-        { params: { path: { id: conversationId } }, body: toMessageBody(input) },
+        {
+          params: { path: { id: conversationId } },
+          body: {
+            ...toMessageBody(input),
+            ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+          },
+        },
       );
       if (error) throw error;
       if (!data) throw new Error("发送消息响应为空");
       return data.data;
     },
     onMutate: async (input) => {
+      validateReply(input);
       await queryClient.cancelQueries({
         queryKey: queryKeys.directMessages.messages(userId, conversationId),
       });
@@ -220,7 +242,8 @@ export function useDirectMessageActions(
       if (!data) throw new Error("撤回响应为空");
       return data.data;
     },
-    onSuccess: () => {
+    onSuccess: (_, messageId) => {
+      redactDirectMessage(queryClient, userId, conversationId, messageId);
       queryClient.invalidateQueries({
         queryKey: queryKeys.directMessages.messages(userId, conversationId),
       });

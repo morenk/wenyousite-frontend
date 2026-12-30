@@ -1,7 +1,7 @@
 /** useNotifications hook 测试 */
 
 import { describe, test, expect, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useNotifications } from "@/api/hooks/use-notifications";
 import React from "react";
@@ -140,4 +140,22 @@ describe("useNotifications", () => {
       params: { query: { limit: "20" } },
     });
   });
+});
+
+test("仅未读与分组同时透传，使用原样游标翻页，关闭后从独立首屏读取", async () => {
+  mockGET.mockReset().mockResolvedValueOnce({
+    data: { data: [sampleNotification], meta: { cursor: "cursor-1", hasMore: true } },
+  }).mockResolvedValue({ data: { data: [], meta: { cursor: null, hasMore: false } } });
+  const { result, rerender } = renderHook((unreadOnly: boolean) =>
+    useNotifications({ unreadOnly, type: "system", userId: "u1" }),
+  { initialProps: true, wrapper: createWrapper() });
+  await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+  await act(async () => { await result.current.fetchNextPage(); });
+  rerender(false);
+  await waitFor(() => expect(mockGET).toHaveBeenCalledTimes(3));
+  expect(mockGET.mock.calls.map(([, options]) => options.params.query)).toEqual([
+    { limit: "20", type: "system", unreadOnly: true },
+    { limit: "20", type: "system", unreadOnly: true, cursor: "cursor-1" },
+    { limit: "20", type: "system" },
+  ]);
 });

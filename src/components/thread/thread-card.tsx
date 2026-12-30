@@ -2,9 +2,9 @@
 
 "use client";
 
+import { createContext, memo, useContext } from "react";
 import { SearchText } from "@/components/search/search-text";
 import { rememberSearchMatch } from "@/hooks/use-search-match";
-import { memo } from "react";
 import Link from "next/link";
 import { CONTENT_PRESENTATION } from "@wenyousite/foundation/collections";
 import { WenyouIcon } from "@/components/ui/wenyou-icon";
@@ -26,6 +26,17 @@ import { cn } from "@/lib/utils";
 import styles from "./thread-card.module.css";
 
 export type ThreadCardViewData = ThreadCardData;
+
+export const HomeRelationships = createContext(false);
+
+function ThreadRelationships({ thread }: { thread: ThreadCardData }) {
+  const enabled = useContext(HomeRelationships);
+  if (!enabled) return null;
+  return <>
+    {thread.isParticipating && <Badge tone="brand" size="compact">已参与</Badge>}
+    {thread.isSubscribed && <Badge tone="brand" size="compact">已订阅</Badge>}
+  </>;
+}
 
 interface ThreadCardProps {
   thread: ThreadCardViewData;
@@ -81,6 +92,7 @@ export const ThreadCard = memo(function ThreadCard({ thread, prioritizeCover, se
               >
                 {THREAD_STATUS_META[thread.status].label}
               </Badge>
+              <ThreadRelationships thread={thread} />
               {thread.visibility === "PRIVATE" && (
                 <Badge tone="warning" size="compact" className="gap-1">
                   <WenyouIcon id="action.lock" className="h-3 w-3" />

@@ -6,13 +6,16 @@ import { elementScroll, useVirtualizer } from "@tanstack/react-virtual";
 import { Archive, ArchiveRestore, ArrowDown, Ban, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
+import { useReadingViewer } from "@/components/layout/reading-viewer";
+import { formatDirectMessagePreview } from "@/lib/internal-reference";
+import { isRecalled } from "@/lib/direct-message";
 import { getAuthSnapshot } from "@/lib/auth-store";
 import { readingScrollBehavior } from "@/lib/motion";
 import { useDirectConversation } from "@/api/hooks/use-direct-conversations";
 import { useDirectMessages } from "@/api/hooks/use-direct-messages";
 import { useDirectMessageActions } from "@/api/hooks/use-direct-message-actions";
 import { useBlockActions } from "@/api/hooks/use-block-actions";
-import { getApiErrorMessage } from "@/api/errors";
+import { API_ERROR_CODE, getApiErrorMessage, hasApiErrorCode } from "@/api/errors";
 import { DirectMessageBubble } from "@/components/message/direct-message-bubble";
 import { ConversationLoading } from "@/components/message/conversation-loading";
 import { DirectMessageComposer } from "@/components/message/direct-message-composer";
@@ -20,6 +23,7 @@ import { UserAvatar } from "@/components/shared/user-avatar";
 import { WenyouTime } from "@/components/shared/wenyou-time";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useDirectDataGuard } from "./use-direct-data-guard";
 import { canRetryNextPage } from "@/lib/list-query-state";
 import { useRelationshipActionScope } from "@/lib/use-relationship-action-scope";
 import { useConfirm } from "@/components/ui/confirm-provider";
@@ -50,8 +54,30 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
   const { user } = useAuth();
   const confirmAction = useConfirm();
   const conversationQuery = useDirectConversation(conversationId, user?.id);
-  const history = useDirectMessages(conversationId, user?.id);
+  const viewer = useReadingViewer();
   const targetScope = JSON.stringify([user?.id, conversationId]);
+  // 每次进入仅锁定一次服务端锚点，后续未读轮询不能重定位。
+  const detailReady = conversationQuery.isFetchedAfterMount !== false && !!conversationQuery.data
+    && !conversationQuery.data.isBlocked && !conversationQuery.isError;
+  const [entry, setEntry] = useState<{ scope: string; first?: string }>();
+  const opened = entry?.scope === targetScope ? entry : undefined;
+  const firstUnread = opened ? opened.first : detailReady
+    ? conversationQuery.data?.firstUnreadMessageId ?? undefined : undefined;
+  if (!opened && detailReady) setEntry({ scope: targetScope, first: firstUnread });
+  else if (!opened && entry) setEntry(undefined);
+  const history = useDirectMessages(conversationId, user?.id, {
+    enabled: !!opened || detailReady,
+    firstUnread,
+    privateSession: true,
+  });
+  const [reply, setReply] = useState<{ scope: string; id: string; invalid?: boolean }>();
+  const allowReply = !!viewer && viewer === user?.id && conversationQuery.data?.status === "ACCEPTED"
+    && conversationQuery.data.canSend;
+  if (reply && (reply.scope !== targetScope || !allowReply)) setReply(undefined);
+  const selectReply = useCallback((id: string) => setReply({ scope: targetScope, id }), [targetScope]);
+  const quoted = reply && !reply.invalid && reply.scope === targetScope && allowReply
+    ? history.messages.find(message => message.id === reply.id && message.conversationId === conversationId
+      && !message.deliveryState && !isRecalled(message)) : undefined;
   const observedTarget = conversationQuery.data?.otherUser.id;
   const [knownTarget, setKnownTarget] = useState({ scope: targetScope, id: observedTarget ?? "" });
   if (knownTarget.scope !== targetScope || (observedTarget && knownTarget.id !== observedTarget)) {
@@ -74,6 +100,7 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
 
   const conversation = conversationQuery.data;
   const historyOffset = history.hasNextPage ? 1 : 0;
+  const unreadIndex = firstUnread ? history.messages.findIndex(message => message.id === firstUnread) : -1;
   const getScrollElement = useCallback(() => scrollContainerRef.current, []);
   const getItemKey = useCallback((index: number) => {
     if (historyOffset && index === 0) return "load-older-messages";
@@ -153,9 +180,22 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
     };
   }, []);
 
-  const retryEarlier = canRetryNextPage(history, history.messages.length);
-  const timelineReady = conversation && !conversation.isBlocked && !conversationQuery.isLoading && !conversationQuery.isError
-    && !history.isLoading && (!history.isError || retryEarlier);
+  const hideConversation = useDirectDataGuard(targetScope, conversationQuery);
+  const hideHistory = useDirectDataGuard(targetScope, history);
+  const retryEarlier = !hideHistory && canRetryNextPage(history, history.messages.length);
+  const historyUnavailable = hideHistory || (history.isError && !history.messages.length);
+  const refreshFailed = conversationQuery.isError || history.updatesError || (history.isError && !retryEarlier);
+  const retryRefresh = () => {
+    if (conversationQuery.isError) void conversationQuery.refetch();
+    if (history.isError && !retryEarlier) void history.refetch();
+    if (history.updatesError) history.retrySync();
+  };
+  const refreshing = (conversationQuery.isError && conversationQuery.isFetching)
+    || (history.isError && history.isFetching) || (history.updatesError && history.syncing);
+  const entering = !opened && !detailReady && !conversationQuery.isError && !conversation?.isBlocked;
+  const checkingHistory = history.isFetchedAfterMount === false && !history.isError;
+  const timelineReady = !entering && !checkingHistory && conversation && !conversation.isBlocked && !hideConversation && !hideHistory
+    && !conversationQuery.isLoading && !history.isLoading && !refreshFailed;
   const latestMessage = timelineReady ? history.messages.at(-1) : undefined;
   const latestMessageId = latestMessage?.id;
   useLayoutEffect(() => {
@@ -172,8 +212,13 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
     const appended = previous && history.messages.length > previous.count;
     const log = scrollContainerRef.current;
     if (!previous) {
-      messageVirtualizer.scrollToEnd({ behavior: "auto" });
-      setJumpToLatestVisibility(false);
+      if (unreadIndex >= 0) {
+        setJumpToLatestVisibility(true);
+        messageVirtualizer.scrollToIndex(unreadIndex + historyOffset, { align: "start", behavior: "auto" });
+      } else {
+        messageVirtualizer.scrollToEnd({ behavior: "auto" });
+        setJumpToLatestVisibility(false);
+      }
     } else if (log && previous.id !== latestMessageId && latestMessage?.senderId === user?.id &&
       (pending || (appended && !showJumpToLatestRef.current))) {
       // 回执只替换临时 ID。按本次滚动距离落点，避免迟到的来信插入时继续追踪原行号。
@@ -183,6 +228,8 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
     previousTailRef.current = { id: latestMessageId, count: history.messages.length };
   }, [
     history.messages.length,
+    historyOffset,
+    unreadIndex,
     latestMessage?.deliveryState,
     targetScope,
     latestMessage?.senderId,
@@ -196,7 +243,8 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
   const refreshedAt = conversationQuery.dataUpdatedAt;
   useLayoutEffect(() => {
     const log = scrollContainerRef.current;
-    if (!log || !timelineReady || conversation?.id !== conversationId || !user?.id) return;
+    if (!log || !timelineReady || conversation?.id !== conversationId || !user?.id
+      || conversation.status !== "ACCEPTED") return;
     // 消息增量可能先于会话未读数到达，甚至落在自己的发送回执之前。
     // 以首次打开时的已确认尾消息为界，避免把加载的更早记录也当作新增。
     readProgressRef.current ??= {
@@ -256,6 +304,7 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
     beginActionScope,
     conversation?.id,
     conversation?.unreadCount,
+    conversation?.status,
     conversationId,
     history.messages,
     historyOffset,
@@ -341,11 +390,11 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
     }
   }, [beginActionScope, confirmAction, conversation?.status, recallMessage]);
 
-  if (conversationQuery.isLoading) {
+  if (entering || (conversationQuery.isLoading && !conversation)) {
     return <ConversationLoading />;
   }
 
-  if (conversationQuery.isError || !conversation || conversation.isBlocked) {
+  if (hideConversation || !conversation || conversation.isBlocked) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
         无法加载该会话
@@ -387,6 +436,16 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
           </span>
         </Link>
         <div className="flex items-center gap-0.5 text-muted-foreground">
+          {unreadIndex >= 0 && timelineReady && (
+            <Button type="button" variant="secondary" size="compact"
+              className="text-xs"
+              onClick={() => {
+                setJumpToLatestVisibility(true);
+                messageVirtualizer.scrollToIndex(unreadIndex + historyOffset, { align: "start", behavior: "auto" });
+              }}>
+              回到首条未读
+            </Button>
+          )}
           <Tooltip content={archiveLabel}>
             <Button
               type="button"
@@ -425,6 +484,10 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
           )}
         </div>
       </header>
+      {refreshFailed && !historyUnavailable && (
+        <Button type="button" variant="ghost" size="compact" className="self-center text-xs"
+          disabled={refreshing} onClick={retryRefresh}>更新失败，重试</Button>
+      )}
 
       <div className="relative min-h-0 flex-1">
         <div
@@ -434,14 +497,14 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
           className="h-full overflow-y-auto overscroll-contain p-4 @max-[20rem]:p-2.5"
           onScroll={() => syncJumpToLatest()}
         >
-          {history.isLoading ? (
+          {checkingHistory || (history.isLoading && !history.messages.length) ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
-          ) : history.isError && !retryEarlier ? (
+          ) : historyUnavailable ? (
             <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
               消息加载失败
-              <Button type="button" variant="outline" size="compact" onClick={() => void history.refetch()} disabled={history.isFetching}>
+              <Button type="button" variant="outline" size="compact" onClick={retryRefresh} disabled={refreshing}>
                 重试
               </Button>
             </div>
@@ -477,7 +540,7 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
                 const message = history.messages[messageIndex];
                 if (!message) return null;
                 const mine = message.senderId === user?.id;
-                const canRecall = mine && now > 0 && !message.deliveryState && !message.recalledAt
+                const canRecall = mine && now > 0 && !message.deliveryState && !isRecalled(message)
                   && now - new Date(message.createdAt).getTime() <= 10 * 60 * 1000;
                 const showTime = shouldShowDirectMessageTime(
                   message.createdAt,
@@ -497,7 +560,11 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
                         className="mb-3 block text-center text-xs text-muted-foreground"
                       />
                     )}
+                    {messageIndex === unreadIndex && (
+                      <div className="mb-2 text-center text-xs text-brand-strong">首条未读</div>
+                    )}
                     <DirectMessageBubble
+                      onReply={allowReply && !actions.send.isPending ? selectReply : undefined}
                       message={message}
                       mine={mine}
                       hideRequestImage={requestIncoming && !mine}
@@ -536,7 +603,7 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
         )}
       </div>
 
-      {requestIncoming ? (
+      {hideHistory ? null : requestIncoming ? (
         <div role="group" aria-label="消息请求" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-3 text-sm @max-[18rem]:px-2">
           <p className="text-muted-foreground">发来的消息请求</p>
           <div className="flex flex-wrap gap-2">
@@ -558,7 +625,27 @@ export function DirectConversationPanel({ conversationId }: { conversationId: st
         </div>
       ) : conversation.canSend ? (
         <DirectMessageComposer
-          onSend={(value) => actions.send.mutateAsync(value)}
+          key={targetScope}
+          reply={reply && reply.scope === targetScope && allowReply ? {
+            id: reply.id,
+            preview: quoted ? (quoted.content ? formatDirectMessagePreview(quoted.content)
+              : quoted.sticker ? "[表情]" : "[图片]") : null,
+            cancel: () => setReply(undefined),
+          } : undefined}
+          onSend={async value => {
+            if (getAuthSnapshot().user?.id !== user?.id) throw new Error("账号已切换");
+            if (value.replyToMessageId && value.replyToMessageId !== quoted?.id) throw new Error("引用已失效");
+            try {
+              await actions.send.mutateAsync(value);
+            } catch (error) {
+              if (value.replyToMessageId && reply && hasApiErrorCode(error, API_ERROR_CODE.BAD_REQUEST)) {
+                setReply(current => current === reply ? { ...reply, invalid: true } : current);
+                void history.refetch();
+              }
+              throw error;
+            }
+            if (value.replyToMessageId) setReply(current => current === reply ? undefined : current);
+          }}
           onPendingChange={actions.setPending}
           onPendingRemove={actions.removePending}
         />

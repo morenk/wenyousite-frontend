@@ -17,7 +17,7 @@ export const queryKeys = {
   threads: {
     all: ["threads"] as const,
     details: ["thread"] as const,
-    list: (params: object) => ["threads", params] as const,
+    list: (params: object, viewer = "anonymous") => ["threads", params, viewer] as const,
     detail: (threadId: string) => ["thread", threadId] as const,
     detailForViewer: (threadId: string, viewerScope: string) =>
       ["thread", threadId, "viewer", viewerScope] as const,
@@ -143,10 +143,15 @@ export const queryKeys = {
     foldersRoot: ["bookmarks", "folders"] as const,
     folders: (kind: "threads" | "moments") => ["bookmarks", "folders", kind] as const,
   },
+  postBookmarks: {
+    all: ["post-bookmarks"] as const,
+    list: (viewer: string) => ["post-bookmarks", viewer, "list"] as const,
+    status: (viewer: string, postId: string) => ["post-bookmarks", viewer, "status", postId] as const,
+  },
   notifications: {
     all: ["notifications"] as const,
-    list: (type: string | undefined, userId: string | undefined) =>
-      ["notifications", type, userId] as const,
+    list: (type: string | undefined, userId: string | undefined, unreadOnly = false) =>
+      unreadOnly ? ["notifications", type, userId, "unreadOnly"] as const : ["notifications", type, userId] as const,
     actions: (userId: string | undefined) =>
       ["notifications", "actions", userId] as const,
     unread: (userId: string | undefined) =>

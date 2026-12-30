@@ -1,9 +1,10 @@
-/** 普通文本复制；仅由用户操作触发，不承载邀请凭据或站内富文本协议。 */
-export async function copyPlainText(text: string): Promise<boolean> {
+/** 仅由用户操作触发。私聊原文可能含邀请信息，不允许回退到临时 DOM。 */
+export async function copyPlainText(text: string, options?: { privateText: boolean }): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
+    if (options?.privateText) return false;
     const active = document.activeElement;
     const inputSelection = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
       ? { start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection }

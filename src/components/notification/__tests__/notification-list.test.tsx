@@ -47,6 +47,12 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock("@/lib/auth-store", () => ({
+  getAuthSnapshot: () => ({ user: { id: "u1" } }),
+  subscribeAuthStore: () => () => {},
+}));
+
+import { ConfirmProvider } from "@/components/ui/confirm-provider";
 import { toast } from "sonner";
 import { NotificationList } from "@/components/notification/notification-list";
 
@@ -74,7 +80,7 @@ beforeEach(() => {
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Wrapper({ children }: { children: React.ReactNode }) {
-    return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    return <QueryClientProvider client={qc}><ConfirmProvider>{children}</ConfirmProvider></QueryClientProvider>;
   }
   Wrapper.displayName = "QueryClientWrapper";
   return Wrapper;
@@ -200,8 +206,14 @@ describe("NotificationList", () => {
     expect(screen.queryByText("没有更多了")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "全部已读" }));
-    expect(markAllReadMutate).toHaveBeenCalled();
-    expect(toast.success).toHaveBeenCalledWith("已全部标记为已读");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("包括所有分组和未加载的通知。私聊和消息请求不受影响。");
+    expect(markAllReadMutate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(markAllReadMutate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "全部已读" }));
+    await user.click(screen.getByRole("button", { name: "标为已读" }));
+    expect(markAllReadMutate).toHaveBeenCalledOnce();
+    expect(toast.success).toHaveBeenCalledWith("全部通知已读");
   });
 
   test("仅翻页到底时提示没有更多记录", () => {
@@ -212,6 +224,22 @@ describe("NotificationList", () => {
     renderList();
     expect(screen.getAllByTestId("notification-item")).toHaveLength(2);
     expect(screen.getByText("没有更多了")).toBeVisible();
+  });
+
+  test("确认期间离开当前分组，原确认失效", async () => {
+    const user = userEvent.setup();
+    const mutateAsync = vi.fn();
+    mockUseUnreadCounts.mockReturnValue({ notificationCount: 2, directMessageCount: 4 });
+    mockUseNotifications.mockReturnValue({
+      data: { pages: [{ data: [sampleNotification] }] }, isLoading: true, isFetching: true,
+    });
+    mockUseNotificationActions.mockReturnValue({ markAllRead: { isPending: false, mutateAsync } });
+    const view = renderList();
+    expect(screen.getByTestId("notification-item")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "全部已读" }));
+    view.rerender(<NotificationList type="system" onTypeChange={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "标为已读" }));
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   test("当前筛选为空但全局仍有未读时保留全部已读入口", () => {

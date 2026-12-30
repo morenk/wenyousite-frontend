@@ -240,3 +240,46 @@ test("陌生私信揭示后使用完整WebP，失败不降级原GIF", () => {
   fireEvent.click(screen.getByRole("button", { name: "重试图片" }));
   expect(screen.getByAltText("私聊图片")).toHaveAttribute("src", fullDisplay.url);
 });
+
+const copyText = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/plain-text-clipboard", () => ({ copyPlainText: copyText }));
+
+test("长消息折叠不丢尾行，复制原文后撤回隐藏操作", async () => {
+  const content = "风停了。  \n".repeat(9) + "这里是尾行  ";
+  copyText.mockResolvedValueOnce(true);
+  const view = render(<DirectMessageBubble message={message({ content })} mine={false} />);
+  const toggle = screen.getByRole("button", { name: "展开全文" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText(/尾行/)).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText(/尾行/)).toBeVisible();
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("button", { name: "复制全文" }));
+  await screen.findByRole("button", { name: "展开全文" });
+  expect(copyText).toHaveBeenCalledWith(content, { privateText: true });
+  view.rerender(<DirectMessageBubble message={message({ content, recalledAt: "2026-08-06T20:01:00Z" })} mine={false} />);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(view.container).not.toHaveTextContent("风停了");
+});
+
+test("复制失败直接展开，仍可手动选取尾部文字", async () => {
+  copyText.mockResolvedValueOnce(false);
+  const content = "正文".repeat(120) + "尾行";
+  render(<DirectMessageBubble message={message({ content })} mine />);
+  fireEvent.click(screen.getByRole("button", { name: "复制全文" }));
+  expect(await screen.findByText(/尾行/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("引用只展示一层服务端纯文本摘要，原消息撤回后隐藏残留摘要", () => {
+  const replyTo = { id: "m0", senderId: "u2", contentPreview: "约在港口见面", isRecalled: false };
+  const onReply = vi.fn();
+  const view = render(<DirectMessageBubble mine message={message({ replyTo })} onReply={onReply} />);
+  expect(screen.getByText("约在港口见面")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "引用回复" }));
+  expect(onReply).toHaveBeenCalledWith("m1");
+  view.rerender(<DirectMessageBubble mine message={message({ replyTo: { ...replyTo, isRecalled: true } })} />);
+  expect(screen.queryByText("约在港口见面")).toBeNull();
+  expect(screen.getByText("原消息已撤回")).toBeVisible();
+});

@@ -1,7 +1,7 @@
 /** 通知列表 API hook（GET /notifications，cursor 分页，可选 type 过滤，按用户隔离缓存） */
 
 import { useCallback, useEffect, useRef } from "react";
-import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/api/client";
 import { activeQuerySignal } from "@/api/hooks/active-query-signal";
 import { API_ERROR_CODE, hasApiErrorCode } from "@/api/errors";
@@ -54,14 +54,16 @@ interface UseNotificationsParams {
   type?: string;
   userId?: string;
   unreadCount?: number;
+  unreadOnly?: boolean;
 }
 
-export function useNotifications({ type, userId, unreadCount }: UseNotificationsParams = {}) {
+export function useNotifications({ type, userId, unreadCount, unreadOnly = false }: UseNotificationsParams = {}) {
   const client = useQueryClient();
-  const previous = useRef({ type, userId, unreadCount });
+  const previous = useRef({ type, userId, unreadCount, unreadOnly });
   const enabled = !!userId;
+  const updating = useIsMutating({ mutationKey: queryKeys.notifications.actions(userId) }) > 0;
   const query = useInfiniteQuery({
-    queryKey: queryKeys.notifications.list(type, userId),
+    queryKey: queryKeys.notifications.list(type, userId, unreadOnly),
     queryFn: async ({ pageParam, queryKey, signal }) => {
       const queryParams: Record<string, string> = { limit: "20" };
       if (pageParam) queryParams.cursor = pageParam;
@@ -70,7 +72,7 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
       try {
         const { data, error } = await apiClient.GET("/api/v1/notifications", {
           signal: await activeQuerySignal(signal),
-          params: { query: queryParams },
+          params: { query: { ...queryParams, ...(unreadOnly ? { unreadOnly: true } : {}) } },
         });
         if (error) throw error;
         if (data?.data) return data;
@@ -114,11 +116,11 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
 
   useEffect(() => {
     const last = previous.current;
-    const increased = last.userId === userId && last.type === type && unreadCount !== undefined &&
+    const increased = last.userId === userId && last.type === type && last.unreadOnly === unreadOnly && unreadCount !== undefined &&
       last.unreadCount !== undefined && unreadCount > last.unreadCount;
     // 未读和列表各自请求，先等正在读取的一页返回，再判断这页是否已经包含新通知。
     if (increased && isFetching) return;
-    previous.current = { type, userId, unreadCount };
+    previous.current = { type, userId, unreadCount, unreadOnly };
     if (!userId || !increased) return;
 
     // 只让本人的列表过期，未读数仍由 AppChrome 订阅。用户已翻页时不遍历旧游标。
@@ -139,7 +141,8 @@ export function useNotifications({ type, userId, unreadCount }: UseNotifications
     };
     window.addEventListener("scroll", atTop, { passive: true });
     return () => window.removeEventListener("scroll", atTop);
-  }, [client, type, userId, unreadCount, data, isError, isFetching, refresh]);
+  }, [client, type, userId, unreadCount, unreadOnly, data, isError, isFetching, refresh]);
 
-  return query;
+  // 未读项乐观消失会使末尾哨兵立刻可见。提交结束前不翻页，避免覆盖回滚快照。
+  return { ...query, paginationPaused: unreadOnly && updating };
 }

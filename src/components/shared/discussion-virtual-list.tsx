@@ -31,6 +31,7 @@ export function DiscussionVirtualList<T extends { id: string }>({ items, numberO
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [anchorId, setAnchorId] = useState<string>();
   const position = useRef<(DiscussionPosition & { viewportTop: number }) | undefined>(undefined);
+  const clippedAnchor = useRef<typeof position.current>(undefined);
   const previousFirst = useRef<string | undefined>(items[0]?.id);
   const previousLeading = useRef(leadingContentKey);
   const loading = useRef(false);
@@ -107,17 +108,21 @@ export function DiscussionVirtualList<T extends { id: string }>({ items, numberO
     if (previousFirst.current === items[0]?.id && !leadingChanged) return;
     previousFirst.current = items[0]?.id;
     previousLeading.current = leadingContentKey;
+    const anchor = !leadingChanged && anchorReveal.current?.active && clippedAnchor.current
+      ? clippedAnchor.current : position.current;
+    clippedAnchor.current = undefined;
     anchorReveal.current?.dispose();
     anchorReveal.current = undefined;
     const activating = targetIndex >= 0 && activated.current !== `${targetId ?? ""}:${activationKey ?? ""}`;
-    if (activating || !position.current) return;
-    const anchor = position.current;
+    if (activating || !anchor) return;
     const index = items.findIndex((item) => item.id === anchor.id);
     if (index < 0) return;
     if (leadingChanged) {
-      const node = document.getElementById(`post-${anchor.id}`);
+      const rect = document.getElementById(`post-${anchor.id}`)?.getBoundingClientRect();
       // 前置内容移除仅保护原本与阅读区相交的条目，不能把离屏 overscan 拉进视口。
-      if (!node || anchor.viewportTop >= window.innerHeight || anchor.viewportTop + node.getBoundingClientRect().height <= getDiscussionReadingTop()) return;
+      if (!rect || anchor.viewportTop >= window.innerHeight || anchor.viewportTop + rect.height <= getDiscussionReadingTop()) return;
+      // 取消置顶有时会先滚到页首。前页补入后才有足够空间恢复原位置，期间以用户接管为准。
+      if (hasBefore && window.scrollY + rect.top < anchor.viewportTop - 1) clippedAnchor.current = anchor;
     } else {
       const offset = virtualizer.getOffsetForIndex(index, "start")?.[0];
       if (offset !== undefined) virtualizer.scrollToOffset(offset + getDiscussionReadingTop() - anchor.viewportTop);
@@ -125,7 +130,7 @@ export function DiscussionVirtualList<T extends { id: string }>({ items, numberO
     // 前插/裁剪的首帧仍包含估算高度；沿用实测锚点直到用户下一次滚动接管。
     anchorReveal.current = startDiscussionTargetReveal(`post-${anchor.id}`, { viewportTop: anchor.viewportTop });
     if (leadingChanged) anchorReveal.current.refresh();
-  }, [activationKey, items, leadingContentKey, targetId, targetIndex, virtualizer]);
+  }, [activationKey, hasBefore, items, leadingContentKey, targetId, targetIndex, virtualizer]);
 
   useLayoutEffect(() => {
     // 虚拟行的 translateY 可变化而节点高度不变，单靠 ResizeObserver 会漏掉这一帧。

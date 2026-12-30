@@ -453,3 +453,46 @@ describe("direct message history", () => {
     expect(empty.result.current.error).toEqual(new Error("消息历史响应为空"));
   });
 });
+
+test("首条未读跨多页时含锚点起读，after 续读到重叠位置，向前只传最早 cursor", async () => {
+  const { Wrapper } = setup();
+  const messageAt = (i: number) => makeMessage("n" + i, {
+    createdAt: new Date(Date.UTC(2026, 10, 20, 12, 0, i)).toISOString(),
+  });
+  const section = (first: number, count: number) => Array.from({ length: count }, (_, i) => messageAt(i + first));
+  const seen: Array<Record<string, string>> = [];
+  mockGET.mockReset().mockImplementation(async (_, { params: { query } }) => {
+    seen.push(query);
+    if (query.fromMessageId) return messagesPage(section(1, 50), "n50");
+    if (query.after === "n50") return messagesPage(section(51, 50), "n100");
+    if (query.after === "n100") return messagesPage(section(101, 30));
+    if (query.after) return messagesPage([]);
+    if (query.cursor === "n1") return messagesPage([messageAt(0)]);
+    return messagesPage(section(101, 30), "n101");
+  });
+  const { result } = renderHook(() => useDirectMessages("c1", "u1", { firstUnread: "n1" }), { wrapper: Wrapper });
+  await waitFor(() => expect(result.current.messages).toHaveLength(130));
+  await act(async () => { await result.current.fetchNextPage(); });
+  await waitFor(() => expect(result.current.messages.map(item => item.id)).toEqual(section(0, 131).map(item => item.id)));
+  expect(seen).toContainEqual({ fromMessageId: "n1", limit: 50 });
+  expect(seen).toContainEqual({ cursor: "n1", limit: 30 });
+  expect(seen.every(q => [q.cursor, q.after, q.fromMessageId].filter(Boolean).length <= 1)).toBe(true);
+});
+
+test("原消息未在最近页时，引用撤回投影仍清理历史和所有引用，迟到回执不能还原", () => {
+  const { client } = setup();
+  const key = queryKeys.directMessages.messages("u1", "c1");
+  const replyTo = { id: "m1", senderId: "u1", contentPreview: "保密原文", isRecalled: false };
+  const quote = makeMessage("m2", { replyTo });
+  client.setQueryData(key, {
+    pages: [{ data: [quote, makeMessage("m3", { replyTo })] }, { data: [makeMessage("m1", { content: "保密原文" })] }],
+    pageParams: [undefined, "m2"],
+  });
+  reconcileDirectMessagesInCache(client, "u1", "c1", [makeMessage("m2", {
+    replyTo: { ...replyTo, isRecalled: true, contentPreview: null },
+  })]);
+  appendDirectMessageToCache(client, "u1", "c1", [quote]);
+  const cached = client.getQueryData<InfiniteData<{data: DirectMessage[]}>>(key)!;
+  expect(cached.pages[0].data.every(item => item.replyTo?.isRecalled && !item.replyTo.contentPreview)).toBe(true);
+  expect(JSON.stringify(cached)).not.toContain("保密原文");
+});

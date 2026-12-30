@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, cleanup, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FloorCard } from "@/components/thread/floor-card";
+import { ReadingViewer } from "@/components/layout/reading-viewer";
 import { ThreadComposerProvider } from "@/components/thread/thread-composer-context";
 import type { PostData, ReplyData } from "@/api/hooks/use-floors";
 
@@ -30,6 +31,12 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/components/thread/thread-permissions-context", () => ({
   useThreadPermissions: () => mockUseThreadPermissions(),
+}));
+
+const mockBookmarkStatus = vi.hoisted(() => vi.fn(() => ({ data: { isBookmarked: false } })));
+vi.mock("@/api/hooks/use-post-bookmarks", () => ({
+  usePostBookmarkStatus: mockBookmarkStatus,
+  usePostBookmarkAction: () => ({ isPending: false }),
 }));
 
 const mockUpdateMutateAsync = vi.fn().mockResolvedValue({ id: "post-1" });
@@ -163,6 +170,22 @@ describe("FloorCard", () => {
       expect(select).toHaveBeenCalledWith("u1");
       expect(fireEvent.click(avatar, { detail: 1 })).toBe(false);
     } finally { vi.useRealTimers(); }
+  });
+
+  test.each([
+    ["更多楼层操作", "post-1", "u1"],
+    ["更多回复操作", "reply-1", "author-reply-1"],
+  ])("%s 同时支持收藏当前发言和按作者筛选", async (label, postId, authorId) => {
+    mockUseAuth.mockReturnValue({ user: { id: "u2" }, isInitialized: true });
+    const select = vi.fn();
+    const floor = { ...baseFloor, _count: { replies: 1 }, replies: [inlineReply("reply-1")] };
+    renderWithQC(<ReadingViewer.Provider value="u2"><FloorCard floor={floor} onOnlyAuthor={select} /></ReadingViewer.Provider>);
+    expect(mockBookmarkStatus).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    expect(await screen.findByRole("menuitem", { name: "收藏此条" })).toBeEnabled();
+    expect(mockBookmarkStatus).toHaveBeenLastCalledWith("u2", postId);
+    await userEvent.click(screen.getByRole("menuitem", { name: "只看此账号" }));
+    expect(select).toHaveBeenCalledWith(authorId);
   });
 
   test("桌面菜单按账号筛选，已选作者可直接清除", async () => {

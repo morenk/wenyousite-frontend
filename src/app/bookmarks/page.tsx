@@ -14,6 +14,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BookmarkFolderBar } from "@/components/user/bookmark-folder-bar";
 import { BookmarkFolderManagement } from "@/components/user/bookmark-folder-management";
 import { BookmarkList } from "@/components/user/bookmark-list";
+import { PostBookmarkList } from "@/components/user/post-bookmark-list";
+import { useReadingViewer } from "@/components/layout/reading-viewer";
 import { useAuth } from "@/lib/auth";
 
 // 默认主题帖页不加载动态瀑布流。切换时数据请求与组件加载同时开始。
@@ -30,10 +32,13 @@ const BookmarkMomentList = lazyWithRetry(
 export default function BookmarksPage() {
   const { user } = useAuth();
   const [directoryRevision, setDirectoryRevision] = useState(0);
-  const [{ type, folder }, setLocation] = useQueryStates({
-    type: parseAsStringLiteral(["threads", "moments"]).withDefault("threads"),
+  const viewer = useReadingViewer();
+  const [{ type: tab, folder }, setLocation] = useQueryStates({
+    type: parseAsStringLiteral(["threads", "moments", "posts"]).withDefault("threads"),
     folder: parseAsString,
   }, { history: "push", scroll: false });
+  const showPosts = !!viewer && viewer === user?.id && tab === "posts";
+  const type: BookmarkFolderKind = tab === "moments" ? "moments" : "threads";
   // 使用地址中的原始目录。删除成功时目录缓存会先更新，但仍是同一次访问。
   const view = useMemo(() => ({
     type, folder, viewer: user?.id, headingRef: createRef<HTMLHeadingElement>(),
@@ -42,7 +47,7 @@ export default function BookmarksPage() {
   const [deleting, setDeleting] = useState<typeof view>();
   const focusAfterDelete = useRef<Pick<typeof view, "type" | "folder" | "viewer"> | null>(null);
   const remembered = useRef<Partial<Record<BookmarkFolderKind, string | null>>>({});
-  const foldersQuery = useBookmarkFolders(type);
+  const foldersQuery = useBookmarkFolders(type, !showPosts);
   const folders = foldersQuery.data;
   const names = useMemo(() => new Map(folders?.map((item) => [item.id, item.name])), [folders]);
   const selected = folders?.find((item) => item.id === folder);
@@ -62,10 +67,10 @@ export default function BookmarksPage() {
     return () => cancelAnimationFrame(frame);
   }, [view]);
 
-  function selectType(next: BookmarkFolderKind) {
-    if (type === next) return;
-    remembered.current[type] = folderId ?? null;
-    void setLocation({ type: next, folder: remembered.current[next] ?? null }, { scroll: true });
+  function selectType(next: BookmarkFolderKind | "posts") {
+    if (tab === next) return;
+    if (!showPosts) remembered.current[type] = folderId ?? null;
+    void setLocation({ type: next, folder: next === "posts" ? null : remembered.current[next] ?? null }, { scroll: true });
   }
 
   function selectFolder(id?: string) {
@@ -80,15 +85,19 @@ export default function BookmarksPage() {
         title="我的收藏"
         className="mb-4"
         actions={
-          <Tabs value={type} onValueChange={(value) => selectType(value as BookmarkFolderKind)} className="gap-0 text-sm">
+          <Tabs value={showPosts ? "posts" : type} onValueChange={(value) => selectType(value as typeof tab)} className="gap-0 text-sm">
             <TabsList variant="line" aria-label="收藏分类" className="p-0">
               <TabsTrigger value="threads" className="px-3"><span className="font-semibold">主题帖</span></TabsTrigger>
               <TabsTrigger value="moments" className="px-3"><span className="font-semibold">动态</span></TabsTrigger>
+              {viewer && viewer === user?.id && (
+                <TabsTrigger value="posts" className="px-3"><span className="font-semibold">楼层与回复</span></TabsTrigger>
+              )}
             </TabsList>
           </Tabs>
         }
       />
 
+      {showPosts ? <PostBookmarkList key={viewer} viewer={viewer} /> : (
       <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-[clamp(5rem,24%,11rem)_minmax(0,1fr)]">
         <aside
           aria-label="收藏目录"
@@ -150,6 +159,7 @@ export default function BookmarksPage() {
           )}
         </section>
       </div>
+      )}
     </PageShell>
   );
 }

@@ -84,7 +84,7 @@ export async function resetBlockRelatedQueries(queryClient: QueryClient) {
     queryKeys.users.all, queryKeys.threads.all, queryKeys.threads.details,
     queryKeys.floors.all, queryKeys.replies.all, queryKeys.posts.all,
     queryKeys.members.all, queryKeys.moments.all, queryKeys.search.all,
-    queryKeys.directMessages.all, queryKeys.notifications.all, queryKeys.bookmarks.all,
+    queryKeys.directMessages.all, queryKeys.notifications.all, queryKeys.bookmarks.all, queryKeys.postBookmarks.all,
     queryKeys.subscriptions, queryKeys.blockedUsersRoot, queryKeys.mentionCandidatesRoot,
     queryKeys.invitePreviews, queryKeys.threadIdentities.all,
   ];

@@ -17,21 +17,31 @@ export function isMobileMainPage(pathname: string) {
 
 export function MobileNavigation() {
   const pathname = usePathname();
-  const { user } = useAuth();
-  const { notificationCount, directMessageCount } = useUnreadCounts();
+  const { user: viewer, isInitialized } = useAuth();
+  const user = isInitialized === false ? null : viewer;
+  const { notificationCount, directMessageCount, pendingRequestCount = 0, countsReady } = useUnreadCounts();
   if (!isMobileMainPage(pathname)) return null;
   const count = notificationCount + directMessageCount;
+  // 只计算入口链接。当前分区与筛选由 URL 决定，计数变化不触发导航。
+  const inMessages = pathname === "/notifications" || pathname === "/messages";
+  const messageHref = inMessages ? pathname
+    : user && countsReady && directMessageCount > 0 && notificationCount === 0 ? "/messages" : "/notifications";
+  const countLabel = [
+    count > pendingRequestCount && `${count - pendingRequestCount} 条未读`,
+    pendingRequestCount > 0 && `${pendingRequestCount} 条消息请求`,
+  ].filter(Boolean).join("，");
   const items = [
     { href: "/", label: "首页", icon: Home, active: pathname === "/" },
     { href: "/moments", label: "动态", icon: Sparkles, active: pathname === "/moments" },
-    { href: "/notifications", label: "消息", icon: MessagesSquare, active: pathname === "/notifications" || pathname === "/messages", count },
+    { href: messageHref, label: "消息", icon: MessagesSquare, active: inMessages, count },
     { href: "/account", label: "我的", icon: UserRound, active: pathname === "/account" },
   ];
   return <nav aria-label="移动主导航" data-slot="mobile-navigation" className="md:hidden">
-    {items.map((item, index) => <div key={item.href} className="contents">
+    {items.map((item, index) => <div key={item.label} className="contents">
       {index === 2 ? <PublishMenu userId={user?.id} mobile /> : null}
       <Link href={item.href} aria-current={item.active ? "page" : undefined}
-        aria-label={item.count ? `${item.label}，${item.count} 条未读` : item.label}
+        onNavigate={item.active && item.count !== undefined ? event => event.preventDefault() : undefined}
+        aria-label={item.count ? `${item.label}，${countLabel}` : item.label}
         className="flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-control)] text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
         <span className={cn("relative flex h-8 w-14 items-center justify-center rounded-full", item.active && "bg-accent text-brand-strong")}>
           <item.icon className="size-5" aria-hidden />

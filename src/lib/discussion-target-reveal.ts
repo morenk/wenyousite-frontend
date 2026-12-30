@@ -165,6 +165,7 @@ export function startDiscussionTargetReveal(
   schedule(true);
 
   return {
+    get active() { return !released; },
     schedule: () => schedule(true),
     refresh: () => {
       if (frame !== undefined) window.cancelAnimationFrame(frame);
